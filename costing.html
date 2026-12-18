@@ -110,7 +110,7 @@ const meta=document.createElement("div");meta.className="meta";meta.textContent=
 });
 }
 function renderHistory(job){
-const prior=snapshots.filter(s=>s.designId===job.designId&&s.jobCardId!==job.id&&Number(s.costPerAccepted)>0);
+const prior=snapshots.filter(s=>s.designId===job.designId&&s.jobCardId!==job.id&&s.status==="approved"&&Number(s.costPerAccepted)>0);
 if(!prior.length){$("historySummary").textContent="No earlier saved costing snapshots for this design.";return;}
 const values=prior.map(s=>Number(s.costPerAccepted));
 $("historySummary").textContent="Average: "+money(values.reduce((a,b)=>a+b,0)/values.length)+" · Lowest: "+money(Math.min(...values))+" · Highest: "+money(Math.max(...values))+" ("+values.length+" earlier lots)";
@@ -155,6 +155,7 @@ populateExtraHeads(job.id);
 renderResult(job);
 });
 async function approveSnapshot(jobCardId){const record=snapshots.find(s=>s.jobCardId===jobCardId);if(!record||record.status==="approved")return;if(!confirm("Approve the saved costing for Job Card "+record.jobCardNumber+"? This will lock this costing snapshot."))return;try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now});snapshots=await GarmentDB.getAll("costing");renderSaved();if($("jobSelect").value===jobCardId){$("saveCosting").disabled=true;}showMessage("Costing approved and locked successfully.","ok");}catch(error){showMessage("Could not approve costing: "+error.message,"error");}}
+["dupJobCost","dupLaceCost","dupDmdCost","otherCost"].forEach(id=>$(id).addEventListener("input",()=>{const job=jobs.find(j=>j.id===$("jobSelect").value);if(job)renderResult(job);}));
 $("saveCosting").addEventListener("click",async()=>{
 if(!current||current.acceptedPieces<1)return;
 const now=new Date().toISOString();
