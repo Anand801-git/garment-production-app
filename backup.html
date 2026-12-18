@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#142b3b">
+<title>Backup & Restore | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}
+header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,900px);margin:auto}
+.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}
+main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}
+.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin:16px 0;box-shadow:0 3px 12px #142b3b08}
+.panel h3{font-size:16px;margin:0 0 9px}.panel p{font-size:13px;line-height:1.6;color:#647783}
+button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:var(--navy);color:white;font-size:13px;font-weight:bold}
+button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#edf3f6;color:#245d79}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
+.notice{background:#fff7e8;border:1px solid #f1dfb9;padding:13px;border-radius:9px;color:#76571d;font-size:12px;line-height:1.6;margin:13px 0}
+.safe{background:#eaf4ef;border:1px solid #d7e9df;padding:12px;border-radius:9px;color:#28664b;font-size:12px;line-height:1.5;margin-top:12px}
+input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
+.message{display:none;padding:12px;border-radius:8px;margin:13px 0;font-size:13px;line-height:1.5}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}.stat{background:#f7f9fa;border:1px solid var(--line);border-radius:9px;padding:12px}.stat strong{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
+@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Backup & Restore</h1><p>Keep a separate copy of your garment business records.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Protect your business data</h2><p>Create a backup file that you can save somewhere safe, then use that file to restore your records on this or another device.</p></section>
+<div id="message" class="message" role="status" aria-live="polite"></div>
+<section class="panel">
+<h3>1. Download a backup</h3>
+<p>This creates one file containing all app records, including designs, materials, purchases, Job Cards, vendor dispatches, receipts, costing reviews and saved photos.</p>
+<div class="stats" id="counts"><div class="stat"><strong>—</strong><span>Data sections</span></div><div class="stat"><strong>—</strong><span>Total records</span></div><div class="stat"><strong>—</strong><span>Backup size</span></div></div>
+<div class="actions"><button id="downloadButton" type="button">Download complete backup</button></div>
+<p class="hint" style="margin-top:12px">Make a fresh backup regularly and keep a copy outside this device, such as in a computer or a trusted cloud drive.</p>
+</section>
+<section class="panel">
+<h3>2. Restore from a backup</h3>
+<p>Choose a backup file created by this app. The app will check the file before replacing any current records.</p>
+<input id="backupFile" type="file" accept=".json,application/json">
+<div id="fileInfo" class="hint">No backup file selected.</div>
+<div class="actions"><button id="restoreButton" type="button" disabled>Restore selected backup</button></div>
+<div class="notice">Important: restoring replaces all current records on this device with the records in the selected backup. Download a fresh backup first if you want to keep the current data. Do not close the page while restoring.</div>
+</section>
+<div class="safe">Your data stays in this browser unless you download or share the backup file. Backup files may contain business records and uploaded photos, so store them somewhere private.</div>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let selectedBackup=null;
+function showMessage(text,type="ok"){$("message").textContent=text;$("message").className="message show "+type;}
+function formatBytes(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/(1024*1024)).toFixed(2)+" MB";}
+function fileName(date){return "garment-production-backup-"+date.toISOString().slice(0,10)+".json";}
+function countRecords(backup){return Object.values(backup.stores).reduce((n,list)=>n+list.length,0);}
+async function refreshCounts(){
+try{const backup=await GarmentDB.exportAll();const records=countRecords(backup);$("counts").innerHTML="";
+[["12","Data sections"],[String(records),"Total records"],["Ready","Backup status"]].forEach(([value,label])=>{const box=document.createElement("div");box.className="stat";const strong=document.createElement("strong");strong.textContent=value;const span=document.createElement("span");span.textContent=label;box.append(strong,span);$("counts").append(box);});}
+catch(error){showMessage("Could not read your local records: "+error.message,"error");}
+}
+$("downloadButton").addEventListener("click",async()=>{
+const button=$("downloadButton");button.disabled=true;button.textContent="Preparing backup…";
+try{const backup=await GarmentDB.exportAll();const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);showMessage("Backup file created. Please check your Downloads and keep a safe copy.","ok");}
+catch(error){showMessage("Backup could not be created: "+error.message,"error");}
+finally{button.disabled=false;button.textContent="Download complete backup";}
+});
+$("backupFile").addEventListener("change",async event=>{
+selectedBackup=null;$("restoreButton").disabled=true;const file=event.target.files?.[0];if(!file){$("fileInfo").textContent="No backup file selected.";return;}
+if(file.size>100*1024*1024){$("fileInfo").textContent="This file is larger than 100 MB. Please select a smaller backup file.";return;}
+try{const parsed=JSON.parse(await file.text());if(parsed.format!=="garment-production-backup"||!parsed.stores)throw new Error("This does not look like a backup file from this app.");
+const names=Object.keys(parsed.stores);if(names.length!==12||names.some(name=>!Array.isArray(parsed.stores[name])))throw new Error("The backup is incomplete or belongs to a different app version.");
+selectedBackup=parsed;$("fileInfo").textContent="Selected: "+file.name+" · "+countRecords(parsed)+" records · Created "+(parsed.createdAt?new Date(parsed.createdAt).toLocaleString():"date unknown")+".";
+$("restoreButton").disabled=false;showMessage("Backup file looks valid. Review the warning before restoring.","ok");}
+catch(error){$("fileInfo").textContent="Could not use this file: "+error.message;showMessage(error.message,"error");}
+});
+$("restoreButton").addEventListener("click",async()=>{
+if(!selectedBackup)return;
+const accepted=confirm("FINAL CHECK: This will replace ALL current app records on this device with the selected backup. Have you downloaded a backup of the current records? Continue?");
+if(!accepted)return;
+$("restoreButton").disabled=true;$("restoreButton").textContent="Restoring…";
+try{await GarmentDB.restoreAll(selectedBackup);showMessage("Restore completed successfully. Reloading the app now…","ok");setTimeout(()=>location.reload(),900);}
+catch(error){showMessage("Restore failed: "+error.message,"error");$("restoreButton").disabled=false;}
+finally{$("restoreButton").textContent="Restore selected backup";}
+});
+refreshCounts();
+</script>
+</body>
+</html>
