@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#142b3b">
+  <meta name="description" content="Record garment production and accepted and rejected pieces.">
+  <title>Production Management | Garment Costing</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #f3f6f8; color: #243746; }
+    header { background: #142b3b; color: white; padding: 22px 18px; }
+    .header-inner, main { width: min(100% - 32px, 1050px); margin: auto; }
+    .eyebrow { color: #9fc4c8; font-size: 11px; letter-spacing: 1.7px; margin-bottom: 9px; }
+    header h1 { font-size: 24px; margin: 0 0 7px; }
+    header p { color: #c6d4dc; font-size: 13px; margin: 0; }
+    main { padding: 22px 0 40px; }
+    .back { display: inline-block; margin-bottom: 18px; color: #245d79; text-decoration: none; font-size: 14px; }
+    .intro { margin-bottom: 18px; }
+    .intro h2 { margin: 0 0 6px; font-size: 21px; }
+    .intro p { margin: 0; color: #70818e; font-size: 14px; line-height: 1.5; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .85fr); gap: 18px; align-items: start; }
+    .panel { background: white; border: 1px solid #e5ebef; border-radius: 13px; padding: 20px; box-shadow: 0 3px 12px rgba(20,43,59,.04); }
+    .panel h3 { margin: 0 0 17px; font-size: 16px; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: bold; color: #526573; }
+    input, textarea { width: 100%; border: 1px solid #d7e0e6; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 14px; color: #243746; background: white; }
+    input:focus, textarea:focus { outline: 2px solid #9fc4c8; border-color: #668f96; }
+    .field { margin-bottom: 14px; min-width: 0; }
+    textarea { min-height: 76px; resize: vertical; }
+    .hint { margin: -5px 0 14px; color: #7a8993; font-size: 11px; line-height: 1.45; }
+    .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .count-card { background: #f5f8fa; border-radius: 9px; padding: 11px; }
+    .count-card span { display: block; color: #71818c; font-size: 11px; margin-bottom: 5px; }
+    .count-card strong { font-size: 20px; color: #142b3b; }
+    button { border: 0; border-radius: 9px; padding: 13px 16px; background: #142b3b; color: white; font-size: 14px; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .submit { width: 100%; margin-top: 4px; }
+    .message { display: none; padding: 11px 12px; border-radius: 8px; margin: 0 0 14px; font-size: 13px; line-height: 1.45; }
+    .message.show { display: block; }
+    .message.ok { background: #e7f2ed; color: #28664b; }
+    .message.error { background: #fff0ed; color: #9b3528; }
+    .empty { color: #7a8993; font-size: 13px; line-height: 1.5; padding: 12px 0; }
+    .record { border-top: 1px solid #edf1f3; padding: 13px 0; }
+    .record:first-of-type { border-top: 0; padding-top: 0; }
+    .record-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+    .record strong { font-size: 14px; }
+    .record small { display: block; color: #7a8993; font-size: 11px; margin-top: 4px; }
+    .record-stats { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; font-size: 11px; }
+    .pill { padding: 5px 7px; border-radius: 20px; background: #f0f4f6; color: #526573; }
+    .pill.accepted { background: #e7f2ed; color: #28664b; }
+    .pill.rejected { background: #fff0ed; color: #9b3528; }
+    .delete { background: transparent; color: #9b3528; padding: 5px; font-size: 12px; }
+    .footnote { margin-top: 16px; font-size: 11px; color: #87949c; line-height: 1.5; }
+    @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } .counts { gap: 6px; } .count-card { padding: 9px; } .count-card strong { font-size: 18px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div>
+      <h1>Production Management</h1>
+      <p>Record completed pieces, accepted pieces and rejected pieces.</p>
+    </div>
+  </header>
+
+  <main>
+    <a class="back" href="./">← Back to dashboard</a>
+    <section class="intro">
+      <h2>Production entries</h2>
+      <p>Add a production batch below. Entries are saved in this browser on this device.</p>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <h3>New production entry</h3>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <form id="productionForm">
+          <div class="field-grid">
+            <div class="field">
+              <label for="productionDate">Production date *</label>
+              <input id="productionDate" name="productionDate" type="date" required>
+            </div>
+            <div class="field">
+              <label for="batchReference">Batch / job reference</label>
+              <input id="batchReference" name="batchReference" type="text" maxlength="60" placeholder="e.g. JOB-001">
+            </div>
+          </div>
+          <div class="field">
+            <label for="garmentName">Garment / style name *</label>
+            <input id="garmentName" name="garmentName" type="text" maxlength="100" placeholder="Enter garment or style name" required>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="acceptedPieces">Accepted pieces *</label>
+              <input id="acceptedPieces" name="acceptedPieces" type="number" min="0" step="1" value="0" required>
+            </div>
+            <div class="field">
+              <label for="rejectedPieces">Rejected pieces *</label>
+              <input id="rejectedPieces" name="rejectedPieces" type="number" min="0" step="1" value="0" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="rejectionReason">Rejection details</label>
+            <textarea id="rejectionReason" name="rejectionReason" maxlength="1000" placeholder="Describe rejection reasons, if any"></textarea>
+          </div>
+          <div class="field">
+            <label for="notes">Additional notes</label>
+            <textarea id="notes" name="notes" maxlength="1500" placeholder="Optional production notes"></textarea>
+          </div>
+          <div class="counts" aria-live="polite">
+            <div class="count-card"><span>Accepted</span><strong id="acceptedPreview">0</strong></div>
+            <div class="count-card"><span>Rejected</span><strong id="rejectedPreview">0</strong></div>
+            <div class="count-card"><span>Total checked</span><strong id="totalPreview">0</strong></div>
+          </div>
+          <p class="hint">Total checked pieces are calculated as accepted plus rejected pieces.</p>
+          <button class="submit" id="saveButton" type="submit">Save production entry</button>
+        </form>
+        <p class="footnote">This is an initial production-entry screen. Records are local to this browser and are not a backup. Export and restore protection will be built before business-critical use.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Saved production entries</h3>
+        <div id="records"><p class="empty">Loading saved entries…</p></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./db.js"></script>
+  <script>
+    const form = document.getElementById("productionForm");
+    const message = document.getElementById("message");
+    const recordsBox = document.getElementById("records");
+    const saveButton = document.getElementById("saveButton");
+    const acceptedInput = document.getElementById("acceptedPieces");
+    const rejectedInput = document.getElementById("rejectedPieces");
+
+    document.getElementById("productionDate").value =
+      new Date().toLocaleDateString("en-CA");
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = "message show " + type;
+    }
+
+    function updatePreview() {
+      const accepted = Math.max(0, Number(acceptedInput.value) || 0);
+      const rejected = Math.max(0, Number(rejectedInput.value) || 0);
+      document.getElementById("acceptedPreview").textContent = accepted;
+      document.getElementById("rejectedPreview").textContent = rejected;
+      document.getElementById("totalPreview").textContent = accepted + rejected;
+    }
+
+    acceptedInput.addEventListener("input", updatePreview);
+    rejectedInput.addEventListener("input", updatePreview);
+
+    function makeText(tag, className, text) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = text;
+      return element;
+    }
+
+    async function loadRecords() {
+      try {
+        const entries = await window.GarmentDB.getAll("production");
+        entries.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        recordsBox.replaceChildren();
+
+        if (!entries.length) {
+          recordsBox.append(makeText("p", "empty", "No production entries yet. Your saved entries will appear here."));
+          return;
+        }
+
+        entries.forEach(entry => {
+          const card = makeText("article", "record", "");
+          const head = makeText("div", "record-head", "");
+          const details = document.createElement("div");
+          details.append(
+            makeText("strong", "", entry.garmentName),
+            makeText("small", "", (entry.productionDate || "") + (entry.batchReference ? " · " + entry.batchReference : ""))
+          );
+          const removeButton = makeText("button", "delete", "Delete");
+          removeButton.type = "button";
+          removeButton.setAttribute("aria-label", "Delete entry for " + entry.garmentName);
+          removeButton.addEventListener("click", async () => {
+            if (!window.confirm("Delete this production entry? This cannot be undone unless you have a backup.")) return;
+            try {
+              await window.GarmentDB.remove("production", entry.id);
+              await loadRecords();
+              showMessage("Production entry deleted.", "ok");
+            } catch (error) {
+              showMessage("Could not delete this entry: " + error.message, "error");
+            }
+          });
+          head.append(details, removeButton);
+
+          const stats = makeText("div", "record-stats", "");
+          stats.append(
+            makeText("span", "pill accepted", "Accepted: " + entry.acceptedPieces),
+            makeText("span", "pill rejected", "Rejected: " + entry.rejectedPieces),
+            makeText("span", "pill", "Total checked: " + entry.totalChecked)
+          );
+          card.append(head, stats);
+          if (entry.rejectionReason) card.append(makeText("small", "", "Rejection: " + entry.rejectionReason));
+          if (entry.notes) card.append(makeText("small", "", "Notes: " + entry.notes));
+          recordsBox.append(card);
+        });
+      } catch (error) {
+        recordsBox.replaceChildren(makeText("p", "empty", "Could not load production entries: " + error.message));
+      }
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      message.className = "message";
+
+      const accepted = Number(acceptedInput.value);
+      const rejected = Number(rejectedInput.value);
+      if (!Number.isSafeInteger(accepted) || accepted < 0 ||
+          !Number.isSafeInteger(rejected) || rejected < 0) {
+        showMessage("Enter whole numbers of zero or more for accepted and rejected pieces.", "error");
+        return;
+      }
+      if (accepted + rejected <= 0) {
+        showMessage("Enter at least one accepted or rejected piece.", "error");
+        return;
+      }
+
+      const record = {
+        id: (crypto.randomUUID ? crypto.randomUUID() : "prod-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
+        productionDate: form.productionDate.value,
+        batchReference: form.batchReference.value.trim(),
+        garmentName: form.garmentName.value.trim(),
+        acceptedPieces: accepted,
+        rejectedPieces: rejected,
+        totalChecked: accepted + rejected,
+        rejectionReason: form.rejectionReason.value.trim(),
+        notes: form.notes.value.trim(),
+        status: "draft",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (!record.productionDate || !record.garmentName) {
+        showMessage("Please complete the required date and garment/style name.", "error");
+        return;
+      }
+
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving…";
+      try {
+        await window.GarmentDB.add("production", record);
+        form.reset();
+        document.getElementById("productionDate").value = new Date().toLocaleDateString("en-CA");
+        updatePreview();
+        await loadRecords();
+        showMessage("Production entry saved successfully on this device.", "ok");
+      } catch (error) {
+        showMessage("Could not save this entry: " + error.message, "error");
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = "Save production entry";
+      }
+    });
+
+    updatePreview();
+    loadRecords();
+  </script>
+</body>
+</html>
