@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 3;
+  const DB_VERSION = 4;
 
   const STORE_NAMES = [
     "production",
@@ -16,7 +16,8 @@
     "designs",
     "vendors",
     "jobCards",
-    "workOrders"
+    "workOrders",
+    "activityLog"
   ];
 
   let databasePromise;
@@ -77,17 +78,69 @@
     });
   }
 
+  function recordLabel(record) {
+    return record.jobCardNumber || record.designName || record.materialName || record.vendorName || record.supplierName || record.name || record.title || record.id;
+  }
+
+  function writeWithAudit(storeName, action, recordOrId) {
+    if (!STORE_NAMES.includes(storeName)) return Promise.reject(new Error("Unknown data section: " + storeName));
+    if (storeName === "activityLog") return Promise.reject(new Error("Activity history is maintained automatically."));
+    const dbPromise = openDatabase();
+    return dbPromise.then(db => new Promise((resolve, reject) => {
+      const transaction = db.transaction([storeName, "activityLog"], "readwrite");
+      const store = transaction.objectStore(storeName);
+      const logs = transaction.objectStore("activityLog");
+      const id = action === "delete" ? recordOrId : recordOrId.id;
+      const previousRequest = store.get(id);
+      let result;
+      previousRequest.onsuccess = () => {
+        const previous = previousRequest.result || null;
+        if (action === "add" && previous) {
+          transaction.abort();
+          reject(new Error("A record with this ID already exists."));
+          return;
+        }
+        let request;
+        if (action === "delete") {
+          request = store.delete(id);
+          result = id;
+        } else if (action === "add") {
+          request = store.add(recordOrId);
+          result = recordOrId;
+        } else {
+          request = store.put(recordOrId);
+          result = recordOrId;
+        }
+        request.onerror = () => reject(request.error || new Error("Could not save the record."));
+        const label = recordLabel(action === "delete" ? previous || { id } : recordOrId);
+        const log = {
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: action === "delete" ? "deleted" : previous ? "updated" : "created",
+          section: storeName,
+          recordId: String(id),
+          recordLabel: String(label),
+          timestamp: new Date().toISOString()
+        };
+        logs.add(log);
+      };
+      previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the previous record."));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || new Error("The change could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("The change was cancelled."));
+    }));
+  }
+
   function add(storeName, record) {
     if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
-    return runRequest(storeName, "readwrite", store => store.add(record));
+    return writeWithAudit(storeName, "add", record);
   }
   function save(storeName, record) {
     if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
-    return runRequest(storeName, "readwrite", store => store.put(record));
+    return writeWithAudit(storeName, "save", record);
   }
   function get(storeName, id) { return runRequest(storeName, "readonly", store => store.get(id)); }
   function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
-  function remove(storeName, id) { return runRequest(storeName, "readwrite", store => store.delete(id)); }
+  function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
 
   async function requestPersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
