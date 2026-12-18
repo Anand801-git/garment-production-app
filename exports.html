@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Export Center | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,950px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin:15px 0;box-shadow:0 3px 12px #142b3b08}.panel h3{font-size:16px;margin:0 0 10px}.grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}.field label{display:block;font-size:12px;font-weight:bold;margin-bottom:7px}.field input,.field select{width:100%;padding:11px;border:1px solid #d7e0e6;border-radius:8px;background:white;font:inherit;font-size:13px;color:var(--ink)}
+button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:var(--navy);color:white;font-size:13px;font-weight:bold}.secondary{background:#edf3f6;color:#245d79}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}.stat{background:#f7f9fa;border:1px solid var(--line);border-radius:9px;padding:12px}.stat strong{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
+.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.6;margin:12px 0}.message{display:none;padding:12px;border-radius:8px;margin:13px 0;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
+.preview{overflow:auto;max-height:390px;border:1px solid var(--line);border-radius:8px;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:11px;background:white}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f4f7f8;position:sticky;top:0}.empty{padding:18px;color:var(--muted);font-size:13px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
+@media print{body{background:white;color:#111;font-size:10px}header{background:white;color:#111;padding:0 0 12px;border-bottom:1px solid #999}header p,.eyebrow,.back,.intro,.controls,.notice,.message,.stats,.panel:not(#previewPanel){display:none!important}.wrap{width:100%;margin:0}main{padding:8px 0}.panel{border:0;box-shadow:none;padding:0;margin:0}.preview{max-height:none;overflow:visible;border:0}table{font-size:8px}th,td{white-space:normal;padding:4px;border:1px solid #bbb}th{position:static}h1{font-size:18px}}
+</style></head><body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Export Center</h1><p>Download Excel-friendly reports or prepare a clean PDF printout.</p></div></header>
+<main class="wrap"><a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Export your business records</h2><p>Choose the information you need, preview it, and download it for sharing, filing or further analysis.</p></section>
+<div id="message" class="message"></div>
+<section class="panel controls">
+<h3>Choose an export</h3>
+<div class="grid">
+<div class="field"><label for="dataset">Data to export</label><select id="dataset">
+<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option>
+</select></div>
+<div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
+<div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
+</div>
+<div class="actions"><button id="downloadCsv">Download Excel-friendly CSV</button><button id="printPdf" class="secondary">Print / Save as PDF</button><button id="clearDates" class="secondary">Clear dates</button></div>
+<div class="notice">CSV files open in Microsoft Excel, Apple Numbers and Google Sheets. This export is Excel-compatible CSV, not a multi-sheet .xlsx workbook. For PDF, choose “Save as PDF” in your device's print options.</div>
+</section>
+<section class="stats"><div class="stat"><strong id="rowCount">0</strong><span>Rows in preview</span></div><div class="stat"><strong id="columnCount">0</strong><span>Columns</span></div><div class="stat"><strong id="fileType">CSV</strong><span>Download format</span></div></section>
+<section class="panel" id="previewPanel"><h3 id="previewTitle">Export preview</h3><p class="hint" id="previewHint">Loading records…</p><div class="preview" id="preview"></div></section>
+</main>
+<script src="./db.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id);
+const specs={
+jobCards:{store:"jobCards",date:"jobDate",columns:[["Job Card","jobCardNumber"],["Date","jobDate"],["Design","designName"],["Category","designCategory"],["Planned pieces","plannedPieces"],["Status","status"],["Accepted suits","completion.acceptedPieces"],["Shortage reason","completion.shortageReason"],["Notes","notes"]]},
+purchases:{store:"purchases",date:"purchaseDate",columns:[["Date","purchaseDate"],["Supplier","supplierName"],["Garment category","purchaseCategory"],["Job Card","jobCardNumber"],["Component","componentName"],["Material","materialName"],["Purchase unit","purchaseUnit"],["Quantity","quantity"],["CUT per garment","cutPerPiece"],["Rate per metre","ratePerMetre"],["Total material metres","totalMaterialMetres"],["Total amount","totalAmount"],["Notes","notes"]]},
+materials:{store:"materials",date:"createdAt",columns:[["Material","materialName"],["Category","category"],["Unit","unit"],["Opening quantity","openingQuantity"],["Minimum quantity","minimumQuantity"],["Notes","notes"]]},
+workOrders:{store:"workOrders",date:"dispatchDate",columns:[["Job Card","jobCardNumber"],["Design","designName"],["Component","componentName"],["Material","materialName"],["Process","process"],["Vendor","vendorName"],["Dispatch date","dispatchDate"],["CN challan","challanNumber"],["Pieces sent","sentPieces"],["Pieces received","receivedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Outstanding pieces","outstandingPieces"],["Workflow","workflowPath"],["Embroidery rate","embroideryRatePerAcceptedPiece"],["Zircon stones","zirconStoneCount"],["Zircon rate / stone","zirconRatePerStone"],["Handwork rate","handworkRatePerAcceptedPiece"],["Extra fixed charge","additionalFixedCharge"],["Scan approval","scanApproval"],["Sample approval","sampleApproval"],["Notes","notes"]]},
+costing:{store:"costing",date:"updatedAt",columns:[["Job Card","jobCardNumber"],["Design","designName"],["Status","status"],["Planned pieces","plannedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Material cost","materialCost"],["Embroidery","embroidery"],["Zircon","zircon"],["Handwork","handwork"],["Other dispatch charges","extras"],["Dup Job","extraHeads.dupJob"],["Dup Lace","extraHeads.dupLace"],["Dup DMD","extraHeads.dupDmd"],["Other additional cost","extraHeads.other"],["Total lot cost","totalCost"],["Cost per accepted suit","costPerAccepted"],["Estimated rejection loss","rejectionLoss"],["Review notes","reviewNotes"],["Approved at","approvedAt"]]},
+vendors:{store:"vendors",date:"createdAt",columns:[["Vendor","name"],["Phone","phone"],["Work types","workTypes"],["Notes","notes"]]},
+expenses:{store:"expenses",date:"expenseDate",columns:[["Date","expenseDate"],["Category","category"],["Material","materialName"],["Vendor","vendorName"],["Quantity","quantity"],["Rate","rate"],["Amount","amount"],["Notes","notes"]]},
+production:{store:"production",date:"productionDate",columns:[["Date","productionDate"],["Batch reference","batchReference"],["Garment","garmentName"],["Planned pieces","plannedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Status","status"],["Notes","notes"]]},
+activityLog:{store:"activityLog",date:"timestamp",columns:[["Date & time","timestamp"],["Action","action"],["Section","section"],["Record","recordLabel"],["Record ID","recordId"]]},
+designs:{store:"designs",date:"createdAt",columns:[["Design","name"],["Category","category"],["Components","componentsText"],["Notes","notes"]]}
+};
+let allRecords=[],currentRows=[],currentSpec;
+function getValue(obj,path){return path.split(".").reduce((v,k)=>v==null?undefined:v[k],obj);}
+function csvCell(value){let text=Array.isArray(value)?value.join("; "):value==null?"":typeof value==="object"?JSON.stringify(value):String(value);if(/^[=+@\-]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';}
+function dateOf(record,spec){const value=getValue(record,spec.date);if(!value)return "";return String(value).slice(0,10);}
+function rowValues(record,spec){return spec.columns.map(([label,path])=>{if(path==="receivedPieces")return (record.receipts||[]).reduce((n,r)=>n+Number(r.receivedPieces||0),0);if(path==="acceptedPieces")return (record.receipts||[]).reduce((n,r)=>n+Number(r.acceptedPieces||0),0);if(path==="rejectedPieces")return (record.receipts||[]).reduce((n,r)=>n+Number(r.rejectedPieces||0),0);if(path==="outstandingPieces")return Math.max(0,Number(record.sentPieces||0)-(record.receipts||[]).reduce((n,r)=>n+Number(r.receivedPieces||0),0));if(path==="componentsText")return (record.components||[]).map(c=>c.name+" / "+c.materialName+" / CUT "+c.cut).join(" | ");if(path==="workTypes")return Array.isArray(record.workTypes)?record.workTypes.join(", "):record.workTypes||"";return getValue(record,path)??"";});}
+function refreshPreview(){
+const spec=specs[$("dataset").value];currentSpec=spec;
+const from=$("fromDate").value,to=$("toDate").value;
+if(from&&to&&from>to){showMessage("The From date must be earlier than or equal to the To date.","error");return;}
+currentRows=allRecords.filter(record=>{const date=dateOf(record,spec);return (!from||!date||date>=from)&&(!to||!date||date<=to);});
+$("rowCount").textContent=String(currentRows.length);$("columnCount").textContent=String(spec.columns.length);$("previewTitle").textContent=spec.store+" · Preview";$("previewHint").textContent=currentRows.length+" record(s) included. Date filter applies where a record has a date.";
+const table=document.createElement("table"),thead=document.createElement("thead"),head=document.createElement("tr");
+spec.columns.forEach(([label])=>{const th=document.createElement("th");th.textContent=label;head.append(th);});thead.append(head);table.append(thead);
+const tbody=document.createElement("tbody");currentRows.slice(0,100).forEach(record=>{const tr=document.createElement("tr");rowValues(record,spec).forEach(value=>{const td=document.createElement("td");td.textContent=String(value??"");tr.append(td);});tbody.append(tr);});table.append(tbody);
+if(!currentRows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=spec.columns.length;td.textContent="No records match this selection.";tr.append(td);tbody.append(tr);}
+$("preview").replaceChildren(table);if(currentRows.length>100)$("previewHint").textContent+=" Showing first 100 rows here; download includes all matching rows.";
+}
+function showMessage(text,type){$("message").textContent=text;$("message").className="message show "+type;}
+async function load(){currentSpec=specs[$("dataset").value];allRecords=await GarmentDB.getAll(currentSpec.store);refreshPreview();}
+$("dataset").addEventListener("change",()=>load().catch(e=>showMessage(e.message,"error")));
+["fromDate","toDate"].forEach(id=>$(id).addEventListener("change",refreshPreview));
+$("clearDates").addEventListener("click",()=>{$("fromDate").value="";$("toDate").value="";refreshPreview();});
+$("downloadCsv").addEventListener("click",()=>{
+const spec=currentSpec;if(!currentRows.length){showMessage("There are no records to export for this selection.","error");return;}
+const rows=[spec.columns.map(c=>c[0]),...currentRows.map(r=>rowValues(r,spec))];
+const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n");
+const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");
+link.href=url;link.download="garment-"+spec.store+"-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);showMessage("CSV downloaded. Open it in Excel, Numbers or Google Sheets.","ok");
+});
+$("printPdf").addEventListener("click",()=>{if(!currentRows.length){showMessage("There are no records to print for this selection.","error");return;}window.print();});
+load().catch(error=>showMessage("Could not load export data: "+error.message,"error"));
+</script></body></html>
