@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Pending Work & Alerts | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1050px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:17px 0}.stat{background:white;border:1px solid var(--line);border-radius:11px;padding:13px}.stat strong{display:block;font-size:22px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
+.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 3px 12px #142b3b08}.panel h3{font-size:16px;margin:0 0 12px}.alert{border:1px solid var(--line);border-radius:10px;padding:13px;margin:9px 0}.alert-top{display:flex;justify-content:space-between;gap:10px}.alert strong{font-size:13px}.pill{display:inline-block;border-radius:20px;background:#fff3df;color:#865d17;padding:5px 9px;font-size:10px;white-space:nowrap}.pill.info{background:#edf3f5;color:#526573}.meta{color:var(--muted);font-size:11px;line-height:1.6;margin-top:6px}.actions{margin-top:10px}.actions a{color:#245d79;font-size:12px;font-weight:bold;text-decoration:none;margin-right:14px}.empty{padding:18px;text-align:center;color:var(--muted);font-size:13px}.message{display:none;background:#fff0ed;color:#9b3528;padding:12px;border-radius:8px;font-size:13px}.message.show{display:block}
+@media(max-width:760px){.stats{grid-template-columns:1fr 1fr}.alert-top{display:block}.pill{margin-top:7px}}
+</style></head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Pending Work & Alerts</h1><p>A quick view of work that still needs attention.</p></div></header>
+<main class="wrap"><a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Your work queue</h2><p>These alerts are calculated from your saved Job Cards, vendor dispatches, receipts and costing reviews on this device.</p></section>
+<div id="message" class="message"></div>
+<section class="stats">
+<div class="stat"><strong id="allCount">—</strong><span>Open alerts</span></div>
+<div class="stat"><strong id="outstandingCount">—</strong><span>Pieces still with vendors</span></div>
+<div class="stat"><strong id="qualityCount">—</strong><span>Receipts awaiting quality review</span></div>
+<div class="stat"><strong id="zirconCount">—</strong><span>Scan / sample approvals pending</span></div>
+</section>
+<section class="panel"><h3>Vendor pieces outstanding</h3><div id="outstandingList"><div class="empty">Loading…</div></div></section>
+<section class="panel"><h3>Receipts awaiting quality review</h3><div id="qualityList"><div class="empty">Loading…</div></div></section>
+<section class="panel"><h3>Zircon / handwork approvals</h3><div id="zirconList"><div class="empty">Loading…</div></div></section>
+<section class="panel"><h3>Open Job Cards</h3><div id="jobsList"><div class="empty">Loading…</div></div></section>
+<section class="panel"><h3>Costings waiting for review</h3><div id="costingList"><div class="empty">Loading…</div></div></section>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
+function sumReceipts(work,field){return (work.receipts||[]).reduce((n,r)=>n+Number(r[field]||0),0);}
+function addAlert(container,title,detail,badge,links=[]){
+const card=el("article","alert");const top=el("div","alert-top");top.append(el("strong","",title),el("span","pill",badge));card.append(top,el("div","meta",detail));
+if(links.length){const actions=el("div","actions");links.forEach(([label,url])=>{const a=el("a","",label);a.href=url;actions.append(a);});card.append(actions);}
+container.append(card);
+}
+function fillEmpty(id,text){$(id).replaceChildren(el("div","empty",text));}
+async function load(){
+try{
+const [jobs,works,costings]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
+const openWorks=works.filter(w=>!w.isRework||w.parentWorkOrderId);
+const outstanding=openWorks.map(w=>({...w,received:sumReceipts(w,"receivedPieces")})).filter(w=>Number(w.sentPieces||0)-w.received>0);
+const quality=[];
+const zircon=[];
+works.forEach(w=>{
+(w.receipts||[]).forEach(r=>{if(!r.qualityStatus||r.qualityStatus==="Pending review")quality.push({work:w,receipt:r});});
+if(w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved")){
+zircon.push(w);
+}
+});
+const openJobs=jobs.filter(j=>j.status!=="completed");
+const pendingCosts=costings.filter(c=>!c.status||c.status==="draft"||c.status==="needs_changes");
+$("outstandingCount").textContent=String(outstanding.reduce((n,w)=>n+(Number(w.sentPieces||0)-w.received),0));
+$("qualityCount").textContent=String(quality.length);$("zirconCount").textContent=String(zircon.length);
+$("allCount").textContent=String(outstanding.length+quality.length+zircon.length+openJobs.length+pendingCosts.filter(c=>c.status!=="needs_changes").length);
+fillEmpty("outstandingList","No vendor pieces are currently outstanding.");
+outstanding.forEach(w=>addAlert($("outstandingList"),w.jobCardNumber+" · "+w.componentName+" · CN "+w.challanNumber,
+"Vendor: "+(w.vendorName||"Not recorded")+" · Process: "+(w.process||"—")+" · Sent: "+w.sentPieces+" · Received: "+w.received+" · Balance: "+(Number(w.sentPieces)-w.received)+" pieces","Awaiting return",[["Open Production Management","./production.html"]]));
+fillEmpty("qualityList","No receipts are waiting for quality review.");
+quality.forEach(({work,receipt})=>addAlert($("qualityList"),work.jobCardNumber+" · "+work.componentName+" · CN "+work.challanNumber,
+"Receipt date: "+(receipt.receiptDate||"—")+" · Received: "+receipt.receivedPieces+" · Accepted: "+receipt.acceptedPieces+" · Rejected: "+receipt.rejectedPieces+" pieces","Review needed",[["Review receipt","./production.html"]]));
+fillEmpty("zirconList","No scan or physical sample approvals are pending.");
+zircon.forEach(w=>addAlert($("zirconList"),w.jobCardNumber+" · "+w.componentName+" · CN "+w.challanNumber,
+"Vendor: "+(w.vendorName||"—")+" · Design scan: "+(w.scanApproval||"Pending approval")+" · Physical sample: "+(w.sampleApproval||"Pending approval"),"Approval needed",[["Open Production Management","./production.html"]]));
+fillEmpty("jobsList","No open Job Cards.");
+openJobs.forEach(j=>addAlert($("jobsList"),j.jobCardNumber+" · "+j.designName,
+"Planned: "+j.plannedPieces+" pieces · Components: "+(j.components||[]).length+" · Created: "+(j.jobDate||"—"),"Open Job Card",[["Open Production Management","./production.html"]]));
+fillEmpty("costingList","No costings are waiting for review.");
+pendingCosts.forEach(c=>addAlert($("costingList"),(c.jobCardNumber||"Job Card")+" · "+(c.designName||""),
+"Cost per accepted suit: ₹"+Number(c.costPerAccepted||0).toFixed(2)+(c.status==="needs_changes"?" · Returned for correction":" · Draft awaiting approval"),c.status==="needs_changes"?"Returned":"Pending review",[["Open Costing Review","./approvals.html"]]));
+}catch(error){$("message").textContent="Could not load pending work: "+error.message;$("message").className="message show";}
+}
+load();
+</script></body></html>
