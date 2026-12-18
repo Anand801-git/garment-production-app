@@ -40,6 +40,18 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 <div class="actions"><button id="downloadButton" type="button">Download complete backup</button></div>
 <p class="hint" style="margin-top:12px">Make a fresh backup regularly and keep a copy outside this device, such as in a computer or a trusted cloud drive.</p>
 </section>
+<section class="panel" id="backupReminderPanel">
+<h3>Backup schedule & safety checklist</h3>
+<div class="backup-reminder"><h3 id="backupStatusTitle">Checking backup status…</h3><p id="backupStatusText">Checking when a backup was last downloaded in this browser.</p><p class="hint">Reminder timing: every 7 days. The reminder appears when you open this app; it cannot send notifications while the app is closed.</p></div>
+<div class="checklist">
+<label><input type="checkbox" id="checkDownloaded"> I downloaded a fresh backup file.</label>
+<label><input type="checkbox" id="checkOpened"> I checked that the file appears in my Downloads folder.</label>
+<label><input type="checkbox" id="checkCopied"> I copied the backup to another safe place or device.</label>
+<label><input type="checkbox" id="checkRestore"> I know where to find the backup if I need to restore it.</label>
+</div>
+<div class="reminder-actions"><button type="button" class="secondary" id="checklistReset">Reset checklist</button><button type="button" class="secondary" id="backupInfoRefresh">Refresh backup status</button></div>
+<p class="hint" style="margin-top:10px">The app can record when a download was started, but it cannot verify that your browser finished saving the file or that you copied it elsewhere. Keep the downloaded file safe yourself.</p>
+</section>
 <section class="panel">
 <h3>2. Restore from a backup</h3>
 <p>Choose a backup file created by this app. The app will check the file before replacing any current records.</p>
