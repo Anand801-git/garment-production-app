@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Settings | Garment Production</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#243746;font-family:Arial,sans-serif}header{background:#142b3b;color:white;padding:24px 18px}.wrap{width:min(100% - 32px,820px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;font-size:13px;margin:0}main{padding:22px 0 40px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}.intro h2{font-size:21px;margin:0 0 6px}.intro p{font-size:13px;line-height:1.6;color:#71818c}.panel{background:white;border:1px solid #e4ebef;border-radius:13px;padding:19px;margin:16px 0;box-shadow:0 3px 12px #142b3b08}.panel h3{font-size:16px;margin:0 0 8px}.panel p,.hint{font-size:12px;line-height:1.6;color:#71818c}.field{margin-top:16px}.field label{display:block;font-size:13px;font-weight:bold;margin-bottom:7px}.field input,.field select{width:100%;max-width:440px;padding:12px;border:1px solid #cfdbe1;border-radius:8px;font-size:14px;background:white;color:#243746}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:17px}button{border:0;border-radius:8px;padding:12px 16px;background:#142b3b;color:white;font-weight:bold;cursor:pointer}.secondary{background:#edf3f6;color:#245d79}.message{display:none;margin:14px 0;padding:12px;border-radius:8px;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}.notice{background:#fff7e8;border:1px solid #f1dfb9;border-radius:9px;padding:13px;color:#76571d;font-size:12px;line-height:1.6;margin-top:15px}
+</style></head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Settings & Preferences</h1><p>Adjust a few everyday app preferences.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Your app, your preferences</h2><p>These settings are saved on this device and included in your regular app backup.</p></section>
+<div id="message" class="message" role="status" aria-live="polite"></div>
+<section class="panel">
+<h3>Business display name</h3><p>This name appears in the dashboard and browser tab. It does not change your saved business records or costing calculations.</p>
+<div class="field"><label for="businessName">Display name</label><input id="businessName" maxlength="60" placeholder="Garment Production & Costing"></div>
+</section>
+<section class="panel">
+<h3>Backup reminder frequency</h3><p>Choose how often the app should remind you to download a fresh backup. The reminder appears when you open the app; it cannot notify you while the app is closed.</p>
+<div class="field"><label for="backupReminderDays">Remind me every</label><select id="backupReminderDays"><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></div>
+<div class="notice">The reminder date is based on the last backup download started in this browser. The app cannot confirm that the file was successfully saved or copied. Keep your backup file somewhere safe.</div>
+</section>
+<section class="panel">
+<h3>Business rules remain protected</h3><p>Garment categories remain fixed. Your component recipes, purchase calculations, Job Card workflow, rejection costing and approval rules are not changed by these preferences.</p>
+<div class="actions"><button id="saveButton" type="button">Save preferences</button><button id="resetButton" class="secondary" type="button">Restore default preferences</button></div>
+</section>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const SETTINGS_ID="app-preferences";
+const DEFAULTS={id:SETTINGS_ID,businessName:"Garment Production & Costing",backupReminderDays:7};
+function message(text,type="ok"){$("message").textContent=text;$("message").className="message show "+type;}
+async function loadPreferences(){
+try{const saved=await GarmentDB.get("settings",SETTINGS_ID);const data={...DEFAULTS,...(saved||{})};$("businessName").value=data.businessName;$("backupReminderDays").value=String([7,14,30].includes(Number(data.backupReminderDays))?Number(data.backupReminderDays):7);}
+catch(error){message("Could not load preferences: "+error.message,"error");}
+}
+async function savePreferences(useDefaults=false){
+const button=$("saveButton");button.disabled=true;
+try{
+const existing=await GarmentDB.get("settings",SETTINGS_ID);
+const record={...DEFAULTS,...(existing||{}),businessName:useDefaults?DEFAULTS.businessName:$("businessName").value.trim(),backupReminderDays:useDefaults?7:Number($("backupReminderDays").value),updatedAt:new Date().toISOString()};
+if(!record.businessName)throw new Error("Please enter a business display name.");
+if(record.businessName.length>60)throw new Error("The display name must be 60 characters or fewer.");
+if(![7,14,30].includes(record.backupReminderDays))throw new Error("Choose 7, 14 or 30 days for the reminder.");
+await GarmentDB.save("settings",record);
+$("businessName").value=record.businessName;$("backupReminderDays").value=String(record.backupReminderDays);
+message("Your preferences have been saved on this device.","ok");
+}catch(error){message("Could not save preferences: "+error.message,"error");}
+finally{button.disabled=false;}
+}
+$("saveButton").addEventListener("click",()=>savePreferences(false));
+$("resetButton").addEventListener("click",async()=>{if(confirm("Restore the default display name and 7-day backup reminder?")){await savePreferences(true);}});
+loadPreferences();
+</script></body></html>
