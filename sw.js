@@ -7,7 +7,8 @@ const APP_FILES = [
   "./db.js",
   "./production.html",
   "./materials.html",
-  "./purchases.html",\n  "./stock.html"
+  "./purchases.html",
+  "./stock.html"
 ];
 
 self.addEventListener("install", event => {
