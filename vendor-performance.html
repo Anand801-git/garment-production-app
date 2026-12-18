@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Vendor Performance | Garment Production</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#243746;font-family:Arial,sans-serif}header{background:#142b3b;color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1120px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;font-size:13px;margin:0}main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint{font-size:12px;line-height:1.6;color:#71818c}.panel{background:white;border:1px solid #e4ebef;border-radius:13px;padding:17px;margin:15px 0;box-shadow:0 3px 12px #142b3b08}.panel h3{font-size:16px;margin:0 0 12px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}.metric{background:#f8fafb;border:1px solid #e5ebef;border-radius:10px;padding:13px}.metric strong{display:block;font-size:22px;color:#142b3b}.metric span{font-size:11px;color:#71818c;line-height:1.4}.filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;font-size:12px;font-weight:bold;margin-bottom:6px}.field select,.field input{width:100%;padding:11px;border:1px solid #d3dfe5;border-radius:8px;background:white;color:#243746;font-size:13px}.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:850px;font-size:12px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #edf1f3;vertical-align:top}th{background:#f7f9fa;color:#647783;font-size:11px;white-space:nowrap}td strong{color:#142b3b}.sub{display:block;color:#82909a;font-size:10px;margin-top:4px}.pill{display:inline-block;background:#edf3f6;color:#31566b;border-radius:20px;padding:4px 8px;font-size:10px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}button{border:0;border-radius:8px;padding:11px 14px;background:#142b3b;color:white;font-weight:bold;font-size:12px;cursor:pointer}.secondary{background:#edf3f6;color:#245d79}.empty{padding:16px;text-align:center;color:#71818c;font-size:13px}.detail{display:grid;gap:9px}.work{border:1px solid #e5ebef;border-radius:9px;padding:12px}.work strong{font-size:13px}.work p{font-size:11px;line-height:1.6;color:#647783;margin:5px 0}.message{display:none;padding:12px;border-radius:8px;margin:13px 0;font-size:13px}.message.show{display:block}.message.error{background:#fff0ed;color:#9b3528}@media(max-width:700px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:1fr}.metric strong{font-size:20px}}
+</style></head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Vendor Performance & Work History</h1><p>Review vendor workload, returns, quality and outstanding pieces.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Vendor work overview</h2><p>Figures are calculated from saved dispatches and receipts on this device. Rework dispatches are shown as separate work records.</p></section>
+<div id="message" class="message" role="status"></div>
+<section class="metrics">
+<div class="metric"><strong id="vendorTotal">—</strong><span>Registered vendors</span></div>
+<div class="metric"><strong id="dispatchTotal">—</strong><span>Dispatch records</span></div>
+<div class="metric"><strong id="outstandingTotal">—</strong><span>Pieces currently outstanding</span></div>
+<div class="metric"><strong id="acceptanceTotal">—</strong><span>Reviewed-piece acceptance rate</span></div>
+</section>
+<section class="panel">
+<h3>Filter vendor records</h3>
+<div class="filters">
+<div class="field"><label for="vendorFilter">Vendor</label><select id="vendorFilter"><option value="">All vendors</option></select></div>
+<div class="field"><label for="processFilter">Work process</label><select id="processFilter"><option value="">All processes</option></select></div>
+</div>
+<div class="actions"><button id="exportButton" type="button" class="secondary">Download vendor report (CSV)</button><button id="refreshButton" type="button">Refresh records</button></div>
+<p class="hint">Acceptance rate uses only receipts marked Approved or Needs rework. Pending quality reviews are excluded from the reviewed-piece calculation.</p>
+</section>
+<section class="panel">
+<h3>Vendor performance summary</h3>
+<div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Work processes</th><th>Dispatches</th><th>Pieces sent</th><th>Pieces received</th><th>Accepted</th><th>Rejected</th><th>Outstanding</th><th>Acceptance rate</th><th>Avg. return time</th></tr></thead><tbody id="vendorRows"><tr><td colspan="10" class="empty">Loading vendor records…</td></tr></tbody></table></div>
+</section>
+<section class="panel">
+<h3>Selected vendor work history</h3>
+<div id="history" class="detail"><div class="empty">Choose a vendor above to view its dispatch and receipt history.</div></div>
+</section>
+<p class="hint">This report is read-only. It does not change vendor records, dispatches, receipts, quality decisions or costing. Return time is measured from dispatch date to each recorded receipt date; it is not a promise of vendor delivery time.</p>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let vendors=[],works=[],jobs=[],filteredRows=[];
+const num=value=>Math.max(0,Number(value)||0);
+const fmt=value=>Number(value||0).toLocaleString("en-IN");
+const percent=(a,b)=>b?((a/b)*100).toFixed(1)+"%":"—";
+function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
+function reviewed(receipt){return receipt.qualityStatus==="Approved"||receipt.qualityStatus==="Needs rework";}
+function received(work){return (work.receipts||[]).reduce((sum,r)=>sum+num(r.receivedPieces),0);}
+function summary(vendor,items){
+const sent=items.reduce((s,w)=>s+num(w.sentPieces),0);
+const got=items.reduce((s,w)=>s+received(w),0);
+const reviewedReceipts=items.flatMap(w=>(w.receipts||[]).filter(reviewed).map(r=>({work:w,receipt:r})));
+const accepted=reviewedReceipts.reduce((s,x)=>s+num(x.receipt.acceptedPieces),0);
+const rejected=reviewedReceipts.reduce((s,x)=>s+num(x.receipt.rejectedPieces),0);
+const reviewedQty=accepted+rejected;
+const outstanding=items.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
+const days=[];
+items.forEach(w=>(w.receipts||[]).forEach(r=>{
+if(w.dispatchDate&&r.receiptDate){const start=new Date(w.dispatchDate+"T00:00:00"),end=new Date(r.receiptDate+"T00:00:00");const d=(end-start)/86400000;if(Number.isFinite(d)&&d>=0)days.push({days:d,qty:num(r.receivedPieces)});}
+}));
+const avgDays=days.length?days.reduce((s,x)=>s+x.days*x.qty,0)/Math.max(1,days.reduce((s,x)=>s+x.qty,0)):null;
+return {vendor,items,sent,got,accepted,rejected,reviewedQty,outstanding,rate:percent(accepted,reviewedQty),avgDays,processes:[...new Set(items.map(w=>w.process).filter(Boolean))].sort()};
+}
+function currentRows(){
+const vendorId=$("vendorFilter").value,process=$("processFilter").value;
+const filtered=works.filter(w=>(!vendorId||String(w.vendorId)===vendorId)&&(!process||w.process===process));
+const selectedVendors=vendorId?vendors.filter(v=>String(v.id)===vendorId):vendors;
+return selectedVendors.map(v=>summary(v,filtered.filter(w=>String(w.vendorId)===String(v.id)))).sort((a,b)=>b.sent-a.sent);
+}
+function render(){
+const rows=currentRows();filteredRows=rows;
+$("vendorRows").replaceChildren();
+if(!rows.length){$("vendorRows").append(node("tr","",""));const td=node("td","empty","No vendor records match this filter.");td.colSpan=10;$("vendorRows").replaceChildren(td);}
+rows.forEach(row=>{
+const tr=node("tr");const name=node("td");name.append(node("strong","",row.vendor.name||"Unnamed vendor"));if(row.vendor.phone)name.append(node("span","sub",row.vendor.phone));
+const cells=[name,node("td","",row.processes.join(", ")||"—"),node("td","",fmt(row.items.length)),node("td","",fmt(row.sent)),node("td","",fmt(row.got)),node("td","",fmt(row.accepted)),node("td","",fmt(row.rejected)),node("td","",fmt(row.outstanding)),node("td","",row.rate),node("td","",row.avgDays===null?"—":row.avgDays.toFixed(1)+" days")];
+cells.forEach(cell=>tr.append(cell));$("vendorRows").append(tr);
+});
+const all=works;const totalSent=all.reduce((s,w)=>s+num(w.sentPieces),0),totalOut=all.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
+const allReviewed=all.flatMap(w=>(w.receipts||[]).filter(reviewed));const allAccepted=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces),0),allQty=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces)+num(r.rejectedPieces),0);
+$("vendorTotal").textContent=fmt(vendors.length);$("dispatchTotal").textContent=fmt(all.length);$("outstandingTotal").textContent=fmt(totalOut);$("acceptanceTotal").textContent=percent(allAccepted,allQty);
+renderHistory();
+}
+function renderHistory(){
+const vendorId=$("vendorFilter").value,process=$("processFilter").value;
+const box=$("history");box.replaceChildren();
+if(!vendorId){box.append(node("div","empty","Choose a vendor above to view its dispatch and receipt history."));return;}
+const items=works.filter(w=>String(w.vendorId)===vendorId&&(!process||w.process===process)).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
+if(!items.length){box.append(node("div","empty","No dispatch records found for this vendor and process."));return;}
+items.forEach(w=>{
+const card=node("article","work");card.append(node("strong","",(w.jobCardNumber||"Job Card")+" · "+(w.componentName||"Component")+" · CN "+(w.challanNumber||"—")));
+card.append(node("p","", "Process: "+(w.process||"—")+" · Design: "+(w.designName||"—")+" · Dispatched: "+(w.dispatchDate||"—")+" · Sent: "+fmt(w.sentPieces)+" · Received: "+fmt(received(w))+" · Balance: "+fmt(Math.max(0,num(w.sentPieces)-received(w)))));
+(w.receipts||[]).forEach(r=>card.append(node("p","", "Receipt "+(r.receiptDate||"—")+": "+fmt(r.receivedPieces)+" received · "+fmt(r.acceptedPieces)+" accepted · "+fmt(r.rejectedPieces)+" rejected · Quality: "+(r.qualityStatus||"Pending review")+(r.billNumber?" · BN "+r.billNumber:""))));
+if(w.notes)card.append(node("p","", "Notes: "+w.notes));
+box.append(card);
+});
+}
+function csvCell(value){return '"'+String(value??"").replace(/"/g,'""')+'"';}
+function exportCsv(){
+const headers=["Vendor","Phone","Processes","Dispatch records","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Acceptance rate","Average return days"];
+const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.items.length,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
+const csv="\uFEFF"+[headers,...rows].map(row=>row.map(csvCell).join(",")).join("\r\n");
+const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="vendor-performance-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
+}
+async function load(){
+try{
+[vendors,works,jobs]=await Promise.all([GarmentDB.getAll("vendors"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("jobCards")]);
+$("vendorFilter").replaceChildren(new Option("All vendors",""));
+vendors.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).forEach(v=>$("vendorFilter").add(new Option(v.name||"Unnamed vendor",String(v.id))));
+const processes=[...new Set(works.map(w=>w.process).filter(Boolean))].sort();$("processFilter").replaceChildren(new Option("All processes",""));processes.forEach(p=>$("processFilter").add(new Option(p,p)));
+render();
+}catch(error){$("message").textContent="Could not load vendor history: "+error.message;$("message").className="message show error";}
+}
+$("vendorFilter").addEventListener("change",render);$("processFilter").addEventListener("change",render);$("refreshButton").addEventListener("click",load);$("exportButton").addEventListener("click",exportCsv);
+load();
+</script></body></html>
