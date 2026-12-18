@@ -71,7 +71,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="field"><label for="dispatchJob">Job Card *</label><select id="dispatchJob" required><option value="">Select Job Card</option></select></div>
 <div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
 <div class="field"><label for="dispatchProcess">Work stage / process *</label><input id="dispatchProcess" list="processSuggestions" maxlength="80" required placeholder="e.g. Embroidery, Zircon, Lace"><datalist id="processSuggestions"><option value="Embroidery"><option value="Zircon"><option value="Handwork"><option value="Dupatta lace"><option value="Cutting"><option value="Stitching"><option value="DMD"></datalist></div>
-<div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
+<div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
 <div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
 <div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"></div>
@@ -206,7 +206,7 @@ if(!job||!component){message("Choose a Job Card and one of its components.","err
 if(!Number.isSafeInteger(qty)||qty<1){message("Pieces sent must be a whole number greater than zero.","error");return;}
 if(state.workOrders.some(w=>(w.challanNumber||"").toLowerCase()===challan.toLowerCase())){message("This challan number is already recorded. Please check the existing dispatches.","error");return;}
 const now=new Date().toISOString();
-const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
+const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),workflowPath:$("dispatchPath").value,scanApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
 if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
 try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
@@ -217,6 +217,11 @@ if(!workOrder)return;
 const receipts=(workOrder.receipts||[]).map(r=>r.id===receiptId?{...r,qualityStatus:status,reviewedAt:new Date().toISOString()}:r);
 try{await GarmentDB.save("workOrders",{...workOrder,receipts,updatedAt:new Date().toISOString()});await refresh();message("Design quality marked: "+status+".","ok");}
 catch(err){message("Could not update quality review: "+err.message,"error");}
+}
+async function updateWorkOrderApproval(workOrderId,field,status){
+const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
+try{await GarmentDB.save("workOrders",{...workOrder,[field]:status,updatedAt:new Date().toISOString()});await refresh();message("Approval updated: "+status+".","ok");}
+catch(err){message("Could not update approval: "+err.message,"error");}
 }
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
@@ -233,6 +238,20 @@ info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div",
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
+if(w.workflowPath==="separate_zircon"){
+const approvals=node("div","item");approvals.style.marginTop="10px";approvals.style.background="#f8fafb";
+approvals.append(node("strong","","Zircon / handwork approvals"));
+const scanLine=node("div","meta","Design scan: "+(w.scanApproval||"Pending approval"));approvals.append(scanLine);
+const sampleLine=node("div","meta","Physical sample: "+(w.sampleApproval||"Pending approval"));approvals.append(sampleLine);
+const ready=(w.scanApproval==="Approved"&&w.sampleApproval==="Approved");
+approvals.append(node("div","meta",ready?"Both approvals complete — production may proceed.":"Bulk production must wait until both approvals are approved."));
+const controls=node("div","actions");controls.style.marginTop="9px";
+if(w.scanApproval!=="Approved"){const scan=node("button","secondary","Approve design scan");scan.type="button";scan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Approved"));controls.append(scan);}
+if(w.scanApproval!=="Rejected"){const rejectScan=node("button","danger","Reject scan");rejectScan.type="button";rejectScan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Rejected"));controls.append(rejectScan);}
+if(w.sampleApproval!=="Approved"){const sample=node("button","secondary","Approve physical sample");sample.type="button";sample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Approved"));controls.append(sample);}
+if(w.sampleApproval!=="Rejected"){const rejectSample=node("button","danger","Reject sample");rejectSample.type="button";rejectSample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Rejected"));controls.append(rejectSample);}
+approvals.append(controls);card.append(approvals);
+}
 if((w.receipts||[]).length){
 const receiptList=node("div","list");receiptList.style.marginTop="12px";
 w.receipts.forEach((r,i)=>{
