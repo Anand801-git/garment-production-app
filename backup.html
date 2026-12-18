@@ -22,7 +22,9 @@ button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#edf3f6;colo
 input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 .message{display:none;padding:12px;border-radius:8px;margin:13px 0;font-size:13px;line-height:1.5}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}.stat{background:#f7f9fa;border:1px solid var(--line);border-radius:9px;padding:12px}.stat strong{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
-@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
+
+.backup-reminder{border:1px solid #e4ebef;background:#f7fafb;border-radius:11px;padding:15px;margin:14px 0}.backup-reminder h3{margin:0 0 7px;font-size:15px}.backup-reminder p{font-size:12px;line-height:1.6;color:#647783;margin:5px 0}.backup-reminder .due{font-weight:bold;color:#8b5b17}.backup-reminder .fresh{font-weight:bold;color:#28664b}.checklist{display:grid;gap:10px;margin-top:12px}.checklist label{display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.5;color:#465b68}.checklist input{margin-top:2px;accent-color:#28664b}.reminder-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.reminder-actions button{font-size:12px}
+\n@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -57,14 +59,27 @@ function showMessage(text,type="ok"){$("message").textContent=text;$("message").
 function formatBytes(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/(1024*1024)).toFixed(2)+" MB";}
 function fileName(date){return "garment-production-backup-"+date.toISOString().slice(0,10)+".json";}
 function countRecords(backup){return Object.values(backup.stores).reduce((n,list)=>n+list.length,0);}
-async function refreshCounts(){
+
+const LAST_BACKUP_KEY="garmentProductionLastBackupDownload";
+function renderBackupReminder(){
+let stamp=null;try{stamp=localStorage.getItem(LAST_BACKUP_KEY);}catch(error){}
+const title=$("backupStatusTitle"),detail=$("backupStatusText");
+if(!stamp){title.textContent="No backup download recorded yet";title.className="due";detail.textContent="Create your first complete backup now, then keep a copy outside this device." ;return;}
+const date=new Date(stamp);if(Number.isNaN(date.getTime())){title.textContent="Backup date needs attention";title.className="due";detail.textContent="The saved backup date could not be read. Download a fresh backup.";return;}
+const due=new Date(date.getTime()+7*24*60*60*1000),now=new Date(),days=Math.ceil((due-now)/(24*60*60*1000));
+if(now>=due){title.textContent="Backup reminder: a fresh backup is due";title.className="due";detail.textContent="Last download started "+date.toLocaleString()+". Please download a new backup and store it safely.";}
+else{title.textContent="Your backup reminder is up to date";title.className="fresh";detail.textContent="Last download started "+date.toLocaleString()+". Next reminder in "+days+" day(s), on "+due.toLocaleDateString()+".";}
+}
+$("backupInfoRefresh").addEventListener("click",renderBackupReminder);
+$("checklistReset").addEventListener("click",()=>document.querySelectorAll(".checklist input").forEach(input=>input.checked=false));
+\nasync function refreshCounts(){
 try{const backup=await GarmentDB.exportAll();const records=countRecords(backup);$("counts").innerHTML="";
 [[String(Object.keys(backup.stores).length),"Data sections"],[String(records),"Total records"],["Ready","Backup status"]].forEach(([value,label])=>{const box=document.createElement("div");box.className="stat";const strong=document.createElement("strong");strong.textContent=value;const span=document.createElement("span");span.textContent=label;box.append(strong,span);$("counts").append(box);});}
 catch(error){showMessage("Could not read your local records: "+error.message,"error");}
 }
 $("downloadButton").addEventListener("click",async()=>{
 const button=$("downloadButton");button.disabled=true;button.textContent="Preparing backup…";
-try{const backup=await GarmentDB.exportAll();const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);showMessage("Backup file created. Please check your Downloads and keep a safe copy.","ok");}
+try{const backup=await GarmentDB.exportAll();const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);try{localStorage.setItem(LAST_BACKUP_KEY,new Date().toISOString());}catch(storageError){}renderBackupReminder();showMessage("Backup download started. Please check your Downloads folder and copy the file somewhere safe.","ok");}
 catch(error){showMessage("Backup could not be created: "+error.message,"error");}
 finally{button.disabled=false;button.textContent="Download complete backup";}
 });
@@ -86,7 +101,7 @@ try{await GarmentDB.restoreAll(selectedBackup);showMessage("Restore completed su
 catch(error){showMessage("Restore failed: "+error.message,"error");$("restoreButton").disabled=false;}
 finally{$("restoreButton").textContent="Restore selected backup";}
 });
-refreshCounts();
+renderBackupReminder();\nrefreshCounts();
 </script>
 </body>
 </html>
