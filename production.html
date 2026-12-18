@@ -50,7 +50,11 @@
     .pill { padding: 5px 7px; border-radius: 20px; background: #f0f4f6; color: #526573; }
     .pill.accepted { background: #e7f2ed; color: #28664b; }
     .pill.rejected { background: #fff0ed; color: #9b3528; }
-    .delete { background: transparent; color: #9b3528; padding: 5px; font-size: 12px; }
+    .record-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .edit { background: #edf3f6; color: #245d79; padding: 6px 9px; font-size: 12px; }
+    .delete { background: transparent; color: #9b3528; padding: 6px 5px; font-size: 12px; }
+    .cancel-edit { display: none; width: 100%; margin-top: 8px; background: #edf3f6; color: #245d79; }
+    .cancel-edit.visible { display: block; }
     .footnote { margin-top: 16px; font-size: 11px; color: #87949c; line-height: 1.5; }
     @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
     @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } .counts { gap: 6px; } .count-card { padding: 9px; } .count-card strong { font-size: 18px; } }
@@ -116,6 +120,7 @@
           </div>
           <p class="hint">Total checked pieces are calculated as accepted plus rejected pieces.</p>
           <button class="submit" id="saveButton" type="submit">Save production entry</button>
+          <button class="cancel-edit" id="cancelEditButton" type="button">Cancel editing</button>
         </form>
         <p class="footnote">This is an initial production-entry screen. Records are local to this browser and are not a backup. Export and restore protection will be built before business-critical use.</p>
       </section>
@@ -135,6 +140,8 @@
     const saveButton = document.getElementById("saveButton");
     const acceptedInput = document.getElementById("acceptedPieces");
     const rejectedInput = document.getElementById("rejectedPieces");
+    const cancelEditButton = document.getElementById("cancelEditButton");
+    let editingRecordId = null;
 
     document.getElementById("productionDate").value =
       new Date().toLocaleDateString("en-CA");
@@ -181,6 +188,25 @@
             makeText("strong", "", entry.garmentName),
             makeText("small", "", (entry.productionDate || "") + (entry.batchReference ? " · " + entry.batchReference : ""))
           );
+          const actions = makeText("div", "record-actions", "");
+          const editButton = makeText("button", "edit", "Edit");
+          editButton.type = "button";
+          editButton.addEventListener("click", () => {
+            editingRecordId = entry.id;
+            form.productionDate.value = entry.productionDate || "";
+            form.batchReference.value = entry.batchReference || "";
+            form.garmentName.value = entry.garmentName || "";
+            form.acceptedPieces.value = entry.acceptedPieces;
+            form.rejectedPieces.value = entry.rejectedPieces;
+            form.rejectionReason.value = entry.rejectionReason || "";
+            form.notes.value = entry.notes || "";
+            saveButton.textContent = "Update production entry";
+            cancelEditButton.classList.add("visible");
+            updatePreview();
+            showMessage("Editing this saved entry. Make your changes and select Update production entry.", "ok");
+            form.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+
           const removeButton = makeText("button", "delete", "Delete");
           removeButton.type = "button";
           removeButton.setAttribute("aria-label", "Delete entry for " + entry.garmentName);
@@ -194,7 +220,8 @@
               showMessage("Could not delete this entry: " + error.message, "error");
             }
           });
-          head.append(details, removeButton);
+          actions.append(editButton, removeButton);
+          head.append(details, actions);
 
           const stats = makeText("div", "record-stats", "");
           stats.append(
@@ -212,6 +239,20 @@
       }
     }
 
+    function resetEditor() {
+      editingRecordId = null;
+      form.reset();
+      document.getElementById("productionDate").value = new Date().toLocaleDateString("en-CA");
+      saveButton.textContent = "Save production entry";
+      cancelEditButton.classList.remove("visible");
+      updatePreview();
+    }
+
+    cancelEditButton.addEventListener("click", () => {
+      resetEditor();
+      message.className = "message";
+    });
+
     form.addEventListener("submit", async event => {
       event.preventDefault();
       message.className = "message";
@@ -228,8 +269,12 @@
         return;
       }
 
+      const existingRecord = editingRecordId
+        ? await window.GarmentDB.get("production", editingRecordId)
+        : null;
+
       const record = {
-        id: (crypto.randomUUID ? crypto.randomUUID() : "prod-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
+        id: editingRecordId || (crypto.randomUUID ? crypto.randomUUID() : "prod-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
         productionDate: form.productionDate.value,
         batchReference: form.batchReference.value.trim(),
         garmentName: form.garmentName.value.trim(),
@@ -238,8 +283,8 @@
         totalChecked: accepted + rejected,
         rejectionReason: form.rejectionReason.value.trim(),
         notes: form.notes.value.trim(),
-        status: "draft",
-        createdAt: new Date().toISOString(),
+        status: existingRecord ? existingRecord.status : "draft",
+        createdAt: existingRecord ? existingRecord.createdAt : new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
 
@@ -251,17 +296,22 @@
       saveButton.disabled = true;
       saveButton.textContent = "Saving…";
       try {
-        await window.GarmentDB.add("production", record);
-        form.reset();
-        document.getElementById("productionDate").value = new Date().toLocaleDateString("en-CA");
-        updatePreview();
-        await loadRecords();
-        showMessage("Production entry saved successfully on this device.", "ok");
+        if (editingRecordId) {
+          await window.GarmentDB.save("production", record);
+          resetEditor();
+          await loadRecords();
+          showMessage("Production entry updated successfully on this device.", "ok");
+        } else {
+          await window.GarmentDB.add("production", record);
+          resetEditor();
+          await loadRecords();
+          showMessage("Production entry saved successfully on this device.", "ok");
+        }
       } catch (error) {
         showMessage("Could not save this entry: " + error.message, "error");
       } finally {
         saveButton.disabled = false;
-        saveButton.textContent = "Save production entry";
+        saveButton.textContent = editingRecordId ? "Update production entry" : "Save production entry";
       }
     });
 
