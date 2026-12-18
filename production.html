@@ -210,7 +210,6 @@ const actual=node("input");actual.type="number";actual.min="0";actual.step="1";a
 const shortageWrap=node("div","field");shortageWrap.append(node("label","","Shortage reason (required if below planned quantity)"));
 const reason=node("textarea");reason.name="shortageReason";reason.maxLength=1000;reason.value=j.completion?.shortageReason||"";reason.placeholder="e.g. Vendor confirmed remaining pieces will not be returned.";shortageWrap.append(reason);form.append(shortageWrap);
 const confirmLabel=node("label","","");const confirmed=node("input");confirmed.type="checkbox";confirmed.name="vendorConfirmed";confirmed.checked=!!j.completion?.vendorConfirmed;confirmed.style.marginRight="8px";confirmLabel.append(confirmed,document.createTextNode("Vendor has confirmed that no more pieces will arrive (required for a shortage)."));form.append(confirmLabel);
-const save=node("button","secondary","Save component checklist");save.type="submit";form.append(save);
 const complete=node("button","","Review and complete Job Card");complete.type="button";complete.style.marginLeft="8px";
 complete.addEventListener("click",async()=>{
 const event=new Event("submit",{cancelable:true});form.dispatchEvent(event);
