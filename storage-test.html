@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#142b3b">
+  <title>Storage Check | Garment Production</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 16px; min-height: 100vh;
+      display: grid; place-items: center;
+      font-family: Arial, sans-serif; color: #243746; background: #f3f6f8;
+    }
+    main {
+      width: 100%; max-width: 520px; background: white; padding: 28px;
+      border: 1px solid #e5ebef; border-radius: 16px;
+      box-shadow: 0 8px 28px rgba(20,43,59,.07);
+    }
+    .eyebrow { color: #66818c; font-size: 12px; letter-spacing: 1.5px; font-weight: bold; }
+    h1 { color: #142b3b; font-size: 24px; margin: 12px 0 8px; }
+    p { color: #70818e; line-height: 1.55; font-size: 14px; }
+    button {
+      width: 100%; border: 0; border-radius: 10px; padding: 15px;
+      margin-top: 16px; background: #142b3b; color: white;
+      font-size: 15px; font-weight: bold; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait; }
+    #result {
+      margin-top: 18px; padding: 14px; border-radius: 10px;
+      background: #f3f6f8; color: #526573; font-size: 14px; line-height: 1.6;
+      white-space: pre-line;
+    }
+    .ok { background: #e7f2ed !important; color: #28664b !important; }
+    .bad { background: #fff0ed !important; color: #9b3528 !important; }
+    a { display: inline-block; margin-top: 18px; color: #245d79; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div>
+    <h1>Local storage check</h1>
+    <p>We'll safely save a temporary test item, read it back, and delete it. This does not create a production or costing record.</p>
+    <button id="testButton" type="button">Test my app storage</button>
+    <div id="result" role="status" aria-live="polite">Ready when you are. Press the button to begin.</div>
+    <a href="./">← Return to the app home</a>
+  </main>
+  <script src="./db.js"></script>
+  <script>
+    const button = document.getElementById("testButton");
+    const result = document.getElementById("result");
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      result.className = "";
+      result.textContent = "Checking local storage…";
+
+      const testId = "temporary-storage-check";
+      try {
+        await window.GarmentDB.save("settings", {
+          id: testId,
+          value: "Storage test passed",
+          testedAt: new Date().toISOString()
+        });
+
+        const saved = await window.GarmentDB.get("settings", testId);
+        if (!saved || saved.value !== "Storage test passed") {
+          throw new Error("The saved test item could not be read back correctly.");
+        }
+
+        await window.GarmentDB.remove("settings", testId);
+
+        let persistenceText = "Persistent storage status: not available in this browser.";
+        if (navigator.storage && navigator.storage.persisted) {
+          const isPersistent = await navigator.storage.persisted();
+          persistenceText = "Persistent storage: " + (isPersistent ? "granted" : "not granted");
+        }
+
+        result.className = "ok";
+        result.textContent =
+          "SUCCESS — your local database can save, read and delete records.\n\n" +
+          "The temporary test item has been removed.\n" +
+          persistenceText +
+          "\n\nRemember: this is not a backup. We'll build separate backup and restore tools.";
+      } catch (error) {
+        result.className = "bad";
+        result.textContent =
+          "Storage test could not be completed.\n\n" +
+          (error && error.message ? error.message : "Please try again or tell me what you see.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
