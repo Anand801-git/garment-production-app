@@ -211,6 +211,24 @@ if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete th
 try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
 });
+async function createReworkDispatch(workOrderId,receiptId){
+const original=state.workOrders.find(w=>w.id===workOrderId);if(!original)return;
+const receipt=(original.receipts||[]).find(r=>r.id===receiptId);if(!receipt)return;
+const rejected=Number(receipt.rejectedPieces||0);
+if(receipt.qualityStatus!=="Needs rework"||!Number.isSafeInteger(rejected)||rejected<1){message("Only a receipt marked Needs rework with rejected pieces can be sent again.","error");return;}
+if(receipt.reworkDispatchId){message("A rework dispatch has already been created for this receipt.","error");return;}
+const challan=window.prompt("Enter the new challan number (CN) for this rework dispatch:");if(challan===null)return;
+const cleanChallan=challan.trim();if(!cleanChallan){message("Enter a challan number for the rework dispatch.","error");return;}
+if(state.workOrders.some(w=>(w.challanNumber||"").toLowerCase()===cleanChallan.toLowerCase())){message("This challan number is already recorded. Please enter a new one.","error");return;}
+const now=new Date().toISOString();
+const rework={id:uid("dispatch"),jobCardId:original.jobCardId,jobCardNumber:original.jobCardNumber,designName:original.designName,componentIndex:original.componentIndex,componentName:original.componentName,materialName:original.materialName,cut:original.cut,process:original.process,workflowPath:original.workflowPath,scanApproval:original.workflowPath==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:original.workflowPath==="separate_zircon"?"Pending approval":"Not applicable",vendorId:original.vendorId,vendorName:original.vendorName,dispatchDate:today(),challanNumber:cleanChallan,sentPieces:rejected,notes:"Rework for "+original.challanNumber+" · receipt "+receipt.receiptDate,receipts:[],isRework:true,parentWorkOrderId:original.id,parentReceiptId:receipt.id,reworkRound:Number(original.reworkRound||0)+1,createdAt:now,updatedAt:now};
+try{
+await GarmentDB.add("workOrders",rework);
+const receipts=(original.receipts||[]).map(r=>r.id===receipt.id?{...r,reworkDispatchId:rework.id,reworkChallanNumber:cleanChallan}:r);
+await GarmentDB.save("workOrders",{...original,receipts,updatedAt:now});
+await refresh();message("Rework dispatch "+cleanChallan+" created for "+rejected+" rejected pieces.","ok");
+}catch(err){message("Could not create rework dispatch: "+err.message,"error");}
+}
 async function updateReceiptReview(workOrderId,receiptId,status){
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);
 if(!workOrder)return;
@@ -263,6 +281,7 @@ info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div",
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
+if(w.isRework)card.append(node("div","meta","REWORK ROUND "+w.reworkRound+" · Original dispatch CN: "+(state.workOrders.find(parent=>parent.id===w.parentWorkOrderId)?.challanNumber||"—")));
 if(w.workflowPath==="separate_zircon"){
 const approvals=node("div","item");approvals.style.marginTop="10px";approvals.style.background="#f8fafb";
 approvals.append(node("strong","","Zircon / handwork approvals"));
@@ -307,6 +326,10 @@ receiptCard.append(node("strong","","Receipt "+(i+1)+" · "+r.receiptDate));
 receiptCard.append(node("div","meta","Received: "+r.receivedPieces+" · Accepted: "+r.acceptedPieces+" · Rejected: "+r.rejectedPieces+(r.billNumber?" · BN: "+r.billNumber:"")));
 const status=node("div","meta","Design quality review: "+(r.qualityStatus||"Pending review"));receiptCard.append(status);
 if(r.notes)receiptCard.append(node("div","meta",r.notes));
+if(r.reworkDispatchId)receiptCard.append(node("div","meta","Rework dispatch created: CN "+(r.reworkChallanNumber||"")));
+if(r.qualityStatus==="Needs rework"&&Number(r.rejectedPieces||0)>0&&!r.reworkDispatchId){
+const reworkButton=node("button","secondary","Create rework dispatch · "+r.rejectedPieces+" pieces");reworkButton.type="button";reworkButton.addEventListener("click",()=>createReworkDispatch(w.id,r.id));receiptCard.append(reworkButton);
+}
 if(!r.qualityStatus||r.qualityStatus==="Pending review"){
 const reviewActions=node("div","actions");reviewActions.style.marginTop="9px";
 const approve=node("button","secondary","Approve quality");approve.type="button";
