@@ -211,6 +211,13 @@ if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete th
 try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
 });
+async function updateReceiptReview(workOrderId,receiptId,status){
+const workOrder=state.workOrders.find(w=>w.id===workOrderId);
+if(!workOrder)return;
+const receipts=(workOrder.receipts||[]).map(r=>r.id===receiptId?{...r,qualityStatus:status,reviewedAt:new Date().toISOString()}:r);
+try{await GarmentDB.save("workOrders",{...workOrder,receipts,updatedAt:new Date().toISOString()});await refresh();message("Design quality marked: "+status+".","ok");}
+catch(err){message("Could not update quality review: "+err.message,"error");}
+}
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
@@ -227,8 +234,23 @@ top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
 if((w.receipts||[]).length){
-const receiptList=node("div","chips");
-w.receipts.forEach((r,i)=>receiptList.append(node("span","chip","Receipt "+(i+1)+": "+r.receivedPieces+" received, "+r.acceptedPieces+" accepted, "+r.rejectedPieces+" rejected · "+r.qualityStatus)));
+const receiptList=node("div","list");receiptList.style.marginTop="12px";
+w.receipts.forEach((r,i)=>{
+const receiptCard=node("div","item");receiptCard.style.background="#f8fafb";
+receiptCard.append(node("strong","","Receipt "+(i+1)+" · "+r.receiptDate));
+receiptCard.append(node("div","meta","Received: "+r.receivedPieces+" · Accepted: "+r.acceptedPieces+" · Rejected: "+r.rejectedPieces+(r.billNumber?" · BN: "+r.billNumber:"")));
+const status=node("div","meta","Design quality review: "+(r.qualityStatus||"Pending review"));receiptCard.append(status);
+if(r.notes)receiptCard.append(node("div","meta",r.notes));
+if(!r.qualityStatus||r.qualityStatus==="Pending review"){
+const reviewActions=node("div","actions");reviewActions.style.marginTop="9px";
+const approve=node("button","secondary","Approve quality");approve.type="button";
+approve.addEventListener("click",()=>updateReceiptReview(w.id,r.id,"Approved"));
+const rework=node("button","danger","Needs rework");rework.type="button";
+rework.addEventListener("click",()=>updateReceiptReview(w.id,r.id,"Needs rework"));
+reviewActions.append(approve,rework);receiptCard.append(reviewActions);
+}
+receiptList.append(receiptCard);
+});
 card.append(receiptList);
 }
 if(pending>0){
@@ -247,7 +269,6 @@ addReceiptField("Pieces received *","number","receivedPieces","");
 addReceiptField("Accepted pieces *","number","acceptedPieces","");
 addReceiptField("Rejected pieces *","number","rejectedPieces","0");
 addReceiptField("Bill number (BN)","text","billNumber","");
-addReceiptField("Design quality review *","select","qualityStatus","",["Pending review","Approved","Needs rework"]);
 form.append(grid);
 const notesWrap=node("div","field");notesWrap.append(node("label","","Receipt notes"));const notes=node("textarea");notes.name="receiptNotes";notes.maxLength=1000;notes.placeholder="Optional receipt or quality notes";notesWrap.append(notes);form.append(notesWrap);
 const save=node("button","","Save receipt");save.type="submit";form.append(save);
@@ -258,9 +279,9 @@ const remaining=Math.max(0,Number(w.sentPieces)-received);
 const totalPreviously=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 if(!Number.isSafeInteger(received)||received<1||received>Number(w.sentPieces)-totalPreviously){message("Received quantity must be a whole number and cannot exceed the pending quantity.","error");return;}
 if(!Number.isSafeInteger(good)||!Number.isSafeInteger(bad)||good<0||bad<0||good+bad!==received){message("Accepted plus rejected pieces must exactly equal pieces received.","error");return;}
-const receiptDate=form.elements.receiptDate.value;const qualityStatus=form.elements.qualityStatus.value;
-if(!receiptDate||!qualityStatus){message("Enter the receipt date and quality review status.","error");return;}
-const updated={...w,receipts:[...(w.receipts||[]),{id:uid("receipt"),receiptDate,receivedPieces:received,acceptedPieces:good,rejectedPieces:bad,billNumber:form.elements.billNumber.value.trim(),qualityStatus,notes:form.elements.receiptNotes.value.trim(),createdAt:new Date().toISOString()}],updatedAt:new Date().toISOString()};
+const receiptDate=form.elements.receiptDate.value;
+if(!receiptDate){message("Enter the receipt date.","error");return;}
+const updated={...w,receipts:[...(w.receipts||[]),{id:uid("receipt"),receiptDate,receivedPieces:received,acceptedPieces:good,rejectedPieces:bad,billNumber:form.elements.billNumber.value.trim(),qualityStatus:"Pending review",notes:form.elements.receiptNotes.value.trim(),createdAt:new Date().toISOString()}],updatedAt:new Date().toISOString()};
 try{await GarmentDB.save("workOrders",updated);await refresh();message("Receipt recorded. Pending quantity is now "+Math.max(0,Number(w.sentPieces)-totalPreviously-received)+" pieces.","ok");}
 catch(err){message("Could not save receipt: "+err.message,"error");}
 });
