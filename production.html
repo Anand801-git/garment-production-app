@@ -76,6 +76,16 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
 <div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"></div>
 </div>
+<div class="item" style="margin:12px 0;background:#f8fafb">
+<strong>Optional job-work costing details</strong>
+<p class="meta">Enter agreed rates for this dispatch. Final charges will use accepted quantities and recorded stone counts.</p>
+<div class="grid" style="margin-top:10px">
+<div class="field"><label for="dispatchEmbroideryRate">Embroidery rate (₹ per accepted piece)</label><input id="dispatchEmbroideryRate" type="number" min="0" step="0.01" value="0"></div>
+<div class="field"><label for="dispatchZirconStones">Total Zircon stones (if applicable)</label><input id="dispatchZirconStones" type="number" min="0" step="1" value="0"></div>
+<div class="field"><label for="dispatchZirconRate">Zircon rate (₹ per stone)</label><input id="dispatchZirconRate" type="number" min="0" step="0.01" value="0"></div>
+<div class="field"><label for="dispatchHandworkRate">Other handwork rate (₹ per accepted piece)</label><input id="dispatchHandworkRate" type="number" min="0" step="0.01" value="0"></div>
+<div class="field"><label for="dispatchExtraCharge">Additional fixed charge (₹)</label><input id="dispatchExtraCharge" type="number" min="0" step="0.01" value="0"></div>
+</div></div>
 <div class="field"><label for="dispatchNotes">Dispatch notes</label><textarea id="dispatchNotes" maxlength="1000" placeholder="Optional instructions or details"></textarea></div>
 <div class="form-actions"><button type="submit" id="dispatchSave">Save dispatch</button></div>
 </form>
@@ -281,8 +291,10 @@ if(!job||!component){message("Choose a Job Card and one of its components.","err
 if(!Number.isSafeInteger(qty)||qty<1){message("Pieces sent must be a whole number greater than zero.","error");return;}
 if(state.workOrders.some(w=>(w.challanNumber||"").toLowerCase()===challan.toLowerCase())){message("This challan number is already recorded. Please check the existing dispatches.","error");return;}
 const now=new Date().toISOString();
-const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),workflowPath:$("dispatchPath").value,scanApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
+const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),workflowPath:$("dispatchPath").value,scanApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,embroideryRatePerAcceptedPiece:Number($("dispatchEmbroideryRate").value||0),zirconStoneCount:Number($("dispatchZirconStones").value||0),zirconRatePerStone:Number($("dispatchZirconRate").value||0),handworkRatePerAcceptedPiece:Number($("dispatchHandworkRate").value||0),additionalFixedCharge:Number($("dispatchExtraCharge").value||0),notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
 if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
+const costingValues=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
+if(costingValues.some(value=>!Number.isFinite(value)||value<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values and a whole-number stone count.","error");return;}
 try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
 });
@@ -369,6 +381,15 @@ const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+w.process+" · "+w.vendorName));
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
+const hasCost=Number(w.embroideryRatePerAcceptedPiece||0)>0||Number(w.zirconStoneCount||0)>0||Number(w.zirconRatePerStone||0)>0||Number(w.handworkRatePerAcceptedPiece||0)>0||Number(w.additionalFixedCharge||0)>0;
+if(hasCost){
+const costBits=[];
+if(Number(w.embroideryRatePerAcceptedPiece||0)>0)costBits.push("Embroidery ₹"+w.embroideryRatePerAcceptedPiece+"/accepted piece");
+if(Number(w.zirconStoneCount||0)>0||Number(w.zirconRatePerStone||0)>0)costBits.push("Zircon "+(w.zirconStoneCount||0)+" stones × ₹"+(w.zirconRatePerStone||0));
+if(Number(w.handworkRatePerAcceptedPiece||0)>0)costBits.push("Other handwork ₹"+w.handworkRatePerAcceptedPiece+"/accepted piece");
+if(Number(w.additionalFixedCharge||0)>0)costBits.push("Additional fixed ₹"+w.additionalFixedCharge);
+card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")));
+}
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
 if(w.isRework){
 const parent=state.workOrders.find(item=>item.id===w.parentWorkOrderId);
