@@ -135,7 +135,7 @@ if(selectedId)select.value=selectedId;
 $("materialHint").textContent=materials.length?"Choose a material already registered in Material Management.":"Add materials in Material Management first, then return here.";
 updatePurchaseUnit();
 }
-function updatePurchaseUnit(){const item=materials.find(m=>m.id===$("purchaseMaterial").value);if(item&&item.unit&&Array.from($("purchaseUnit").options).some(option=>option.value===item.unit))$("purchaseUnit").value=item.unit}
+function updatePurchaseUnit(){const item=materials.find(m=>m.id===$("purchaseMaterial").value);if(item&&item.unit&&Array.from($("purchaseUnit").options).some(option=>option.value===item.unit))$("purchaseUnit").value=item.unit;if(item?.purchaseCategory)$("purchaseCategory").value=item.purchaseCategory}
 $("purchaseMaterial").addEventListener("change",()=>{updatePurchaseUnit();const m=materials.find(x=>x.id===$("purchaseMaterial").value);if(m?.purchaseCategory)$("purchaseCategory").value=m.purchaseCategory});
 $("showAddMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=false;$("quickMaterialName").focus()});
 $("cancelQuickMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="Fabric";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";$("quickMaterialOpening").value="0"});
