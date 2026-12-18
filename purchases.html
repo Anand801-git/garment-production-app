@@ -38,21 +38,20 @@
 <button id="showAddMaterial" type="button" class="edit" style="white-space:nowrap;">+ Add material</button>
 </div>
 </div>
-<button id="managePurchaseCategoryList" type="button" class="edit">Manage purchase categories</button>
 <p class="hint" id="materialHint">Choose a material already registered in Material Management.</p>
 <div id="quickMaterialPanel" class="quick-material" hidden>
 <strong>Add a material without leaving this page</strong>
 <div class="field"><label for="quickMaterialName">Material name *</label><input id="quickMaterialName" maxlength="100" placeholder="e.g. Cotton fabric"></div>
 <input id="quickMaterialCategory" type="hidden" value="Fabric">
 <div class="field-grid">
-<div class="field"><label for="quickPurchaseCategory">Garment category *</label><select id="quickPurchaseCategory"><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option></select></div>
+<div class="field"><label for="quickPurchaseCategory">Garment category *</label><select id="quickPurchaseCategory"><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option></select></div>
 <div class="field"><label for="quickMaterialUnit">Default unit *</label><select id="quickMaterialUnit"><option value="">Select unit</option><option value="metre">Metre</option><option value="kilogram">Kilogram</option><option value="piece">Piece</option><option value="dozen">Dozen</option><option value="roll">Roll</option><option value="packet">Packet</option><option value="box">Box</option><option value="set">Set</option><option value="other">Other</option></select></div>
 </div>
 <div class="field"><label for="quickMaterialOpening">Opening quantity</label><input id="quickMaterialOpening" type="number" min="0" step="0.001" value="0"></div>
 <button id="saveQuickMaterial" type="button">Save new material</button>
 <button id="cancelQuickMaterial" type="button" class="edit">Cancel</button>
 </div>
-<div class="field"><label for="purchaseCategory">Garment category *</label><select id="purchaseCategory" name="purchaseCategory" required><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option></select></div>
+<div class="field"><label for="purchaseCategory">Garment category *</label><select id="purchaseCategory" name="purchaseCategory" required><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option></select></div>
 <div class="field-grid">
 <div class="field"><label for="purchaseQuantity">Quantity purchased (garment pieces) *</label><input id="purchaseQuantity" name="purchaseQuantity" type="number" min="1" step="1" value="1" required></div>
 <div class="field"><label for="purchaseUnit">Purchase unit *</label><select id="purchaseUnit" name="purchaseUnit" required><option value="metre">Metre</option><option value="kilogram">Kilogram</option><option value="piece">Piece</option><option value="dozen">Dozen</option><option value="roll">Roll</option><option value="packet">Packet</option><option value="box">Box</option><option value="set">Set</option><option value="other">Other</option></select></div>
@@ -79,7 +78,7 @@
 </div>
 <div class="layout">
 <section class="panel">
-<h3 id="expenseFormTitle">Record other expense</h3><button id="manageExpenseCategoryList" type="button" class="edit" style="margin-bottom:14px;">Manage expense categories</button><div id="expenseMessage" class="message" role="status" aria-live="polite"></div>
+<h3 id="expenseFormTitle">Record other expense</h3><div id="expenseMessage" class="message" role="status" aria-live="polite"></div>
 <form id="expenseForm">
 <div class="field-grid">
 <div class="field"><label for="expenseDate">Expense date *</label><input id="expenseDate" name="expenseDate" type="date" required></div>
@@ -108,22 +107,9 @@ function message(id,value,type){$(id).textContent=value;$(id).className="message
 function switchTab(which){const purchase=which==="purchase";$("purchaseSection").hidden=!purchase;$("expenseSection").hidden=purchase;$("purchaseTab").classList.toggle("active",purchase);$("expenseTab").classList.toggle("active",!purchase);$("purchaseTab").setAttribute("aria-selected",String(purchase));$("expenseTab").setAttribute("aria-selected",String(!purchase))}
 $("purchaseTab").addEventListener("click",()=>switchTab("purchase"));
 $("expenseTab").addEventListener("click",()=>switchTab("expense"));
-$("managePurchaseCategoryList").addEventListener("click",()=>manageCategoryList("purchase"));
-$("manageExpenseCategoryList").addEventListener("click",()=>manageCategoryList("expense"));
-const PURCHASE_CATEGORIES=["Kurta","Salwaar","Dupatta"],EXPENSE_CATEGORIES=["Packing"];
+const PURCHASE_CATEGORIES=["Kurta","Salwaar","Dupatta","Lace"],EXPENSE_CATEGORIES=["Packing"];
 function fillCategorySelect(id,values,selected=""){const el=$(id),old=selected||el.value;el.replaceChildren();const first=document.createElement("option");first.value="";first.textContent="Select category";el.append(first);values.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;el.append(o)});if(values.includes(old))el.value=old}
-async function loadSavedCategoryLists(){const p=await window.GarmentDB.get("settings","purchaseCategories"),e=await window.GarmentDB.get("settings","expenseCategories");fillCategorySelect("quickPurchaseCategory",Array.isArray(p?.values)?p.values:PURCHASE_CATEGORIES);fillCategorySelect("purchaseCategory",Array.isArray(p?.values)?p.values:PURCHASE_CATEGORIES);fillCategorySelect("expenseCategory",Array.isArray(e?.values)?e.values:EXPENSE_CATEGORIES)}
-async function manageCategoryList(which){
- const purchase=which==="purchase",key=purchase?"purchaseCategories":"expenseCategories",defaults=purchase?PURCHASE_CATEGORIES:EXPENSE_CATEGORIES,store=purchase?"materials":"expenses";
- const saved=await window.GarmentDB.get("settings",key),values=(Array.isArray(saved?.values)?saved.values:defaults).slice();
- const action=(prompt("Type ADD, RENAME or DELETE to manage "+(purchase?"material purchase":"other expense")+" categories.")||"").trim().toUpperCase();if(!action)return;
- if(action==="ADD"){const name=(prompt("Enter the new category name:")||"").trim();if(!name)return;if(values.some(v=>v.toLowerCase()===name.toLowerCase())){alert("That category already exists.");return}values.push(name)}
- else if(action==="RENAME"||action==="DELETE"){const old=(prompt("Enter category name exactly as shown:\n"+values.join("\n"))||"").trim();if(!old)return;const i=values.findIndex(v=>v.toLowerCase()===old.toLowerCase());if(i<0){alert("Category not found.");return}
- if(action==="RENAME"){const next=(prompt("Enter the new category name:",values[i])||"").trim();if(!next)return;if(values.some((v,j)=>j!==i&&v.toLowerCase()===next.toLowerCase())){alert("That category already exists.");return}const prior=values[i];values[i]=next;const rows=await window.GarmentDB.getAll(store);for(const row of rows){if(purchase?row.purchaseCategory===prior:row.category===prior){if(purchase)row.purchaseCategory=next;else row.category=next;row.updatedAt=new Date().toISOString();await window.GarmentDB.save(store,row)}}if(!purchase)await loadExpenses()}
- else {if(values.length===1){alert("At least one category must remain.");return}const rows=await window.GarmentDB.getAll(store);if(rows.some(row=>purchase?row.purchaseCategory===values[i]:row.category===values[i])){alert("This category is currently in use. Change the assigned records first.");return}if(!confirm("Delete category "+values[i]+"?"))return;values.splice(i,1)}
- }else{alert("Please type ADD, RENAME or DELETE.");return}
- await window.GarmentDB.save("settings",{id:key,values});if(purchase){fillCategorySelect("quickPurchaseCategory",values);fillCategorySelect("purchaseCategory",values)}else fillCategorySelect("expenseCategory",values);
-}
+function loadSavedCategoryLists(){fillCategorySelect("quickPurchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("purchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("expenseCategory",EXPENSE_CATEGORIES)}
 function updatePurchasePreview(){const pieces=Number($("purchaseQuantity").value)||0,cut=Number($("cutPerPiece").value)||0,rate=Number($("unitRate").value)||0;$("purchasePreview").textContent=money(pieces*cut*rate)}
 ["purchaseQuantity","cutPerPiece","unitRate"].forEach(id=>$(id).addEventListener("input",updatePurchasePreview));
 async function loadMaterialOptions(selectedId=""){
