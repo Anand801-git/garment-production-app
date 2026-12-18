@@ -225,15 +225,27 @@ if(file.size>2*1024*1024){message("Please choose an image smaller than 2 MB.","e
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
 try{
 const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Could not read the image."));reader.readAsDataURL(file);});
-await GarmentDB.save("workOrders",{...workOrder,[field]:{name:file.name,type:file.type,dataUrl,savedAt:new Date().toISOString()},updatedAt:new Date().toISOString()});
-await refresh();message("Photo saved on this device.","ok");
+const savedPhoto={name:file.name,type:file.type,dataUrl,savedAt:new Date().toISOString()};
+const photoHistory=[...(workOrder[field+"History"]||[])];
+if(workOrder[field]&&workOrder[field].dataUrl)photoHistory.push({...workOrder[field],replacedAt:new Date().toISOString()});
+const approvalField=field==="scanPhoto"?"scanApproval":"sampleApproval";
+const approvalHistory=[...(workOrder.approvalHistory||[])];
+if(workOrder[approvalField]&&workOrder[approvalField]!=="Pending approval")approvalHistory.push({field:approvalField,status:workOrder[approvalField],event:"Reset after replacement photo",at:new Date().toISOString()});
+await GarmentDB.save("workOrders",{...workOrder,[field]:savedPhoto,[field+"History"]:photoHistory,[approvalField]:"Pending approval",approvalHistory,updatedAt:new Date().toISOString()});
+await refresh();message("New photo saved. Its approval has been reset so you can review it again.","ok");
 }catch(err){message("Could not save photo: "+err.message,"error");}
 }
 async function updateWorkOrderApproval(workOrderId,field,status){
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
 if(status==="Approved"&&field==="scanApproval"&&!(workOrder.scanPhoto&&workOrder.scanPhoto.dataUrl)){message("Upload the design scan photo before approving it.","error");return;}
 if(status==="Approved"&&field==="sampleApproval"&&!(workOrder.samplePhoto&&workOrder.samplePhoto.dataUrl)){message("Upload the physical sample photo before approving it.","error");return;}
-try{await GarmentDB.save("workOrders",{...workOrder,[field]:status,updatedAt:new Date().toISOString()});await refresh();message("Approval updated: "+status+".","ok");}
+try{
+const previous=workOrder[field]||"Pending approval";
+const approvalHistory=[...(workOrder.approvalHistory||[])];
+if(previous!==status)approvalHistory.push({field,from:previous,to:status,at:new Date().toISOString()});
+await GarmentDB.save("workOrders",{...workOrder,[field]:status,approvalHistory,updatedAt:new Date().toISOString()});
+await refresh();message("Approval updated: "+status+". Earlier decisions remain in the history.","ok");
+}
 catch(err){message("Could not update approval: "+err.message,"error");}
 }
 function renderWorkOrders(){
@@ -269,6 +281,15 @@ const scanLine=node("div","meta","Design scan: "+(w.scanApproval||"Pending appro
 const sampleLine=node("div","meta","Physical sample: "+(w.sampleApproval||"Pending approval"));approvals.append(sampleLine);
 const hasScanPhoto=!!(w.scanPhoto&&w.scanPhoto.dataUrl);
 const hasSamplePhoto=!!(w.samplePhoto&&w.samplePhoto.dataUrl);
+const approvalHistory=w.approvalHistory||[];
+const photoHistory=[...(w.scanPhotoHistory||[]).map(photo=>({...photo,kind:"Previous design scan"})),...(w.samplePhotoHistory||[]).map(photo=>({...photo,kind:"Previous physical sample"}))];
+if(approvalHistory.length||photoHistory.length){
+const historyBox=node("div","meta","Previous approval and photo history");
+historyBox.style.marginTop="10px";
+approvalHistory.forEach(entry=>historyBox.append(node("div","meta",(entry.field==="scanApproval"?"Design scan":"Physical sample")+": "+(entry.from||"—")+" → "+(entry.to||entry.status||"—")+" · "+new Date(entry.at||entry.replacedAt||Date.now()).toLocaleString())));
+photoHistory.forEach(photo=>historyBox.append(node("div","meta",photo.kind+" replaced: "+photo.name+" · "+new Date(photo.replacedAt||photo.savedAt).toLocaleString())));
+approvals.append(historyBox);
+}
 const ready=(w.scanApproval==="Approved"&&w.sampleApproval==="Approved"&&hasScanPhoto&&hasSamplePhoto);
 approvals.append(node("div","meta",ready?"Both approvals complete — production may proceed.":"Bulk production must wait for both photos and both approvals."));
 const controls=node("div","actions");controls.style.marginTop="9px";
