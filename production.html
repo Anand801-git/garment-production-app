@@ -232,8 +232,22 @@ await refresh();message("Rework dispatch "+cleanChallan+" created for "+rejected
 async function updateReceiptReview(workOrderId,receiptId,status){
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);
 if(!workOrder)return;
-const receipts=(workOrder.receipts||[]).map(r=>r.id===receiptId?{...r,qualityStatus:status,reviewedAt:new Date().toISOString()}:r);
-try{await GarmentDB.save("workOrders",{...workOrder,receipts,updatedAt:new Date().toISOString()});await refresh();message("Design quality marked: "+status+".","ok");}
+const now=new Date().toISOString();
+const reviewedReceipt=(workOrder.receipts||[]).find(r=>r.id===receiptId);
+if(!reviewedReceipt)return;
+const receipts=(workOrder.receipts||[]).map(r=>r.id===receiptId?{...r,qualityStatus:status,reviewedAt:now}:r);
+try{
+await GarmentDB.save("workOrders",{...workOrder,receipts,updatedAt:now});
+if(workOrder.isRework&&workOrder.parentWorkOrderId&&workOrder.parentReceiptId){
+const parent=state.workOrders.find(w=>w.id===workOrder.parentWorkOrderId);
+if(parent){
+const parentReceipts=(parent.receipts||[]).map(r=>r.id===workOrder.parentReceiptId?{...r,reworkStatus:status,reworkReturnedPieces:Number(reviewedReceipt.receivedPieces||0),reworkAcceptedPieces:Number(reviewedReceipt.acceptedPieces||0),reworkRejectedPieces:Number(reviewedReceipt.rejectedPieces||0),reworkReviewedAt:now,reworkReceiptWorkOrderId:workOrder.id}:r);
+await GarmentDB.save("workOrders",{...parent,receipts:parentReceipts,updatedAt:now});
+}
+}
+await refresh();
+message(workOrder.isRework?"Rework quality marked: "+status+". Original receipt updated.":"Design quality marked: "+status,"ok");
+}
 catch(err){message("Could not update quality review: "+err.message,"error");}
 }
 async function saveApprovalPhoto(workOrderId,field,file){
@@ -281,7 +295,13 @@ info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div",
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
-if(w.isRework)card.append(node("div","meta","REWORK ROUND "+w.reworkRound+" · Original dispatch CN: "+(state.workOrders.find(parent=>parent.id===w.parentWorkOrderId)?.challanNumber||"—")));
+if(w.isRework){
+const parent=state.workOrders.find(item=>item.id===w.parentWorkOrderId);
+const parentReceipt=parent?.receipts?.find(item=>item.id===w.parentReceiptId);
+card.append(node("div","meta","REWORK ROUND "+w.reworkRound+" · Original dispatch CN: "+(parent?.challanNumber||"—")));
+if(parentReceipt)card.append(node("div","meta","Linked original receipt · "+parentReceipt.receivedPieces+" received · "+parentReceipt.rejectedPieces+" rejected"));
+if((w.receipts||[]).some(receipt=>receipt.qualityStatus==="Approved"))card.append(node("div","meta","Rework quality approved — accepted and rejected quantities are recorded above."));
+}
 if(w.workflowPath==="separate_zircon"){
 const approvals=node("div","item");approvals.style.marginTop="10px";approvals.style.background="#f8fafb";
 approvals.append(node("strong","","Zircon / handwork approvals"));
@@ -327,6 +347,7 @@ receiptCard.append(node("div","meta","Received: "+r.receivedPieces+" · Accepted
 const status=node("div","meta","Design quality review: "+(r.qualityStatus||"Pending review"));receiptCard.append(status);
 if(r.notes)receiptCard.append(node("div","meta",r.notes));
 if(r.reworkDispatchId)receiptCard.append(node("div","meta","Rework dispatch created: CN "+(r.reworkChallanNumber||"")));
+if(r.reworkStatus)receiptCard.append(node("div","meta","Rework return review: "+r.reworkStatus+" · Returned: "+(r.reworkReturnedPieces||0)+" · Accepted: "+(r.reworkAcceptedPieces||0)+" · Rejected: "+(r.reworkRejectedPieces||0)));
 if(r.qualityStatus==="Needs rework"&&Number(r.rejectedPieces||0)>0&&!r.reworkDispatchId){
 const reworkButton=node("button","secondary","Create rework dispatch · "+r.rejectedPieces+" pieces");reworkButton.type="button";reworkButton.addEventListener("click",()=>createReworkDispatch(w.id,r.id));receiptCard.append(reworkButton);
 }
