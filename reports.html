@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#142b3b">
+<title>Reports & Analysis | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}
+header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1100px);margin:auto}
+.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}
+main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}
+.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint,.meta{color:var(--muted);font-size:12px;line-height:1.5}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin:16px 0;box-shadow:0 3px 12px #142b3b08}
+h3{font-size:16px;margin:0 0 14px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:17px 0}
+.stat{background:white;border:1px solid var(--line);border-radius:10px;padding:14px}.stat span{display:block;color:var(--muted);font-size:11px;margin-bottom:7px}.stat strong{font-size:20px;color:var(--navy)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.field{min-width:0}.field label{display:block;font-size:12px;font-weight:bold;color:#526573;margin-bottom:6px}
+select,input{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius:8px;font:inherit;font-size:13px;background:white;color:var(--ink)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}button{cursor:pointer;border:0;border-radius:8px;padding:11px 14px;background:var(--navy);color:white;font-size:13px;font-weight:bold}button.secondary{background:#edf3f6;color:#245d79}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}td,th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.empty{padding:16px 0;color:var(--muted);font-size:13px}.pill{display:inline-block;background:#eef3f5;color:#526573;border-radius:20px;padding:4px 8px;font-size:10px}
+.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.5;margin:12px 0}
+@media(max-width:720px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr 1fr}}
+@media(max-width:480px){.grid{grid-template-columns:1fr}.stat strong{font-size:18px}}
+@media print{body{background:white}header{padding:12px}.back,.filters,.actions{display:none!important}.panel{box-shadow:none;break-inside:avoid}.wrap{width:100%}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Reports & Analysis</h1><p>Historical costing, Job Card comparisons and production quality summaries.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Business overview</h2><p>Reports are prepared from Job Cards and saved costing snapshots on this device. Historical cost comparisons use approved costings only.</p></section>
+<div class="notice">Draft or unreviewed costings are not included in historical average, lowest or highest cost. Older production entries are shown separately because they do not have the same Job Card costing detail.</div>
+<section class="stats">
+<div class="stat"><span>Job Cards</span><strong id="jobCount">0</strong></div>
+<div class="stat"><span>Completed Job Cards</span><strong id="completedCount">0</strong></div>
+<div class="stat"><span>Approved costings</span><strong id="approvedCount">0</strong></div>
+<div class="stat"><span>Average approved cost / suit</span><strong id="averageCost">—</strong></div>
+</section>
+<section class="panel filters">
+<h3>Filter reports</h3>
+<div class="grid">
+<div class="field"><label for="designFilter">Design</label><select id="designFilter"><option value="">All designs</option></select></div>
+<div class="field"><label for="statusFilter">Job Card status</label><select id="statusFilter"><option value="">All statuses</option><option value="completed">Completed</option><option value="open">Open</option></select></div>
+<div class="field"><label for="approvalFilter">Costing review</label><select id="approvalFilter"><option value="">All costing statuses</option><option value="approved">Approved</option><option value="draft">Draft / not approved</option><option value="missing">No saved costing</option></select></div>
+</div>
+<div class="actions"><button id="resetFilters" class="secondary">Clear filters</button><button id="exportCsv">Download CSV report</button><button id="printReport" class="secondary">Print report</button></div>
+</section>
+<section class="panel">
+<h3>Job Card costing comparison</h3>
+<p class="hint">Cost per accepted suit is shown only when a saved costing snapshot has a positive accepted quantity.</p>
+<div class="table-wrap"><table><thead><tr><th>Job Card</th><th>Design</th><th>Status</th><th>Review</th><th class="num">Accepted</th><th class="num">Total cost</th><th class="num">Cost / suit</th></tr></thead><tbody id="jobRows"></tbody></table></div>
+<div id="jobEmpty" class="empty" hidden>No Job Cards match these filters.</div>
+</section>
+<section class="panel">
+<h3>Historical cost by design</h3>
+<p class="hint">Average, lowest and highest are calculated from approved Job Card costing snapshots only.</p>
+<div class="table-wrap"><table><thead><tr><th>Design</th><th class="num">Approved lots</th><th class="num">Average / suit</th><th class="num">Lowest</th><th class="num">Highest</th></tr></thead><tbody id="designRows"></tbody></table></div>
+<div id="designEmpty" class="empty" hidden>No approved costings available for this selection yet.</div>
+</section>
+<section class="panel">
+<h3>Rejection and quality summary</h3>
+<p class="hint">Rejected quantities are summarized from saved costing snapshots. Rejection loss is the estimated material share saved with each costing.</p>
+<div class="table-wrap"><table><thead><tr><th>Job Card</th><th>Design</th><th class="num">Rejected pcs</th><th class="num">Estimated material loss</th></tr></thead><tbody id="rejectionRows"></tbody></table></div>
+<div id="rejectionEmpty" class="empty" hidden>No saved costing snapshots with rejection details.</div>
+</section>
+<section class="panel">
+<h3>Older production entries</h3>
+<p class="hint">Legacy entries remain visible, but are not mixed into Job Card cost comparisons.</p>
+<div id="legacySummary" class="hint">Loading older records…</div>
+</section>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+let jobs=[],costings=[],legacy=[];
+function reviewStatus(job){const record=costings.find(c=>c.jobCardId===job.id);return record?.status==="approved"?"approved":record?"draft":"missing";}
+function visibleJobs(){return jobs.filter(job=>(!$("designFilter").value||job.designId===$("designFilter").value||job.designName===$("designFilter").selectedOptions[0]?.textContent)&&(!$("statusFilter").value||job.status===$("statusFilter").value)&&(!$("approvalFilter").value||reviewStatus(job)===$("approvalFilter").value));}
+function makeCell(row,value,className=""){const cell=document.createElement(row?"th":"td");cell.textContent=String(value);if(className)cell.className=className;return cell;}
+function render(){
+const filtered=visibleJobs();const approved=costings.filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0);
+$("jobCount").textContent=String(jobs.length);$("completedCount").textContent=String(jobs.filter(j=>j.status==="completed").length);$("approvedCount").textContent=String(approved.length);
+$("averageCost").textContent=approved.length?money(approved.reduce((s,c)=>s+Number(c.costPerAccepted),0)/approved.length):"—";
+const jobBody=$("jobRows");jobBody.replaceChildren();
+filtered.forEach(job=>{const c=costings.find(x=>x.jobCardId===job.id);const tr=document.createElement("tr");tr.append(makeCell(false,job.jobCardNumber||"—"),makeCell(false,job.designName||"—"),makeCell(false,job.status||"open"),makeCell(false,reviewStatus(job)),makeCell(false,c?.acceptedPieces??job.completion?.acceptedPieces??"—","num"),makeCell(false,c?money(c.totalCost):"—","num"),makeCell(false,c&&Number(c.costPerAccepted)>0?money(c.costPerAccepted):"—","num"));jobBody.append(tr);});
+$("jobEmpty").hidden=filtered.length>0;
+const designGroups=new Map();
+costings.filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0).forEach(c=>{if($("designFilter").value&&c.designId!==$("designFilter").value)return;const key=c.designId||c.designName;const list=designGroups.get(key)||[];list.push(c);designGroups.set(key,list);});
+const designBody=$("designRows");designBody.replaceChildren();
+[...designGroups.values()].forEach(list=>{const values=list.map(c=>Number(c.costPerAccepted));const tr=document.createElement("tr");tr.append(makeCell(false,list[0].designName||"Unnamed design"),makeCell(false,values.length,"num"),makeCell(false,money(values.reduce((a,b)=>a+b,0)/values.length),"num"),makeCell(false,money(Math.min(...values)),"num"),makeCell(false,money(Math.max(...values)),"num"));designBody.append(tr);});
+$("designEmpty").hidden=designGroups.size>0;
+const rejectBody=$("rejectionRows");rejectBody.replaceChildren();const rejectList=costings.filter(c=>(c.status==="approved")&&Number(c.rejectedPieces||0)>0&&(!$("designFilter").value||c.designId===$("designFilter").value));
+rejectList.forEach(c=>{const tr=document.createElement("tr");tr.append(makeCell(false,c.jobCardNumber),makeCell(false,c.designName),makeCell(false,c.rejectedPieces,"num"),makeCell(false,money(c.rejectionLoss),"num"));rejectBody.append(tr);});
+$("rejectionEmpty").hidden=rejectList.length>0;
+$("legacySummary").textContent=legacy.length+" older production record(s) found. Accepted pieces: "+legacy.reduce((s,r)=>s+Number(r.acceptedPieces||0),0)+" · Rejected pieces: "+legacy.reduce((s,r)=>s+Number(r.rejectedPieces||0),0)+".";
+}
+function csvEscape(value){const text=String(value??"");return '"'+text.replace(/"/g,'""')+'"';}
+function downloadCsv(){
+const rows=[["Job Card","Design","Status","Costing review","Accepted pieces","Total lot cost INR","Cost per accepted suit INR","Rejected pieces","Estimated rejection loss INR"]];
+visibleJobs().forEach(job=>{const c=costings.find(x=>x.jobCardId===job.id);rows.push([job.jobCardNumber,job.designName,job.status||"open",reviewStatus(job),c?.acceptedPieces??job.completion?.acceptedPieces??"",c?.totalCost??"",c?.costPerAccepted??"",c?.rejectedPieces??"",c?.rejectionLoss??""]);});
+const csv="\uFEFF"+rows.map(row=>row.map(csvEscape).join(",")).join("\r\n");
+const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="garment-job-card-report.csv";document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+}
+async function load(){
+[jobs,costings,legacy]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("costing"),GarmentDB.getAll("production")]);
+jobs.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
+const designs=new Map();jobs.forEach(j=>designs.set(j.designId||j.designName,j.designName||"Unnamed design"));
+const select=$("designFilter");[...designs.entries()].forEach(([id,name])=>select.add(new Option(name,id)));
+render();
+}
+["designFilter","statusFilter","approvalFilter"].forEach(id=>$(id).addEventListener("change",render));
+$("resetFilters").addEventListener("click",()=>{$("designFilter").value="";$("statusFilter").value="";$("approvalFilter").value="";render();});
+$("exportCsv").addEventListener("click",downloadCsv);
+$("printReport").addEventListener("click",()=>window.print());
+load().catch(error=>{$("legacySummary").textContent="Could not load reports: "+error.message;});
+</script>
+</body>
+</html>
