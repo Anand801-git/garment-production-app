@@ -174,9 +174,13 @@
     }
     const supplied = Object.keys(backup.stores).sort();
     const expected = STORE_NAMES.slice().sort();
-    if (supplied.length !== expected.length || supplied.some((name, index) => name !== expected[index])) {
-      throw new Error("The backup does not contain the exact data sections required by this app version. No data was changed.");
+    const olderCompatible = expected.filter(name => name !== "activityLog");
+    const matchesCurrent = supplied.length === expected.length && supplied.every((name, index) => name === expected[index]);
+    const matchesPrevious = supplied.length === olderCompatible.length && supplied.every((name, index) => name === olderCompatible[index]);
+    if (!matchesCurrent && !matchesPrevious) {
+      throw new Error("The backup does not contain the data sections required by this app version. No data was changed.");
     }
+    if (matchesPrevious) backup.stores.activityLog = [];
     for (const name of STORE_NAMES) {
       const records = backup.stores[name];
       if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
