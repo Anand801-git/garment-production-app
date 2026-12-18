@@ -1,4 +1,4 @@
-const CACHE_NAME = "garment-production-v18";
+const CACHE_NAME = "garment-production-v19";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -8,7 +8,8 @@ const APP_FILES = [
   "./production.html",
   "./materials.html",
   "./purchases.html",
-  "./stock.html"
+  "./stock.html",
+  "./finished-stock.html"
 ];
 
 self.addEventListener("install", event => {
