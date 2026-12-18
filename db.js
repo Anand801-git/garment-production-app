@@ -98,8 +98,59 @@
     return navigator.storage.estimate();
   }
 
+
+  async function exportAll() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAMES, "readonly");
+      const backup = { format: "garment-production-backup", version: 1, databaseVersion: DB_VERSION, createdAt: new Date().toISOString(), stores: {} };
+      STORE_NAMES.forEach(name => {
+        const request = transaction.objectStore(name).getAll();
+        request.onsuccess = () => { backup.stores[name] = request.result; };
+        request.onerror = () => reject(request.error || new Error("Could not read " + name + " records."));
+      });
+      transaction.oncomplete = () => resolve(backup);
+      transaction.onerror = () => reject(transaction.error || new Error("Could not create backup."));
+      transaction.onabort = () => reject(transaction.error || new Error("Backup was cancelled."));
+    });
+  }
+
+  async function restoreAll(backup) {
+    if (!backup || backup.format !== "garment-production-backup" || backup.version !== 1 || !backup.stores || typeof backup.stores !== "object") {
+      throw new Error("This file is not a supported Garment Production backup.");
+    }
+    const supplied = Object.keys(backup.stores).sort();
+    const expected = STORE_NAMES.slice().sort();
+    if (supplied.length !== expected.length || supplied.some((name, index) => name !== expected[index])) {
+      throw new Error("The backup does not contain the exact data sections required by this app version. No data was changed.");
+    }
+    for (const name of STORE_NAMES) {
+      const records = backup.stores[name];
+      if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
+      const ids = new Set();
+      for (const record of records) {
+        if (!record || typeof record !== "object" || typeof record.id !== "string" && typeof record.id !== "number" || String(record.id).length === 0 || ids.has(String(record.id))) {
+          throw new Error("The backup contains a missing or duplicate record ID in " + name + ". No data was changed.");
+        }
+        ids.add(String(record.id));
+      }
+    }
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAMES, "readwrite");
+      STORE_NAMES.forEach(name => {
+        const store = transaction.objectStore(name);
+        store.clear();
+        backup.stores[name].forEach(record => store.put(record));
+      });
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error("Restore failed. Your existing records were not replaced."));
+      transaction.onabort = () => reject(transaction.error || new Error("Restore was cancelled. Your existing records were not replaced."));
+    });
+  }
+
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove,
+    open: openDatabase, add, save, get, getAll, remove, exportAll, restoreAll,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
