@@ -116,9 +116,9 @@ async function loadMaterialOptions(selectedId=""){
 materials=await window.GarmentDB.getAll("materials");
 const select=$("purchaseMaterial");select.replaceChildren();
 const first=document.createElement("option");first.value="";first.textContent=materials.length?"Select registered material":"No materials registered yet";select.append(first);
-materials.sort((a,b)=>a.materialName.localeCompare(b.materialName)).forEach(item=>{const option=document.createElement("option");option.value=item.id;option.textContent=item.materialName+" ("+item.unit+")";select.append(option)});
+const purchaseMaterials=materials.filter(item=>!["packing","packaging"].includes(String(item.category||"").trim().toLowerCase())||item.id===selectedId);purchaseMaterials.sort((a,b)=>a.materialName.localeCompare(b.materialName)).forEach(item=>{const option=document.createElement("option");option.value=item.id;option.textContent=item.materialName+" ("+item.unit+")";select.append(option)});
 if(selectedId)select.value=selectedId;
-$("materialHint").textContent=materials.length?"Choose a material already registered in Material Management.":"Add materials in Material Management first, then return here.";
+$("materialHint").textContent=purchaseMaterials.length?"Packing-only items are hidden. Choose a garment material registered in Material Management.":"No garment materials available. Add a garment material in Material Management first, then return here.";
 updatePurchaseUnit();
 }
 function updatePurchaseUnit(){const item=materials.find(m=>m.id===$("purchaseMaterial").value);if(item&&item.unit&&Array.from($("purchaseUnit").options).some(option=>option.value===item.unit))$("purchaseUnit").value=item.unit;if(item?.purchaseCategory)$("purchaseCategory").value=item.purchaseCategory}
