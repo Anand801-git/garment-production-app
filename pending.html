@@ -47,7 +47,7 @@ const outstanding=openWorks.map(w=>({...w,received:sumReceipts(w,"receivedPieces
 const quality=[];
 const zircon=[];
 works.forEach(w=>{
-(w.receipts||[]).forEach(r=>{if(!r.qualityStatus||r.qualityStatus==="Pending review")quality.push({work:w,receipt:r});});
+(w.receipts||[]).forEach(r=>{if(!r.qualityStatus||r.qualityStatus==="Pending review"||(r.qualityStatus==="Needs rework"&&!r.reworkDispatchId))quality.push({work:w,receipt:r});});
 if(w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved")){
 zircon.push(w);
 }
@@ -56,13 +56,13 @@ const openJobs=jobs.filter(j=>j.status!=="completed");
 const pendingCosts=costings.filter(c=>!c.status||c.status==="draft"||c.status==="needs_changes");
 $("outstandingCount").textContent=String(outstanding.reduce((n,w)=>n+(Number(w.sentPieces||0)-w.received),0));
 $("qualityCount").textContent=String(quality.length);$("zirconCount").textContent=String(zircon.length);
-$("allCount").textContent=String(outstanding.length+quality.length+zircon.length+openJobs.length+pendingCosts.filter(c=>c.status!=="needs_changes").length);
+$("allCount").textContent=String(outstanding.length+quality.length+zircon.length+openJobs.length+pendingCosts.length);
 fillEmpty("outstandingList","No vendor pieces are currently outstanding.");
 outstanding.forEach(w=>addAlert($("outstandingList"),w.jobCardNumber+" · "+w.componentName+" · CN "+w.challanNumber,
 "Vendor: "+(w.vendorName||"Not recorded")+" · Process: "+(w.process||"—")+" · Sent: "+w.sentPieces+" · Received: "+w.received+" · Balance: "+(Number(w.sentPieces)-w.received)+" pieces","Awaiting return",[["Open Production Management","./production.html"]]));
 fillEmpty("qualityList","No receipts are waiting for quality review.");
 quality.forEach(({work,receipt})=>addAlert($("qualityList"),work.jobCardNumber+" · "+work.componentName+" · CN "+work.challanNumber,
-"Receipt date: "+(receipt.receiptDate||"—")+" · Received: "+receipt.receivedPieces+" · Accepted: "+receipt.acceptedPieces+" · Rejected: "+receipt.rejectedPieces+" pieces","Review needed",[["Review receipt","./production.html"]]));
+"Receipt date: "+(receipt.receiptDate||"—")+" · Received: "+receipt.receivedPieces+" · Accepted: "+receipt.acceptedPieces+" · Rejected: "+receipt.rejectedPieces+" pieces",r.qualityStatus==="Needs rework"?"Rework dispatch needed":"Review needed",[["Review receipt","./production.html"]]));
 fillEmpty("zirconList","No scan or physical sample approvals are pending.");
 zircon.forEach(w=>addAlert($("zirconList"),w.jobCardNumber+" · "+w.componentName+" · CN "+w.challanNumber,
 "Vendor: "+(w.vendorName||"—")+" · Design scan: "+(w.scanApproval||"Pending approval")+" · Physical sample: "+(w.sampleApproval||"Pending approval"),"Approval needed",[["Open Production Management","./production.html"]]));
