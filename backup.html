@@ -113,7 +113,8 @@ try{await GarmentDB.restoreAll(selectedBackup);showMessage("Restore completed su
 catch(error){showMessage("Restore failed: "+error.message,"error");$("restoreButton").disabled=false;}
 finally{$("restoreButton").textContent="Restore selected backup";}
 });
-renderBackupReminder();\nrefreshCounts();
+renderBackupReminder();
+refreshCounts();
 </script>
 </body>
 </html>
