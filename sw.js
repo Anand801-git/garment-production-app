@@ -1,4 +1,4 @@
-const CACHE_NAME = "garment-production-v10";
+const CACHE_NAME = "garment-production-v11";
 const APP_FILES = [
   "./",
   "./index.html",
