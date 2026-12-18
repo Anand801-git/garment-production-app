@@ -122,6 +122,10 @@
       font-size: 12px;
     }
 
+
+    .overview{margin:22px 0 30px}.overview-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:13px}.overview-head h2{font-size:19px;margin-bottom:5px}.overview-head p{font-size:12px;color:#70818e;line-height:1.5}.refresh-button{border:1px solid #dbe4e9;background:white;color:#31566b;padding:9px 12px;border-radius:8px;font-weight:bold;cursor:pointer}.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.metric{background:white;border:1px solid #e5ebef;border-radius:12px;padding:16px;box-shadow:0 3px 12px rgba(20,43,59,.035);min-width:0}.metric-label{font-size:11px;color:#71818c;line-height:1.4}.metric-value{font-size:25px;font-weight:700;color:#142b3b;margin:8px 0 5px;overflow-wrap:anywhere}.metric-note{font-size:10px;color:#87949d;line-height:1.45}.metric-link{display:inline-block;margin-top:10px;color:#24617e;text-decoration:none;font-size:11px;font-weight:bold}.overview-status{font-size:11px;color:#71818c;margin-top:10px}.overview-status.error{color:#a43c32}
+    @media(max-width:650px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-head{align-items:flex-start}.metric{padding:13px}.metric-value{font-size:22px}}
+
     @media (max-width: 500px) {
       header h1 {
         font-size: 21px;
@@ -148,6 +152,19 @@
     <section class="welcome">
       <h2>Welcome to your workspace 👋</h2>
       <p>Manage your production, purchases, expenses and garment costing in one place.</p>
+    </section>
+
+    <section class="overview" aria-label="Business overview">
+      <div class="overview-head"><div><h2>Business at a glance</h2><p>Live summary from records saved on this device.</p></div><button type="button" class="refresh-button" id="refreshOverview">↻ Refresh</button></div>
+      <div class="metric-grid">
+        <article class="metric"><div class="metric-label">Open Job Cards</div><div class="metric-value" id="metricOpenJobs">—</div><div class="metric-note">Lots not yet marked complete</div><a class="metric-link" href="./production.html">View Job Cards →</a></article>
+        <article class="metric"><div class="metric-label">Pieces currently with vendors</div><div class="metric-value" id="metricVendorPieces">—</div><div class="metric-note">Sent pieces minus received pieces</div><a class="metric-link" href="./pending.html">View pending work →</a></article>
+        <article class="metric"><div class="metric-label">Accepted suits on completed Job Cards</div><div class="metric-value" id="metricAccepted">—</div><div class="metric-note">Accepted quantity recorded at completion</div><a class="metric-link" href="./reports.html">View reports →</a></article>
+        <article class="metric"><div class="metric-label">Pending reviews & approvals</div><div class="metric-value" id="metricApprovals">—</div><div class="metric-note">Quality receipts, Zircon approvals and costing reviews</div><a class="metric-link" href="./pending.html">Review pending items →</a></article>
+        <article class="metric"><div class="metric-label">Materials at / below minimum stock</div><div class="metric-value" id="metricLowStock">—</div><div class="metric-note">Based on the Material Stock Register calculation</div><a class="metric-link" href="./stock.html">View material stock →</a></article>
+        <article class="metric"><div class="metric-label">Average approved cost per suit</div><div class="metric-value" id="metricAverageCost">—</div><div class="metric-note">Average across approved costing snapshots with positive accepted quantity</div><a class="metric-link" href="./costing.html">View garment costing →</a></article>
+      </div>
+      <div class="overview-status" id="overviewStatus" role="status">Loading your latest business summary…</div>
     </section>
 
     <h3 class="section-title">Management Modules</h3>
@@ -282,6 +299,49 @@
   </footer>
 
   <script src="./db.js"></script>
+
+  <script>
+    (function(){
+      "use strict";
+      const set=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
+      const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+      async function refreshOverview(){
+        const button=document.getElementById("refreshOverview"),status=document.getElementById("overviewStatus");
+        if(button){button.disabled=true;button.textContent="Refreshing…";}
+        try{
+          const names=["jobCards","workOrders","costing","materials","purchases"];
+          const values=await Promise.all(names.map(name=>GarmentDB.getAll(name)));
+          const data=Object.fromEntries(names.map((name,index)=>[name,values[index]]));
+          const openJobs=data.jobCards.filter(job=>job.status!=="completed");
+          const vendorBalance=data.workOrders.reduce((total,work)=>{const received=(work.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0);return total+Math.max(0,Number(work.sentPieces||0)-received);},0);
+          const accepted=data.jobCards.filter(job=>job.status==="completed").reduce((total,job)=>total+Math.max(0,Number(job.completion?.acceptedPieces||0)),0);
+          const qualityCount=data.workOrders.reduce((total,work)=>total+(work.receipts||[]).filter(receipt=>!receipt.qualityStatus||receipt.qualityStatus==="Pending review"||(receipt.qualityStatus==="Needs rework"&&!receipt.reworkDispatchId)).length,0);
+          const zirconCount=data.workOrders.filter(work=>work.workflowPath==="separate_zircon"&&(work.scanApproval!=="Approved"||work.sampleApproval!=="Approved")).length;
+          const costingCount=data.costing.filter(cost=>!cost.status||cost.status==="draft"||cost.status==="needs_changes").length;
+          const lowStock=data.materials.filter(material=>{
+            const rows=data.purchases.filter(purchase=>purchase.materialId===material.id);
+            const isMetre=String(material.unit||"").toLowerCase()==="metre";
+            const bought=isMetre?rows.reduce((sum,purchase)=>sum+Number(purchase.totalMaterialMetres??(Number(purchase.quantity||0)*Number(purchase.cutPerPiece||0))),0):0;
+            const available=(Number(material.openingQuantity)||0)+bought;
+            return available<=Number(material.minimumQuantity||0);
+          }).length;
+          const approved=data.costing.filter(cost=>cost.status==="approved"&&Number(cost.costPerAccepted)>0);
+          const average=approved.length?approved.reduce((sum,cost)=>sum+Number(cost.costPerAccepted),0)/approved.length:null;
+          set("metricOpenJobs",openJobs.length);
+          set("metricVendorPieces",vendorBalance.toLocaleString("en-IN"));
+          set("metricAccepted",accepted.toLocaleString("en-IN"));
+          set("metricApprovals",qualityCount+zirconCount+costingCount);
+          set("metricLowStock",lowStock);
+          set("metricAverageCost",average===null?"—":money(average));
+          if(status){status.className="overview-status";status.textContent="Updated "+new Date().toLocaleString("en-IN")+". Counts are calculated from locally saved records.";}
+        }catch(error){if(status){status.className="overview-status error";status.textContent="Could not load the business summary: "+error.message;}}
+        finally{if(button){button.disabled=false;button.textContent="↻ Refresh";}}
+      }
+      document.getElementById("refreshOverview")?.addEventListener("click",refreshOverview);
+      if(window.GarmentDB)refreshOverview();
+    })();
+  </script>
+
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
