@@ -1,0 +1,19 @@
+{
+  "name": "Garment Production & Costing Management",
+  "short_name": "Garment Costing",
+  "description": "Garment production and costing management, designed to work offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f8",
+  "theme_color": "#142b3b",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
