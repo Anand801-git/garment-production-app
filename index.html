@@ -165,6 +165,7 @@
         <article class="metric"><div class="metric-label">Average approved cost per suit</div><div class="metric-value" id="metricAverageCost">—</div><div class="metric-note">Average across approved costing snapshots with positive accepted quantity</div><a class="metric-link" href="./costing.html">View garment costing →</a></article>
       </div>
       <div class="overview-status" id="overviewStatus" role="status">Loading your latest business summary…</div>
+      <div class="overview-status" id="dashboardBackupStatus">Backup status: checking… · <a href="./backup.html" style="color:#24617e;font-weight:bold;text-decoration:none">Open Backup & Restore →</a></div>
     </section>
 
     <h3 class="section-title">Management Modules</h3>
@@ -339,6 +340,23 @@
       }
       document.getElementById("refreshOverview")?.addEventListener("click",refreshOverview);
       if(window.GarmentDB)refreshOverview();
+    })();
+  </script>
+
+
+  <script>
+    (function(){
+      const target=document.getElementById("dashboardBackupStatus");
+      if(!target)return;
+      try{
+        const stamp=localStorage.getItem("garmentProductionLastBackupDownload");
+        if(!stamp){target.textContent="Backup reminder: no backup download recorded yet. Open Backup & Restore to create one.";}
+        else{
+          const date=new Date(stamp),due=new Date(date.getTime()+7*24*60*60*1000),now=new Date();
+          target.textContent=now>=due?"Backup reminder: a fresh backup is due. ":"Last backup download started: "+date.toLocaleDateString("en-IN")+". ";
+        }
+      }catch(error){target.textContent="Backup reminder: check Backup & Restore for your latest backup status. ";}
+      const link=document.createElement("a");link.href="./backup.html";link.textContent="Open Backup & Restore →";link.style.cssText="color:#24617e;font-weight:bold;text-decoration:none";target.append(link);
     })();
   </script>
 
