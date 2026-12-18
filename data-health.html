@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Data Health Check | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8;--red:#a43c32;--amber:#8b5b17;--green:#28664b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}header{background:var(--navy);color:white;padding:25px 18px}.wrap{width:min(100% - 32px,950px);margin:auto}.eyebrow{font-size:11px;letter-spacing:1.5px;color:#9fc4c8;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{font-size:13px;color:#c6d4dc;margin:0}main{padding:22px 0 45px}.back{display:inline-block;color:#245d79;text-decoration:none;font-size:13px;margin-bottom:18px}.intro h2{font-size:20px;margin:0 0 7px}.intro p,.hint{font-size:12px;line-height:1.6;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0}.stat,.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:15px}.stat strong{display:block;font-size:23px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
+.panel{margin:12px 0}.panel h3{font-size:15px;margin:0 0 9px}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.toolbar button{border:0;border-radius:8px;padding:11px 14px;background:var(--navy);color:white;font-weight:bold;cursor:pointer}.toolbar .secondary{background:#eaf0f3;color:#31566b}
+.issue{border-top:1px solid var(--line);padding:12px 0}.issue:first-of-type{border-top:0}.issueTop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.issue strong{font-size:13px}.pill{font-size:10px;border-radius:20px;padding:5px 8px;white-space:nowrap}.error{background:#fae9e7;color:var(--red)}.warning{background:#fff2dc;color:var(--amber)}.issue p{font-size:12px;color:#536672;line-height:1.5;margin:6px 0}.issue small{color:var(--muted);font-size:10px}.empty{padding:22px;text-align:center;color:var(--green);font-size:13px;background:#eaf4ee;border-radius:9px}.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.6;margin:12px 0}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.issueTop{align-items:flex-start}}
+</style></head><body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Data Health Check</h1><p>Find possible data gaps and inconsistencies before they affect your reports.</p></div></header>
+<main class="wrap"><a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Review your business records</h2><p>This read-only check looks for duplicate numbers, missing links, incomplete quantities and costing inconsistencies. It never edits or deletes your records.</p></section>
+<div class="stats"><div class="stat"><strong id="checked">—</strong><span>Records checked</span></div><div class="stat"><strong id="issueCount">—</strong><span>Items to review</span></div><div class="stat"><strong id="errorCount">—</strong><span>Important issues</span></div><div class="stat"><strong id="warningCount">—</strong><span>Warnings</span></div></div>
+<div class="toolbar"><button id="runAgain">Run check again</button><button id="exportIssues" class="secondary">Download issue list (CSV)</button></div>
+<div class="notice">A warning is not automatically proof of an error. For example, an intentionally unlinked general purchase is allowed. Please review each item before changing any record.</div>
+<section class="panel"><h3>Important issues</h3><div id="errors"></div></section>
+<section class="panel"><h3>Warnings and things to review</h3><div id="warnings"></div></section>
+<section class="panel"><h3>Check coverage</h3><p class="hint" id="coverage">Checking local records…</p></section>
+</main>
+<script src="./db.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id);
+let issues=[],recordCount=0,coverage=[];
+const norm=v=>String(v??"").trim().toLocaleLowerCase();
+const num=v=>Number.isFinite(Number(v))?Number(v):0;
+function add(level,section,record,title,detail){issues.push({level,section,record:String(record||"Record"),title,detail});}
+function duplicateCheck(list,getKey,section,label){const seen=new Map();list.forEach(r=>{const key=norm(getKey(r));if(!key)return;if(seen.has(key))add("error",section,getKey(r),"Duplicate "+label,"This value also appears in another record. Keep one unique value per record.");else seen.set(key,r.id);});}
+function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity){
+duplicateCheck(jobs,j=>j.jobCardNumber,"Job Cards","Job Card number");
+duplicateCheck(designs,d=>d.name,"Design Library","design name");
+duplicateCheck(works,w=>w.challanNumber,"Vendor dispatches","challan number");
+jobs.forEach(j=>{
+if(!j.jobCardNumber||!j.jobDate||!j.designName)add("error","Job Cards",j.jobCardNumber||j.id,"Incomplete Job Card details","Job Card number, date or design name is missing.");
+if(!Array.isArray(j.components)||!j.components.length)add("warning","Job Cards",j.jobCardNumber,"No component recipe","This Job Card has no saved component rows.");
+if(j.designId&&!designs.some(d=>d.id===j.designId))add("warning","Job Cards",j.jobCardNumber,"Design link not found","The original design record is missing. The Job Card's saved design name remains available.");
+if(j.status==="completed"){
+const accepted=j.completion?.acceptedPieces;
+if(!Number.isSafeInteger(Number(accepted))||Number(accepted)<1)add("error","Job Cards",j.jobCardNumber,"Completed without accepted quantity","A completed Job Card should have a positive whole-number accepted suit quantity.");
+if(Number(accepted)<Number(j.plannedPieces||0)&&(!j.completion?.shortageReason||j.completion?.vendorConfirmed!==true))add("warning","Job Cards",j.jobCardNumber,"Shortage confirmation incomplete","Accepted quantity is below planned quantity, but shortage reason or vendor confirmation is missing.");
+}
+});
+purchases.forEach(p=>{
+if(!p.purchaseDate||!p.supplierName||!p.materialName)add("warning","Purchases",p.materialName||p.id,"Purchase details incomplete","Date, supplier or material name is missing.");
+if(p.materialId&&!materials.some(m=>m.id===p.materialId))add("warning","Purchases",p.materialName,"Material link not found","The linked Material Register record no longer exists.");
+if(p.jobCardId&&!jobs.some(j=>j.id===p.jobCardId))add("error","Purchases",p.jobCardNumber||p.materialName,"Job Card link not found","This purchase points to a Job Card that cannot be found.");
+if(p.jobCardId&&jobs.some(j=>j.id===p.jobCardId)&&p.componentIndex!==null&&p.componentIndex!==undefined){const job=jobs.find(j=>j.id===p.jobCardId);if(!job.components||!job.components[p.componentIndex])add("warning","Purchases",p.jobCardNumber||p.materialName,"Component link not found","The selected component index is not present in this Job Card recipe.");}
+const q=Number(p.quantity),cut=Number(p.cutPerPiece),rate=Number(p.ratePerMetre),amount=Number(p.totalAmount);
+if([q,cut,rate,amount].every(Number.isFinite)&&q>=0&&cut>=0&&rate>=0){const expected=Number((q*cut*rate).toFixed(2));if(Math.abs(expected-amount)>0.02)add("error","Purchases",p.materialName||p.id,"Purchase amount does not match saved calculation","Saved amount is ₹"+amount.toFixed(2)+"; using the recorded quantity × CUT × rate gives ₹"+expected.toFixed(2)+". Review the source record.");}
+});
+works.forEach(w=>{
+const job=jobs.find(j=>j.id===w.jobCardId);if(!job)add("error","Vendor dispatches",w.challanNumber||w.id,"Job Card link not found","This dispatch refers to a missing Job Card.");
+if(!w.challanNumber||!w.vendorName||!w.dispatchDate||!w.process)add("warning","Vendor dispatches",w.challanNumber||w.id,"Dispatch details incomplete","Challan number, vendor, date or process is missing.");
+if(w.vendorId&&!vendors.some(v=>v.id===w.vendorId))add("warning","Vendor dispatches",w.challanNumber,"Vendor register link not found","The saved vendor ID is not present in Vendor Register; the saved vendor name remains.");
+const sent=Number(w.sentPieces||0),receipts=Array.isArray(w.receipts)?w.receipts:[];const received=receipts.reduce((s,r)=>s+num(r.receivedPieces),0);
+if(!Number.isSafeInteger(sent)||sent<1)add("error","Vendor dispatches",w.challanNumber,"Invalid dispatched quantity","Pieces sent should be a positive whole number.");
+if(received>sent)add("error","Vendor dispatches",w.challanNumber,"Received quantity exceeds dispatch","Receipts total "+received+" pieces, while only "+sent+" were sent.");
+receipts.forEach((r,index)=>{
+const got=Number(r.receivedPieces),accepted=Number(r.acceptedPieces),rejected=Number(r.rejectedPieces);
+if(!Number.isSafeInteger(got)||got<1||!Number.isSafeInteger(accepted)||!Number.isSafeInteger(rejected)||accepted<0||rejected<0||accepted+rejected!==got)add("error","Vendor receipts",w.challanNumber,"Receipt quantity mismatch","Receipt "+(index+1)+": received pieces must equal accepted plus rejected pieces.");
+if(!r.receiptDate)add("warning","Vendor receipts",w.challanNumber,"Receipt date missing","Receipt "+(index+1)+" has no saved receipt date.");
+if(r.qualityStatus!=="Approved"&&r.qualityStatus!=="Needs rework")add("warning","Vendor receipts",w.challanNumber,"Receipt awaits quality review","Receipt "+(index+1)+" has not received a final quality decision.");
+if(r.qualityStatus==="Needs rework"&&Number(r.rejectedPieces||0)>0&&!r.reworkDispatchId)add("warning","Vendor receipts",w.challanNumber,"Rejected pieces have no rework dispatch","Create a rework dispatch if these pieces are being sent back.");
+});
+if(w.workflowPath==="separate_zircon"&&(!w.scanPhoto?.dataUrl||!w.samplePhoto?.dataUrl))add("warning","Vendor dispatches",w.challanNumber,"Zircon approval photo missing","Separate Zircon workflow requires both design scan and physical sample photos.");
+if(w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved"))add("warning","Vendor dispatches",w.challanNumber,"Zircon approvals incomplete","Design scan and physical sample must both be approved before production.");
+});
+costings.forEach(c=>{
+const job=jobs.find(j=>j.id===c.jobCardId);if(!job)add("error","Costing",c.jobCardNumber||c.id,"Job Card link not found","This costing snapshot refers to a missing Job Card.");
+if(c.status==="approved"&&(!Number.isFinite(Number(c.costPerAccepted))||Number(c.costPerAccepted)<=0||Number(c.acceptedPieces)<=0))add("error","Costing",c.jobCardNumber,"Approved costing has no valid per-suit cost","Review accepted quantity and total cost before relying on this approved snapshot.");
+if(job&&c.status==="approved"&&Number(job.completion?.acceptedPieces)>0&&Number(c.acceptedPieces)!==Number(job.completion.acceptedPieces))add("warning","Costing",c.jobCardNumber,"Costing quantity differs from Job Card","Approved costing shows "+c.acceptedPieces+" accepted pieces; Job Card shows "+job.completion.acceptedPieces+". Review whether the approved costing needs correction.");
+if(Number(c.totalCost)<0||Number(c.materialCost)<0||Number(c.totalJobWork)<0)add("error","Costing",c.jobCardNumber,"Negative costing amount found","A saved costing amount is negative. Review the original costing inputs.");
+});
+expenses.forEach(e=>{if(!e.expenseDate||!e.vendorName||!e.materialName)add("warning","Packaging expenses",e.vendorName||e.id,"Expense details incomplete","Date, vendor or packaging material is missing.");});
+}
+async function run(){
+$("runAgain").disabled=true;$("runAgain").textContent="Checking…";
+try{
+const stores=["jobCards","designs","vendors","materials","purchases","workOrders","costing","production","expenses","activityLog"];
+const data=await Promise.all(stores.map(name=>GarmentDB.getAll(name)));const by=Object.fromEntries(stores.map((name,i)=>[name,data[i]]));
+recordCount=data.reduce((n,list)=>n+list.length,0);coverage=stores.map((name,i)=>name+": "+data[i].length).join(" · ");issues=[];
+inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog);
+render();
+}catch(error){$("coverage").textContent="Could not complete the check: "+error.message;}finally{$("runAgain").disabled=false;$("runAgain").textContent="Run check again";}
+}
+function renderGroup(id,list,empty){const root=$(id);root.replaceChildren();if(!list.length){const p=document.createElement("div");p.className="empty";p.textContent=empty;root.append(p);return;}list.forEach(issue=>{const item=document.createElement("div");item.className="issue";const top=document.createElement("div");top.className="issueTop";const strong=document.createElement("strong");strong.textContent=issue.title;const pill=document.createElement("span");pill.className="pill "+issue.level;pill.textContent=issue.level==="error"?"Important":"Review";top.append(strong,pill);const p=document.createElement("p");p.textContent=issue.detail;const small=document.createElement("small");small.textContent=issue.section+" · "+issue.record;item.append(top,p,small);root.append(item);});}
+function render(){$("checked").textContent=recordCount;$("issueCount").textContent=issues.length;$("errorCount").textContent=issues.filter(i=>i.level==="error").length;$("warningCount").textContent=issues.filter(i=>i.level==="warning").length;renderGroup("errors",issues.filter(i=>i.level==="error"),"No important issues found. Great!");renderGroup("warnings",issues.filter(i=>i.level==="warning"),"No warnings found.");$("coverage").textContent="Records checked: "+coverage+". The check is read-only and does not change any saved data.";}
+$("runAgain").addEventListener("click",run);
+$("exportIssues").addEventListener("click",()=>{const rows=[["Severity","Section","Record","Issue","Details"],...issues.map(i=>[i.level,i.section,i.record,i.title,i.detail])];const csv="\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="garment-data-health-check.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+run();
+</script></body></html>
