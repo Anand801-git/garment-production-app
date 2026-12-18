@@ -372,6 +372,20 @@
     })();
   </script>
 
+
+  <script>
+    (async function(){
+      try{
+        if(!window.GarmentDB)return;
+        const prefs=await GarmentDB.get("settings","app-preferences");
+        if(prefs&&prefs.businessName){
+          const heading=document.querySelector("header h1");
+          if(heading)heading.textContent=prefs.businessName;
+          document.title=prefs.businessName;
+        }
+      }catch(error){console.warn("Could not load display preferences:",error);}
+    })();
+  </script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
