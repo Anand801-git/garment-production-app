@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#142b3b">
+<title>Review & Approval | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}
+header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1050px);margin:auto}
+.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}
+main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}
+.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint,.meta{color:var(--muted);font-size:12px;line-height:1.5}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:17px 0}
+.stat,.panel,.card{background:white;border:1px solid var(--line);border-radius:12px;padding:15px}.stat span{display:block;color:var(--muted);font-size:11px;margin-bottom:7px}.stat strong{font-size:21px;color:var(--navy)}
+.panel{margin:15px 0;box-shadow:0 3px 12px #142b3b08}.panel h3{font-size:16px;margin:0 0 12px}
+.card{margin-top:10px}.card-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.card strong{font-size:14px}
+.pill{display:inline-block;border-radius:20px;background:#edf3f5;color:#526573;padding:5px 9px;font-size:10px;white-space:nowrap}.pill.approved{background:#e7f2ed;color:#28664b}.pill.returned{background:#fff3df;color:#865d17}
+.meta{margin-top:6px}.breakdown{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:12px}.breakdown div:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+button{cursor:pointer;border:0;border-radius:8px;padding:10px 13px;background:var(--navy);color:white;font-size:12px;font-weight:bold}button.secondary{background:#edf3f6;color:#245d79}
+.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.5;margin:12px 0}
+.empty{color:var(--muted);font-size:13px;padding:14px 0}.message{display:none;padding:11px;border-radius:8px;margin:12px 0;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
+textarea{width:100%;min-height:68px;padding:10px;border:1px solid #d7e0e6;border-radius:8px;font:inherit;font-size:12px;margin-top:8px;resize:vertical}
+@media(max-width:620px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}.card-head{display:block}.pill{margin-top:8px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Review & Approval</h1><p>Review saved Job Card costings before they become approved records.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Costing review queue</h2><p>Open each draft, check its cost heads and notes, then approve it or return it for correction.</p></section>
+<div class="notice">Approving a costing locks that snapshot and makes it count in historical design cost reports. Returning it for correction keeps it editable in Garment Costing. Component receipt quality approvals continue to be handled in Production Management.</div>
+<div id="message" class="message" role="status" aria-live="polite"></div>
+<section class="stats">
+<div class="stat"><span>Pending review</span><strong id="pendingCount">0</strong></div>
+<div class="stat"><span>Returned for correction</span><strong id="returnedCount">0</strong></div>
+<div class="stat"><span>Approved costings</span><strong id="approvedCount">0</strong></div>
+</section>
+<section class="panel"><h3>Pending costings</h3><div id="pendingList"><p class="empty">Loading costings…</p></div></section>
+<section class="panel"><h3>Returned for correction</h3><div id="returnedList"><p class="empty">Loading costings…</p></div></section>
+<section class="panel"><h3>Approved costings</h3><div id="approvedList"><p class="empty">Loading costings…</p></div></section>
+</main>
+<script src="./db.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+let records=[];
+function message(text,type="ok"){$("message").textContent=text;$("message").className="message show "+type;}
+function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el;}
+function addBreakdown(box,label,value){box.append(node("div","",label),node("div","",money(value)));}
+function renderCard(record){
+const card=node("article","card");
+const head=node("div","card-head");const title=node("div","");
+title.append(node("strong","",record.jobCardNumber+" · "+record.designName),node("div","meta","Accepted suits: "+record.acceptedPieces+" · Cost per suit: "+money(record.costPerAccepted)));
+const badge=node("span","pill"+(record.status==="approved"?" approved":record.status==="needs_changes"?" returned":""),record.status==="approved"?"Approved":record.status==="needs_changes"?"Returned for correction":"Pending review");
+head.append(title,badge);card.append(head);
+const breakdown=node("div","breakdown");
+addBreakdown(breakdown,"Poth / component material",record.materialCost);
+addBreakdown(breakdown,"EMB Job",record.embroidery);
+addBreakdown(breakdown,"H/W Job",Number(record.zircon||0)+Number(record.handwork||0)+Number(record.extras||0));
+addBreakdown(breakdown,"Dup Job",record.extraHeads?.dupJob);
+addBreakdown(breakdown,"Dup Lace",record.extraHeads?.dupLace);
+addBreakdown(breakdown,"Dup DMD",record.extraHeads?.dupDmd);
+addBreakdown(breakdown,"Other additional cost",record.extraHeads?.other);
+addBreakdown(breakdown,"TOTAL LOT COST",record.totalCost);
+card.append(breakdown);
+if(record.reviewNotes)card.append(node("p","meta","Preparer note: "+record.reviewNotes));
+if(record.returnReason)card.append(node("p","meta","Reviewer note: "+record.returnReason));
+if(record.status==="draft"||record.status==="needs_changes"){
+const actions=node("div","actions");
+const approve=node("button","","Approve costing");approve.type="button";approve.addEventListener("click",()=>approveRecord(record.id));
+const returnButton=node("button","secondary","Return for correction");returnButton.type="button";returnButton.addEventListener("click",()=>returnRecord(record.id));
+actions.append(approve,returnButton);card.append(actions);
+}
+if(record.status==="approved")card.append(node("p","meta","Approved on "+new Date(record.approvedAt||record.updatedAt).toLocaleString()));
+return card;
+}
+function fillList(id,list,emptyText){const box=$(id);box.replaceChildren();if(!list.length){box.append(node("p","empty",emptyText));return;}list.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(record=>box.append(renderCard(record)));}
+function render(){
+const pending=records.filter(r=>r.status==="draft");
+const returned=records.filter(r=>r.status==="needs_changes");
+const approved=records.filter(r=>r.status==="approved");
+$("pendingCount").textContent=String(pending.length);$("returnedCount").textContent=String(returned.length);$("approvedCount").textContent=String(approved.length);
+fillList("pendingList",pending,"No costing drafts are waiting for review.");
+fillList("returnedList",returned,"No costings have been returned for correction.");
+fillList("approvedList",approved,"No costings approved yet.");
+}
+async function approveRecord(id){
+const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;
+if(!confirm("Approve the costing for "+record.jobCardNumber+"? This will lock the saved costing snapshot."))return;
+try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now,returnReason:""});records=await GarmentDB.getAll("costing");render();message("Costing approved. It is now included in historical cost reports.","ok");}
+catch(error){message("Could not approve costing: "+error.message,"error");}
+}
+async function returnRecord(id){
+const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;
+const reason=prompt("What needs to be corrected? Please enter a short note for the preparer.");if(reason===null)return;
+if(!reason.trim()){message("Please enter a reason before returning this costing.","error");return;}
+try{await GarmentDB.save("costing",{...record,status:"needs_changes",returnReason:reason.trim(),returnedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});records=await GarmentDB.getAll("costing");render();message("Costing returned for correction. It remains editable in Garment Costing.","ok");}
+catch(error){message("Could not return costing: "+error.message,"error");}
+}
+GarmentDB.getAll("costing").then(data=>{records=data;render();}).catch(error=>message("Could not load review queue: "+error.message,"error"));
+</script>
+</body>
+</html>
