@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Global Search | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}header{background:var(--navy);color:white;padding:25px 18px}.wrap{width:min(100% - 32px,900px);margin:auto}.eyebrow{font-size:11px;letter-spacing:1.5px;color:#9fc4c8;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{font-size:13px;color:#c6d4dc;margin:0}main{padding:22px 0 45px}.back{display:inline-block;color:#245d79;text-decoration:none;font-size:13px;margin-bottom:18px}.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin:12px 0;box-shadow:0 3px 12px #142b3b08}.panel h2{font-size:18px;margin:0 0 8px}.hint{color:var(--muted);font-size:12px;line-height:1.6}.searchrow{display:flex;gap:9px;margin-top:14px}.searchrow input{min-width:0;flex:1;border:1px solid #d7e0e6;border-radius:9px;padding:13px;font-size:15px}.searchrow button{border:0;border-radius:9px;background:var(--navy);color:white;padding:0 18px;font-weight:bold;cursor:pointer}.filters{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}.filters button{border:1px solid var(--line);background:white;color:#526875;border-radius:20px;padding:7px 11px;font-size:11px;cursor:pointer}.filters button.active{background:#e9f1f4;color:#1c536d;border-color:#c5d9e1}.summary{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--muted);padding:10px 2px}.result{background:white;border:1px solid var(--line);border-radius:11px;padding:14px;margin:9px 0}.top{display:flex;align-items:center;justify-content:space-between;gap:10px}.result strong{font-size:14px;overflow-wrap:anywhere}.tag{font-size:10px;background:#edf3f6;color:#315d73;padding:5px 8px;border-radius:20px;white-space:nowrap}.detail{font-size:12px;color:#536672;line-height:1.6;margin:8px 0;overflow-wrap:anywhere}.meta{font-size:11px;color:var(--muted)}.open{display:inline-block;margin-top:10px;text-decoration:none;color:#17648a;font-size:12px;font-weight:bold}.empty{text-align:center;padding:35px 15px;color:var(--muted);font-size:13px}.message{padding:12px;border-radius:8px;background:#fff2e8;color:#8b4c1d;font-size:12px;margin:10px 0;display:none}.message.show{display:block}@media(max-width:520px){.searchrow{flex-direction:column}.searchrow button{padding:13px}.top{align-items:flex-start}}
+</style></head><body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Global Search</h1><p>Find records across your garment business in one place.</p></div></header>
+<main class="wrap"><a class="back" href="./">← Back to dashboard</a>
+<section class="panel"><h2>What are you looking for?</h2><div class="hint">Search Job Card numbers, designs, vendors, materials, challan numbers, purchase details and more. Search works with your records stored on this device.</div>
+<form class="searchrow" id="searchForm"><input id="query" type="search" placeholder="Try a Job Card, CN number, vendor or material…" autocomplete="off"><button type="submit">Search</button></form>
+<div class="filters" id="filters"></div></section>
+<div id="message" class="message"></div><div class="summary"><span id="summary">Loading your records…</span><span id="shown"></span></div><section id="results" aria-live="polite"><div class="empty">Preparing your searchable records…</div></section>
+</main>
+<script src="./db.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id);
+const sections=[
+{key:"jobCards",label:"Job Cards",href:"production.html",fields:["jobCardNumber","designName","designCategory","status","notes"]},
+{key:"designs",label:"Designs",href:"production.html",fields:["name","category","notes"]},
+{key:"vendors",label:"Vendors",href:"production.html",fields:["name","phone","workTypes","notes"]},
+{key:"materials",label:"Materials",href:"materials.html",fields:["materialName","category","unit","notes"]},
+{key:"purchases",label:"Purchases",href:"purchases.html",fields:["supplierName","purchaseCategory","jobCardNumber","componentName","materialName","notes"]},
+{key:"workOrders",label:"Vendor work & challans",href:"production.html",fields:["jobCardNumber","designName","componentName","materialName","process","vendorName","challanNumber","workflowPath","notes"]},
+{key:"costing",label:"Costing",href:"costing.html",fields:["jobCardNumber","designName","status","reviewNotes"]},
+{key:"expenses",label:"Packaging expenses",href:"purchases.html",fields:["category","materialName","vendorName","notes"]},
+{key:"production",label:"Older production",href:"production.html",fields:["garmentName","batchReference","status","notes"]},
+{key:"activityLog",label:"Activity history",href:"activity.html",fields:["action","section","recordId","recordLabel"]},
+{key:"approvals",label:"Approvals",href:"approvals.html",fields:["jobCardNumber","designName","status","reviewNotes"]},
+{key:"attachments",label:"Attachments",href:"production.html",fields:["fileName","name","description","notes"]},
+{key:"settings",label:"Settings",href:"index.html",fields:["name","value","label"]}
+];
+let records=[],activeFilter="all",query="";
+const labels=Object.fromEntries(sections.map(s=>[s.key,s.label]));
+function safeText(value){if(value==null)return "";if(Array.isArray(value))return value.map(safeText).filter(Boolean).join(" · ");if(typeof value==="object")return Object.entries(value).filter(([k])=>!/(data|photo|image|blob|base64)/i.test(k)).map(([k,v])=>safeText(v)).filter(Boolean).join(" · ");return String(value);}
+function flatten(value){if(value==null)return "";if(Array.isArray(value))return value.map(flatten).join(" ");if(typeof value==="object")return Object.entries(value).filter(([k,v])=>!/(dataurl|base64|photo|image|blob|filedata)/i.test(k)&&typeof v!=="function").map(([k,v])=>k+" "+flatten(v)).join(" ");return String(value);}
+function primary(record,section){const preferred=section.fields;for(const field of preferred){const value=record[field];if(value!==undefined&&value!==null&&String(value).trim())return String(value);}return String(record.id||"Record");}
+function recordDate(record){return record.jobDate||record.purchaseDate||record.dispatchDate||record.productionDate||record.expenseDate||record.timestamp||record.updatedAt||record.createdAt||"";}
+function makeFilters(){const box=$("filters");const options=[{key:"all",label:"All sections"},...sections.map(s=>({key:s.key,label:s.label}))];options.forEach(item=>{const b=document.createElement("button");b.type="button";b.textContent=item.label;b.dataset.key=item.key;b.addEventListener("click",()=>{activeFilter=item.key;box.querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));render();});if(item.key==="all")b.classList.add("active");box.append(b);});}
+function render(){const q=query.trim().toLocaleLowerCase();const matches=q?records.filter(item=>(activeFilter==="all"||item.section.key===activeFilter)&&item.searchText.includes(q)):[];$("summary").textContent=q?(matches.length+" matching record(s)"):"Enter a search term to look through your records.";$("shown").textContent=matches.length>100?"Showing 100 of "+matches.length:"";
+const root=$("results");root.replaceChildren();if(!q){const p=document.createElement("div");p.className="empty";p.textContent="Your results will appear here. Try searching part of a name or number.";root.append(p);return;}if(!matches.length){const p=document.createElement("div");p.className="empty";p.textContent="No matching records found. Try another spelling or choose All sections.";root.append(p);return;}
+matches.slice(0,100).forEach(item=>{const card=document.createElement("article");card.className="result";const top=document.createElement("div");top.className="top";const strong=document.createElement("strong");strong.textContent=item.title;const tag=document.createElement("span");tag.className="tag";tag.textContent=item.section.label;top.append(strong,tag);card.append(top);const detail=document.createElement("div");detail.className="detail";detail.textContent=item.details;card.append(detail);const meta=document.createElement("div");meta.className="meta";meta.textContent=item.date?"Date: "+item.date:"";card.append(meta);const link=document.createElement("a");link.className="open";link.href="./"+item.section.href;link.textContent="Open "+item.section.label+" section →";card.append(link);root.append(card);});
+}
+async function load(){makeFilters();const loaded=await Promise.all(sections.map(async section=>{try{return (await GarmentDB.getAll(section.key)).map(record=>({section,record,searchText:flatten(record).toLocaleLowerCase(),title:primary(record,section),details:section.fields.map(field=>{const value=record[field];return value==null?"":field.replace(/([A-Z])/g," $1")+": "+safeText(value);}).filter(Boolean).join(" · "),date:recordDate(record)?String(recordDate(record)).slice(0,10):""}));}catch(error){return [];}}));records=loaded.flat();$("summary").textContent=records.length+" records ready across "+sections.length+" sections.";render();}
+$("searchForm").addEventListener("submit",event=>{event.preventDefault();query=$("query").value.trim();render();});
+$("query").addEventListener("input",()=>{query=$("query").value.trim();render();});
+load().catch(error=>{$("message").textContent="Could not load searchable records: "+error.message;$("message").className="message show";$("summary").textContent="Search could not start.";});
+</script></body></html>
