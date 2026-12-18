@@ -277,6 +277,14 @@
       </div>
 
       <div class="card">
+        <a href="./settings.html" style="display:block;color:inherit;text-decoration:none;">
+          <div class="card-icon">⚙️</div>
+          <h3>Settings & Preferences</h3>
+          <p>Set your business display name and backup reminder frequency.</p>
+        </a>
+      </div>
+
+      <div class="card">
         <a href="./backup.html" style="display:block;color:inherit;text-decoration:none;">
           <div class="card-icon">💾</div>
           <h3>Backup & Restore</h3>
@@ -348,15 +356,19 @@
     (function(){
       const target=document.getElementById("dashboardBackupStatus");
       if(!target)return;
-      try{
-        const stamp=localStorage.getItem("garmentProductionLastBackupDownload");
-        if(!stamp){target.textContent="Backup reminder: no backup download recorded yet. Open Backup & Restore to create one.";}
-        else{
-          const date=new Date(stamp),due=new Date(date.getTime()+7*24*60*60*1000),now=new Date();
-          target.textContent=now>=due?"Backup reminder: a fresh backup is due. ":"Last backup download started: "+date.toLocaleDateString("en-IN")+". ";
-        }
-      }catch(error){target.textContent="Backup reminder: check Backup & Restore for your latest backup status. ";}
-      const link=document.createElement("a");link.href="./backup.html";link.textContent="Open Backup & Restore →";link.style.cssText="color:#24617e;font-weight:bold;text-decoration:none";target.append(link);
+      (async()=>{
+        try{
+          const stamp=localStorage.getItem("garmentProductionLastBackupDownload");
+          let interval=7;
+          if(window.GarmentDB){const prefs=await GarmentDB.get("settings","app-preferences");if(prefs&&[7,14,30].includes(Number(prefs.backupReminderDays)))interval=Number(prefs.backupReminderDays);}
+          if(!stamp){target.textContent="Backup reminder: no backup download recorded yet. Open Backup & Restore to create one.";}
+          else{
+            const date=new Date(stamp),due=new Date(date.getTime()+interval*24*60*60*1000),now=new Date();
+            target.textContent=now>=due?"Backup reminder: a fresh backup is due. ":"Last backup download started: "+date.toLocaleDateString("en-IN")+". ";
+          }
+        }catch(error){target.textContent="Backup reminder: check Backup & Restore for your latest backup status. ";}
+        const link=document.createElement("a");link.href="./backup.html";link.textContent="Open Backup & Restore →";link.style.cssText="color:#24617e;font-weight:bold;text-decoration:none";target.append(link);
+      })();
     })();
   </script>
 
