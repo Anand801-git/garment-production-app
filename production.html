@@ -50,14 +50,24 @@
     .pill { padding: 5px 7px; border-radius: 20px; background: #f0f4f6; color: #526573; }
     .pill.accepted { background: #e7f2ed; color: #28664b; }
     .pill.rejected { background: #fff0ed; color: #9b3528; }
-    .record-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .record-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .review-action { background: #edf3f6; color: #245d79; padding: 7px 9px; font-size: 11px; }
+    .approve-action { background: #e7f2ed; color: #28664b; padding: 7px 9px; font-size: 11px; }
+    .status-line { margin-top: 8px; font-size: 11px; color: #526573; }
+    .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0; }
+    .summary-card { background: white; border: 1px solid #e5ebef; border-radius: 11px; padding: 14px; }
+    .summary-card span { display: block; color: #71818c; font-size: 11px; margin-bottom: 6px; }
+    .summary-card strong { font-size: 22px; color: #142b3b; }
+    .status-badge { display: inline-block; margin-top: 8px; padding: 4px 8px; border-radius: 20px; background: #f0f4f6; color: #526573; font-size: 10px; }
+    .status-badge.review { background: #fff4df; color: #8a5a0a; }
+    .status-badge.approved { background: #e7f2ed; color: #28664b; }
     .edit { background: #edf3f6; color: #245d79; padding: 6px 9px; font-size: 12px; }
     .delete { background: transparent; color: #9b3528; padding: 6px 5px; font-size: 12px; }
     .cancel-edit { display: none; width: 100%; margin-top: 8px; background: #edf3f6; color: #245d79; }
     .cancel-edit.visible { display: block; }
     .footnote { margin-top: 16px; font-size: 11px; color: #87949c; line-height: 1.5; }
-    @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
-    @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } .counts { gap: 6px; } .count-card { padding: 9px; } .count-card strong { font-size: 18px; } }
+    @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } .counts { gap: 6px; } .count-card { padding: 9px; } .count-card strong { font-size: 18px; } .summary-card { padding: 11px; } .summary-card strong { font-size: 19px; } }
   </style>
 </head>
 <body>
@@ -74,6 +84,13 @@
     <section class="intro">
       <h2>Production entries</h2>
       <p>Add a production batch below. Entries are saved in this browser on this device.</p>
+    </section>
+
+    <section class="summary" aria-label="Production summary">
+      <div class="summary-card"><span>Production batches</span><strong id="summaryBatches">0</strong></div>
+      <div class="summary-card"><span>Accepted pieces</span><strong id="summaryAccepted">0</strong></div>
+      <div class="summary-card"><span>Rejected pieces</span><strong id="summaryRejected">0</strong></div>
+      <div class="summary-card"><span>Awaiting review</span><strong id="summaryReview">0</strong></div>
     </section>
 
     <div class="layout">
@@ -175,6 +192,17 @@
         entries.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
         recordsBox.replaceChildren();
 
+        const totals = entries.reduce((sum, entry) => {
+          sum.accepted += Number(entry.acceptedPieces) || 0;
+          sum.rejected += Number(entry.rejectedPieces) || 0;
+          if ((entry.status || "draft") === "under_review") sum.review += 1;
+          return sum;
+        }, { accepted: 0, rejected: 0, review: 0 });
+        document.getElementById("summaryBatches").textContent = entries.length;
+        document.getElementById("summaryAccepted").textContent = totals.accepted;
+        document.getElementById("summaryRejected").textContent = totals.rejected;
+        document.getElementById("summaryReview").textContent = totals.review;
+
         if (!entries.length) {
           recordsBox.append(makeText("p", "empty", "No production entries yet. Your saved entries will appear here."));
           return;
@@ -189,9 +217,16 @@
             makeText("small", "", (entry.productionDate || "") + (entry.batchReference ? " · " + entry.batchReference : ""))
           );
           const actions = makeText("div", "record-actions", "");
+          const status = entry.status || "draft";
+          const statusText = status === "approved" ? "Approved" : status === "under_review" ? "Under review" : "Draft";
+          const statusBadge = makeText("span", "status-badge" + (status === "approved" ? " approved" : status === "under_review" ? " review" : ""), statusText);
+
           const editButton = makeText("button", "edit", "Edit");
           editButton.type = "button";
+          editButton.disabled = status === "approved";
+          if (status === "approved") editButton.title = "Approved entries cannot be edited.";
           editButton.addEventListener("click", () => {
+            if (entry.status === "approved") return;
             editingRecordId = entry.id;
             form.productionDate.value = entry.productionDate || "";
             form.batchReference.value = entry.batchReference || "";
@@ -209,6 +244,8 @@
 
           const removeButton = makeText("button", "delete", "Delete");
           removeButton.type = "button";
+          removeButton.disabled = status === "approved";
+          if (status === "approved") removeButton.title = "Approved entries cannot be deleted.";
           removeButton.setAttribute("aria-label", "Delete entry for " + entry.garmentName);
           removeButton.addEventListener("click", async () => {
             if (!window.confirm("Delete this production entry? This cannot be undone unless you have a backup.")) return;
@@ -220,6 +257,24 @@
               showMessage("Could not delete this entry: " + error.message, "error");
             }
           });
+          if (status === "draft") {
+            const reviewButton = makeText("button", "review-action", "Send for review");
+            reviewButton.type = "button";
+            reviewButton.addEventListener("click", () => changeStatus(entry, "under_review"));
+            actions.append(reviewButton);
+          } else if (status === "under_review") {
+            const approveButton = makeText("button", "approve-action", "Approve");
+            approveButton.type = "button";
+            approveButton.addEventListener("click", () => {
+              if (window.confirm("Approve this production entry? Approved entries will be locked against editing and deletion.")) {
+                changeStatus(entry, "approved");
+              }
+            });
+            const returnButton = makeText("button", "review-action", "Return to draft");
+            returnButton.type = "button";
+            returnButton.addEventListener("click", () => changeStatus(entry, "draft"));
+            actions.append(approveButton, returnButton);
+          }
           actions.append(editButton, removeButton);
           head.append(details, actions);
 
@@ -229,13 +284,29 @@
             makeText("span", "pill rejected", "Rejected: " + entry.rejectedPieces),
             makeText("span", "pill", "Total checked: " + entry.totalChecked)
           );
-          card.append(head, stats);
+          card.append(head, stats, statusBadge);
           if (entry.rejectionReason) card.append(makeText("small", "", "Rejection: " + entry.rejectionReason));
           if (entry.notes) card.append(makeText("small", "", "Notes: " + entry.notes));
           recordsBox.append(card);
         });
       } catch (error) {
         recordsBox.replaceChildren(makeText("p", "empty", "Could not load production entries: " + error.message));
+      }
+    }
+
+    async function changeStatus(entry, newStatus) {
+      try {
+        const updatedEntry = {
+          ...entry,
+          status: newStatus,
+          updatedAt: new Date().toISOString()
+        };
+        await window.GarmentDB.save("production", updatedEntry);
+        await loadRecords();
+        const label = newStatus === "approved" ? "approved" : newStatus === "under_review" ? "sent for review" : "returned to draft";
+        showMessage("Production entry " + label + ".", "ok");
+      } catch (error) {
+        showMessage("Could not update review status: " + error.message, "error");
       }
     }
 
