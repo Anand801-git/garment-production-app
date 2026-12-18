@@ -24,7 +24,8 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}.stat{background:#f7f9fa;border:1px solid var(--line);border-radius:9px;padding:12px}.stat strong{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
 
 .backup-reminder{border:1px solid #e4ebef;background:#f7fafb;border-radius:11px;padding:15px;margin:14px 0}.backup-reminder h3{margin:0 0 7px;font-size:15px}.backup-reminder p{font-size:12px;line-height:1.6;color:#647783;margin:5px 0}.backup-reminder .due{font-weight:bold;color:#8b5b17}.backup-reminder .fresh{font-weight:bold;color:#28664b}.checklist{display:grid;gap:10px;margin-top:12px}.checklist label{display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.5;color:#465b68}.checklist input{margin-top:2px;accent-color:#28664b}.reminder-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.reminder-actions button{font-size:12px}
-\n@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
+
+@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -73,18 +74,23 @@ function fileName(date){return "garment-production-backup-"+date.toISOString().s
 function countRecords(backup){return Object.values(backup.stores).reduce((n,list)=>n+list.length,0);}
 
 const LAST_BACKUP_KEY="garmentProductionLastBackupDownload";
-function renderBackupReminder(){
-let stamp=null;try{stamp=localStorage.getItem(LAST_BACKUP_KEY);}catch(error){}
+async function renderBackupReminder(){
+let stamp=null,interval=7;
+try{stamp=localStorage.getItem(LAST_BACKUP_KEY);}catch(error){}
+try{const prefs=await GarmentDB.get("settings","app-preferences");if(prefs&&[7,14,30].includes(Number(prefs.backupReminderDays)))interval=Number(prefs.backupReminderDays);}catch(error){}
 const title=$("backupStatusTitle"),detail=$("backupStatusText");
-if(!stamp){title.textContent="No backup download recorded yet";title.className="due";detail.textContent="Create your first complete backup now, then keep a copy outside this device." ;return;}
+const timing=document.querySelector("#backupReminderPanel .backup-reminder .hint");
+if(timing)timing.textContent="Reminder timing: every "+interval+" days. The reminder appears when you open this app; it cannot send notifications while the app is closed.";
+if(!stamp){title.textContent="No backup download recorded yet";title.className="due";detail.textContent="Create your first complete backup now, then keep a copy outside this device.";return;}
 const date=new Date(stamp);if(Number.isNaN(date.getTime())){title.textContent="Backup date needs attention";title.className="due";detail.textContent="The saved backup date could not be read. Download a fresh backup.";return;}
-const due=new Date(date.getTime()+7*24*60*60*1000),now=new Date(),days=Math.ceil((due-now)/(24*60*60*1000));
+const due=new Date(date.getTime()+interval*24*60*60*1000),now=new Date(),days=Math.ceil((due-now)/(24*60*60*1000));
 if(now>=due){title.textContent="Backup reminder: a fresh backup is due";title.className="due";detail.textContent="Last download started "+date.toLocaleString()+". Please download a new backup and store it safely.";}
 else{title.textContent="Your backup reminder is up to date";title.className="fresh";detail.textContent="Last download started "+date.toLocaleString()+". Next reminder in "+days+" day(s), on "+due.toLocaleDateString()+".";}
 }
 $("backupInfoRefresh").addEventListener("click",renderBackupReminder);
 $("checklistReset").addEventListener("click",()=>document.querySelectorAll(".checklist input").forEach(input=>input.checked=false));
-\nasync function refreshCounts(){
+
+async function refreshCounts(){
 try{const backup=await GarmentDB.exportAll();const records=countRecords(backup);$("counts").innerHTML="";
 [[String(Object.keys(backup.stores).length),"Data sections"],[String(records),"Total records"],["Ready","Backup status"]].forEach(([value,label])=>{const box=document.createElement("div");box.className="stat";const strong=document.createElement("strong");strong.textContent=value;const span=document.createElement("span");span.textContent=label;box.append(strong,span);$("counts").append(box);});}
 catch(error){showMessage("Could not read your local records: "+error.message,"error");}
