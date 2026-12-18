@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#142b3b">
+  <meta name="description" content="Maintain a local register of garment fabrics and accessories.">
+  <title>Material Management | Garment Costing</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #f3f6f8; color: #243746; }
+    header { background: #142b3b; color: white; padding: 22px 18px; }
+    .header-inner, main { width: min(100% - 32px, 1050px); margin: auto; }
+    .eyebrow { color: #9fc4c8; font-size: 11px; letter-spacing: 1.7px; margin-bottom: 9px; }
+    header h1 { font-size: 24px; margin: 0 0 7px; }
+    header p { color: #c6d4dc; font-size: 13px; margin: 0; }
+    main { padding: 22px 0 40px; }
+    .back { display: inline-block; margin-bottom: 18px; color: #245d79; text-decoration: none; font-size: 14px; }
+    .intro { margin-bottom: 18px; }
+    .intro h2 { margin: 0 0 6px; font-size: 21px; }
+    .intro p { margin: 0; color: #70818e; font-size: 14px; line-height: 1.5; }
+    .layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
+    .panel { background: white; border: 1px solid #e5ebef; border-radius: 13px; padding: 20px; box-shadow: 0 3px 12px rgba(20,43,59,.04); }
+    .panel h3 { margin: 0 0 17px; font-size: 16px; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { margin-bottom: 14px; min-width: 0; }
+    label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: bold; color: #526573; }
+    input, select, textarea { width: 100%; border: 1px solid #d7e0e6; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 14px; color: #243746; background: white; }
+    input:focus, select:focus, textarea:focus { outline: 2px solid #9fc4c8; border-color: #668f96; }
+    textarea { min-height: 70px; resize: vertical; }
+    button { border: 0; border-radius: 9px; padding: 12px 15px; background: #142b3b; color: white; font-size: 13px; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .submit { width: 100%; }
+    .cancel { display: none; width: 100%; margin-top: 8px; background: #edf3f6; color: #245d79; }
+    .cancel.visible { display: block; }
+    .message { display: none; padding: 11px 12px; border-radius: 8px; margin: 0 0 14px; font-size: 13px; line-height: 1.45; }
+    .message.show { display: block; }
+    .message.ok { background: #e7f2ed; color: #28664b; }
+    .message.error { background: #fff0ed; color: #9b3528; }
+    .empty { color: #7a8993; font-size: 13px; line-height: 1.5; padding: 12px 0; }
+    .material { border-top: 1px solid #edf1f3; padding: 13px 0; }
+    .material:first-of-type { border-top: 0; padding-top: 0; }
+    .material-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+    .material strong { font-size: 14px; }
+    .material small { display: block; color: #7a8993; font-size: 11px; margin-top: 4px; }
+    .actions { display: flex; gap: 7px; flex-shrink: 0; }
+    .edit { background: #edf3f6; color: #245d79; padding: 6px 9px; }
+    .delete { background: transparent; color: #9b3528; padding: 6px 5px; }
+    .tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+    .tag { padding: 5px 8px; border-radius: 20px; background: #f0f4f6; color: #526573; font-size: 11px; }
+    .tag.stock { background: #e7f2ed; color: #28664b; }
+    .note { margin-top: 15px; color: #87949c; font-size: 11px; line-height: 1.5; }
+    .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 18px 0; }
+    .summary-card { background: white; border: 1px solid #e5ebef; border-radius: 11px; padding: 13px; }
+    .summary-card span { display: block; color: #71818c; font-size: 11px; margin-bottom: 6px; }
+    .summary-card strong { font-size: 21px; color: #142b3b; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div>
+      <h1>Material Management</h1>
+      <p>Keep a register of fabrics and garment accessories.</p>
+    </div>
+  </header>
+
+  <main>
+    <a class="back" href="./">← Back to dashboard</a>
+    <section class="intro">
+      <h2>Material register</h2>
+      <p>Add the materials used in your garments and record their opening quantities.</p>
+    </section>
+
+    <section class="summary" aria-label="Material summary">
+      <div class="summary-card"><span>Material items</span><strong id="itemCount">0</strong></div>
+      <div class="summary-card"><span>Total opening quantity</span><strong id="quantityTotal">0</strong></div>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <h3 id="formTitle">Add material</h3>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <form id="materialForm">
+          <div class="field">
+            <label for="materialName">Material name *</label>
+            <input id="materialName" name="materialName" maxlength="100" placeholder="e.g. Cotton fabric" required>
+          </div>
+          <div class="field">
+            <label for="category">Material category *</label>
+            <select id="category" name="category" required>
+              <option value="">Select category</option>
+              <option value="Fabric">Fabric</option>
+              <option value="Accessory">Accessory</option>
+              <option value="Packaging">Packaging</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="unit">Unit of measurement *</label>
+              <select id="unit" name="unit" required>
+                <option value="">Select unit</option>
+                <option value="metre">Metre</option>
+                <option value="kilogram">Kilogram</option>
+                <option value="piece">Piece</option>
+                <option value="dozen">Dozen</option>
+                <option value="roll">Roll</option>
+                <option value="packet">Packet</option>
+                <option value="box">Box</option>
+                <option value="set">Set</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="openingQuantity">Opening quantity *</label>
+              <input id="openingQuantity" name="openingQuantity" type="number" min="0" step="0.001" value="0" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="minimumQuantity">Minimum stock alert quantity</label>
+            <input id="minimumQuantity" name="minimumQuantity" type="number" min="0" step="0.001" value="0">
+          </div>
+          <div class="field">
+            <label for="notes">Notes</label>
+            <textarea id="notes" name="notes" maxlength="1000" placeholder="Optional details, colour, quality or specification"></textarea>
+          </div>
+          <button class="submit" id="saveButton" type="submit">Save material</button>
+          <button class="cancel" id="cancelButton" type="button">Cancel editing</button>
+        </form>
+        <p class="note">This is the initial material register. Purchase receipts and production consumption will be added as separate stock movements, so opening quantities are not confused with later transactions.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Saved materials</h3>
+        <div id="materialsList"><p class="empty">Loading materials…</p></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./db.js"></script>
+  <script>
+    const form = document.getElementById("materialForm");
+    const message = document.getElementById("message");
+    const list = document.getElementById("materialsList");
+    const saveButton = document.getElementById("saveButton");
+    const cancelButton = document.getElementById("cancelButton");
+    let editingId = null;
+
+    function showMessage(text, type) {
+      message.textContent = text;
+      message.className = "message show " + type;
+    }
+
+    function makeText(tag, className, text) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = text;
+      return element;
+    }
+
+    function resetForm() {
+      editingId = null;
+      form.reset();
+      form.openingQuantity.value = "0";
+      form.minimumQuantity.value = "0";
+      document.getElementById("formTitle").textContent = "Add material";
+      saveButton.textContent = "Save material";
+      cancelButton.classList.remove("visible");
+    }
+
+    cancelButton.addEventListener("click", () => {
+      resetForm();
+      message.className = "message";
+    });
+
+    async function loadMaterials() {
+      try {
+        const materials = await window.GarmentDB.getAll("materials");
+        materials.sort((a, b) => (a.materialName || "").localeCompare(b.materialName || ""));
+        document.getElementById("itemCount").textContent = materials.length;
+        const total = materials.reduce((sum, item) => sum + (Number(item.openingQuantity) || 0), 0);
+        document.getElementById("quantityTotal").textContent = Number(total.toFixed(3));
+        list.replaceChildren();
+
+        if (!materials.length) {
+          list.append(makeText("p", "empty", "No materials added yet. Add your first fabric or accessory."));
+          return;
+        }
+
+        materials.forEach(item => {
+          const card = makeText("article", "material", "");
+          const head = makeText("div", "material-head", "");
+          const details = document.createElement("div");
+          details.append(
+            makeText("strong", "", item.materialName),
+            makeText("small", "", item.category + " · " + item.unit)
+          );
+          const actions = makeText("div", "actions", "");
+          const edit = makeText("button", "edit", "Edit");
+          edit.type = "button";
+          edit.addEventListener("click", () => {
+            editingId = item.id;
+            form.materialName.value = item.materialName;
+            form.category.value = item.category;
+            form.unit.value = item.unit;
+            form.openingQuantity.value = item.openingQuantity;
+            form.minimumQuantity.value = item.minimumQuantity;
+            form.notes.value = item.notes || "";
+            document.getElementById("formTitle").textContent = "Edit material";
+            saveButton.textContent = "Update material";
+            cancelButton.classList.add("visible");
+            showMessage("Editing " + item.materialName + ". Save your changes when ready.", "ok");
+            form.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          const remove = makeText("button", "delete", "Delete");
+          remove.type = "button";
+          remove.addEventListener("click", async () => {
+            if (!window.confirm("Delete " + item.materialName + " from the material register? This cannot be undone without a backup.")) return;
+            try {
+              await window.GarmentDB.remove("materials", item.id);
+              await loadMaterials();
+              showMessage("Material deleted.", "ok");
+            } catch (error) {
+              showMessage("Could not delete material: " + error.message, "error");
+            }
+          });
+          actions.append(edit, remove);
+          head.append(details, actions);
+
+          const tags = makeText("div", "tags", "");
+          tags.append(
+            makeText("span", "tag stock", "Opening quantity: " + item.openingQuantity + " " + item.unit),
+            makeText("span", "tag", "Minimum alert: " + item.minimumQuantity + " " + item.unit)
+          );
+          card.append(head, tags);
+          if (item.notes) card.append(makeText("small", "", item.notes));
+          list.append(card);
+        });
+      } catch (error) {
+        list.replaceChildren(makeText("p", "empty", "Could not load materials: " + error.message));
+      }
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      message.className = "message";
+
+      const openingQuantity = Number(form.openingQuantity.value);
+      const minimumQuantity = Number(form.minimumQuantity.value || 0);
+      if (!Number.isFinite(openingQuantity) || openingQuantity < 0 ||
+          !Number.isFinite(minimumQuantity) || minimumQuantity < 0) {
+        showMessage("Quantities must be valid numbers of zero or more.", "error");
+        return;
+      }
+
+      const oldRecord = editingId ? await window.GarmentDB.get("materials", editingId) : null;
+      const now = new Date().toISOString();
+      const record = {
+        id: editingId || (crypto.randomUUID ? crypto.randomUUID() : "mat-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
+        materialName: form.materialName.value.trim(),
+        category: form.category.value,
+        unit: form.unit.value,
+        openingQuantity,
+        minimumQuantity,
+        notes: form.notes.value.trim(),
+        createdAt: oldRecord ? oldRecord.createdAt : now,
+        updatedAt: now
+      };
+
+      if (!record.materialName || !record.category || !record.unit) {
+        showMessage("Please complete the material name, category and unit.", "error");
+        return;
+      }
+
+      saveButton.disabled = true;
+      saveButton.textContent = editingId ? "Updating…" : "Saving…";
+      try {
+        if (editingId) {
+          await window.GarmentDB.save("materials", record);
+          resetForm();
+          await loadMaterials();
+          showMessage("Material updated successfully on this device.", "ok");
+        } else {
+          await window.GarmentDB.add("materials", record);
+          resetForm();
+          await loadMaterials();
+          showMessage("Material saved successfully on this device.", "ok");
+        }
+      } catch (error) {
+        showMessage("Could not save material: " + error.message, "error");
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = editingId ? "Update material" : "Save material";
+      }
+    });
+
+    loadMaterials();
+  </script>
+</body>
+</html>
