@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
 
   const STORE_NAMES = [
     "production",
@@ -12,7 +12,10 @@
     "costing",
     "approvals",
     "attachments",
-    "settings"
+    "settings",
+    "designs",
+    "vendors",
+    "jobCards"
   ];
 
   let databasePromise;
@@ -30,7 +33,6 @@
 
       request.onupgradeneeded = event => {
         const db = event.target.result;
-
         STORE_NAMES.forEach(storeName => {
           if (!db.objectStoreNames.contains(storeName)) {
             db.createObjectStore(storeName, { keyPath: "id" });
@@ -61,21 +63,13 @@
     if (!STORE_NAMES.includes(storeName)) {
       throw new Error("Unknown data section: " + storeName);
     }
-
     const db = await openDatabase();
-
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(storeName, mode);
       const store = transaction.objectStore(storeName);
       let request;
-
-      try {
-        request = operation(store);
-      } catch (error) {
-        reject(error);
-        return;
-      }
-
+      try { request = operation(store); }
+      catch (error) { reject(error); return; }
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error("Database request failed."));
       transaction.onabort = () => reject(transaction.error || new Error("Database transaction was cancelled."));
@@ -83,67 +77,34 @@
   }
 
   function add(storeName, record) {
-    if (!record || typeof record !== "object" || !record.id) {
-      return Promise.reject(new Error("Each record must have a unique id."));
-    }
+    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
     return runRequest(storeName, "readwrite", store => store.add(record));
   }
-
   function save(storeName, record) {
-    if (!record || typeof record !== "object" || !record.id) {
-      return Promise.reject(new Error("Each record must have a unique id."));
-    }
+    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
     return runRequest(storeName, "readwrite", store => store.put(record));
   }
-
-  function get(storeName, id) {
-    return runRequest(storeName, "readonly", store => store.get(id));
-  }
-
-  function getAll(storeName) {
-    return runRequest(storeName, "readonly", store => store.getAll());
-  }
-
-  function remove(storeName, id) {
-    return runRequest(storeName, "readwrite", store => store.delete(id));
-  }
+  function get(storeName, id) { return runRequest(storeName, "readonly", store => store.get(id)); }
+  function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
+  function remove(storeName, id) { return runRequest(storeName, "readwrite", store => store.delete(id)); }
 
   async function requestPersistentStorage() {
-    if (!navigator.storage || !navigator.storage.persist) {
-      return { supported: false, granted: false };
-    }
-
-    const granted = await navigator.storage.persist();
-    return { supported: true, granted };
+    if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
+    return { supported: true, granted: await navigator.storage.persist() };
   }
-
   async function getStorageEstimate() {
-    if (!navigator.storage || !navigator.storage.estimate) {
-      return null;
-    }
-
+    if (!navigator.storage || !navigator.storage.estimate) return null;
     return navigator.storage.estimate();
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase,
-    add,
-    save,
-    get,
-    getAll,
-    remove,
-    requestPersistentStorage,
-    getStorageEstimate,
-    stores: STORE_NAMES.slice()
+    open: openDatabase, add, save, get, getAll, remove,
+    requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
   window.addEventListener("load", () => {
-    requestPersistentStorage()
-      .then(result => {
-        if (result.supported && !result.granted) {
-          console.warn("Persistent storage was not granted. Please keep separate backups.");
-        }
-      })
-      .catch(error => console.warn("Could not request persistent storage:", error));
+    requestPersistentStorage().then(result => {
+      if (result.supported && !result.granted) console.warn("Persistent storage was not granted. Please keep separate backups.");
+    }).catch(error => console.warn("Could not request persistent storage:", error));
   });
 })();
