@@ -23,7 +23,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:11px 14px;background:va
 button.secondary{background:#edf3f6;color:#245d79}button.danger{background:#fff0ed;color:#9b3528}
 button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap}
 .form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:5px}.message{display:none;padding:11px;border-radius:8px;margin:0 0 13px;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
-.component-row{display:grid;grid-template-columns:1.1fr 1.2fr .8fr auto;gap:8px;align-items:end;padding:10px;background:#f7f9fa;border-radius:9px;margin-bottom:8px}
+.component-row{display:grid;grid-template-columns:1fr 1fr .8fr auto;gap:8px;align-items:end;padding:10px;background:#f7f9fa;border-radius:9px;margin-bottom:8px}.component-row .custom-entry{margin-top:6px}.component-row .custom-entry.hidden{display:none}
 .component-row .field{margin:0}.component-row label{font-size:10px}.component-row button{padding:10px}
 .list{display:grid;gap:9px}.item{border:1px solid var(--line);border-radius:10px;padding:13px}.item-top{display:flex;justify-content:space-between;gap:10px;align-items:start}.item strong{font-size:14px}.meta{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.5}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.chip{background:#f0f4f6;border-radius:20px;padding:5px 8px;font-size:10px;color:#526573}
 .empty{font-size:13px;color:var(--muted);padding:12px 0}.hidden{display:none!important}.small{font-size:11px;color:var(--muted);line-height:1.5}
@@ -105,7 +105,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const state={designs:[],vendors:[],jobs:[],legacy:[],editingDesign:null,editingVendor:null};
+const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],editingDesign:null,editingVendor:null};
 const uid=prefix=>prefix+"-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2));
 const today=()=>new Date().toLocaleDateString("en-CA");
 $("jobDate").value=today();
@@ -114,9 +114,29 @@ function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.class
 function safeDate(v){return v||"Date not set";}
 function showTab(name){document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
-function addComponentRow(data={}){const row=node("div","component-row");const fields=[["Component name","componentName",data.name||""],["Material name","materialName",data.materialName||""],["CUT per garment","cut",data.cut??""]];fields.forEach(([label,name,value])=>{const wrap=node("div","field");const lab=node("label","",label);const input=node("input");input.name=name;input.value=value;input.placeholder=name==="cut"?"e.g. 2.5":"Enter "+label.toLowerCase();if(name==="cut"){input.type="number";input.min="0";input.step="0.001"}else{input.maxLength=80}wrap.append(lab,input);row.append(wrap)});const remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>row.remove());row.append(remove);$("componentRows").append(row);}
+function uniqueNames(values){return [...new Set(values.map(v=>(v||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
+function makeRecipeSelect(label,name,options,currentValue,customLabel){
+const wrap=node("div","field");wrap.append(node("label","",label));
+const select=node("select");select.name=name;select.append(new Option("Select "+label.toLowerCase(),""));
+options.forEach(value=>select.add(new Option(value,value)));
+select.add(new Option(customLabel,"__custom__"));
+const custom=node("input","custom-entry hidden");custom.type="text";custom.maxLength=80;custom.placeholder="Enter new "+label.toLowerCase();
+if(currentValue&&options.includes(currentValue)){select.value=currentValue;}else if(currentValue){select.value="__custom__";custom.value=currentValue;}
+select.addEventListener("change",()=>{const isCustom=select.value==="__custom__";custom.classList.toggle("hidden",!isCustom);if(isCustom)custom.focus();});
+wrap.append(select,custom);return wrap;
+}
+function addComponentRow(data={}){
+const row=node("div","component-row");
+const componentNames=uniqueNames(["Kurti","Salwaar","Dupatta","Inner","Lace",...state.designs.flatMap(d=>(d.components||[]).map(c=>c.name))]);
+const materialNames=uniqueNames([...state.materials.map(m=>m.materialName),...state.designs.flatMap(d=>(d.components||[]).map(c=>c.materialName))]);
+row.append(makeRecipeSelect("Component name","componentName",componentNames,data.name||"","Other / add component"));
+row.append(makeRecipeSelect("Material name","materialName",materialNames,data.materialName||"","Other / add material"));
+const cutWrap=node("div","field");cutWrap.append(node("label","","CUT per garment"));const cut=node("input");cut.name="cut";cut.type="number";cut.min="0";cut.step="0.001";cut.placeholder="e.g. 2.5";cut.value=data.cut??"";cutWrap.append(cut);row.append(cutWrap);
+const remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>row.remove());row.append(remove);
+$("componentRows").append(row);
+}
 $("addComponent").addEventListener("click",()=>addComponentRow());
-function readComponents(){return [...$("componentRows").querySelectorAll(".component-row")].map(row=>({name:row.querySelector('[name="componentName"]').value.trim(),materialName:row.querySelector('[name="materialName"]').value.trim(),cut:Number(row.querySelector('[name="cut"]').value)})).filter(x=>x.name||x.materialName||x.cut);}
+function readComponents(){return [...$("componentRows").querySelectorAll(".component-row")].map(row=>{const fields=row.querySelectorAll(".field");const componentSelect=row.querySelector('[name="componentName"]');const materialSelect=row.querySelector('[name="materialName"]');const componentCustom=fields[0].querySelector(".custom-entry");const materialCustom=fields[1].querySelector(".custom-entry");return{name:(componentSelect.value==="__custom__"?componentCustom.value:componentSelect.value).trim(),materialName:(materialSelect.value==="__custom__"?materialCustom.value:materialSelect.value).trim(),cut:Number(row.querySelector('[name="cut"]').value)};}).filter(x=>x.name||x.materialName||x.cut);}
 function renderDesigns(){
 $("designCount").textContent=state.designs.length;$("designList").replaceChildren();
 const sorted=[...state.designs].sort((a,b)=>a.name.localeCompare(b.name));
@@ -138,7 +158,7 @@ function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("
 $("vendorCancel").addEventListener("click",resetVendor);
 $("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),phone:$("vendorPhone").value.trim(),workTypes:$("vendorWork").value.trim(),notes:$("vendorNotes").value.trim(),createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!record.workTypes){message("Enter the vendor name and at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function renderLegacy(){$("legacyList").replaceChildren();if(!state.legacy.length){$("legacyList").append(node("p","empty","No older production entries found."));return;}state.legacy.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).forEach(x=>{const card=node("article","item");card.append(node("strong","",x.garmentName||"Untitled production entry"),node("div","meta",safeDate(x.productionDate)+" · "+(x.batchReference||"No reference")),node("div","meta","Accepted: "+(x.acceptedPieces||0)+" · Rejected: "+(x.rejectedPieces||0)+" · Status: "+(x.status||"draft")));$("legacyList").append(card);});}
-async function refresh(){const [designs,vendors,jobs,legacy]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;renderDesigns();renderVendors();renderJobs();renderLegacy();}
+async function refresh(){const [designs,vendors,jobs,legacy,materials]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;renderDesigns();renderVendors();renderJobs();renderLegacy();}
 resetDesign();refresh().catch(err=>message("Could not load production workspace: "+err.message,"error"));
 })();
 </script>
