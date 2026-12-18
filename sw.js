@@ -1,9 +1,10 @@
-const CACHE_NAME = "garment-production-v1";
+const CACHE_NAME = "garment-production-v2";
 const APP_FILES = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./icon.svg"
+  "./icon.svg",
+  "./db.js"
 ];
 
 self.addEventListener("install", event => {
