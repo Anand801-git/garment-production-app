@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#142b3b">
+<title>Activity History | Garment Management</title>
+<style>
+:root{--navy:#142b3b;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1000px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}.intro h2{font-size:21px;margin:0 0 6px}.intro p,.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:16px;margin:15px 0;box-shadow:0 3px 12px #142b3b08}.filters{display:grid;grid-template-columns:2fr 1fr;gap:10px}input,select{width:100%;padding:11px;border:1px solid #d7e0e6;border-radius:8px;background:white;font:inherit;font-size:13px;color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0}.stat{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}.stat strong{display:block;font-size:21px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
+.entry{background:white;border:1px solid var(--line);border-radius:11px;padding:14px;margin:9px 0}.top{display:flex;justify-content:space-between;gap:10px}.entry strong{font-size:13px}.pill{background:#edf3f5;border-radius:20px;padding:5px 9px;font-size:10px;color:#526573;white-space:nowrap}.meta{color:var(--muted);font-size:11px;line-height:1.6;margin-top:6px}.empty{padding:20px;text-align:center;color:var(--muted);font-size:13px}.message{padding:12px;background:#fff0ed;color:#9b3528;border-radius:8px;font-size:13px;display:none}.message.show{display:block}
+@media(max-width:600px){.filters{grid-template-columns:1fr}.top{display:block}.pill{display:inline-block;margin-top:8px}}
+</style></head>
+<body>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Activity History</h1><p>A running record of changes saved in your app.</p></div></header>
+<main class="wrap"><a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Who changed what and when?</h2><p>See when records were created, updated or deleted. This history starts from the moment this feature is installed; older changes cannot be recreated.</p></section>
+<div id="message" class="message"></div>
+<div class="stats"><div class="stat"><strong id="total">0</strong><span>Recorded changes</span></div><div class="stat"><strong id="today">0</strong><span>Changes today</span></div></div>
+<section class="panel"><div class="filters"><input id="search" type="search" placeholder="Search design, Job Card, material, vendor…"><select id="section"><option value="">All sections</option></select></div></section>
+<section id="list"><div class="empty">Loading activity history…</div></section>
+</main>
+<script src="./db.js"></script><script>
+"use strict";
+const $=id=>document.getElementById(id);let all=[];
+const names={production:"Production",materials:"Materials",purchases:"Purchases",expenses:"Expenses",costing:"Costing",approvals:"Approvals",attachments:"Attachments",settings:"Settings",designs:"Design Library",vendors:"Vendors",jobCards:"Job Cards",workOrders:"Component Dispatches"};
+const actionNames={created:"Created",updated:"Updated",deleted:"Deleted"};
+function render(){
+const term=$("search").value.trim().toLowerCase(),section=$("section").value;
+const filtered=all.filter(item=>(!section||item.section===section)&&(!term||[item.recordLabel,item.recordId,item.section,item.action].join(" ").toLowerCase().includes(term)));
+$("total").textContent=String(all.length);const today=new Date().toDateString();$("today").textContent=String(all.filter(x=>new Date(x.timestamp).toDateString()===today).length);
+const list=$("list");list.replaceChildren();if(!filtered.length){const empty=document.createElement("div");empty.className="empty";empty.textContent=all.length?"No matching changes found.":"No changes recorded yet. New saved changes will appear here.";list.append(empty);return;}
+filtered.forEach(item=>{const card=document.createElement("article");card.className="entry";const top=document.createElement("div");top.className="top";const title=document.createElement("strong");title.textContent=(actionNames[item.action]||item.action)+" · "+(item.recordLabel||item.recordId);const badge=document.createElement("span");badge.className="pill";badge.textContent=names[item.section]||item.section;top.append(title,badge);const meta=document.createElement("div");meta.className="meta";meta.textContent=new Date(item.timestamp).toLocaleString()+" · Record ID: "+item.recordId;card.append(top,meta);list.append(card);});
+}
+GarmentDB.getAll("activityLog").then(items=>{all=items.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));const select=$("section");Object.entries(names).forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);});render();}).catch(error=>{$("message").textContent="Could not load activity history: "+error.message;$("message").className="message show";});
+$("search").addEventListener("input",render);$("section").addEventListener("change",render);
+</script></body></html>
