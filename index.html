@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#142b3b">
   <meta name="description" content="Garment Production and Costing Management">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>Garment Production & Costing</title>
 
   <style>
@@ -209,5 +211,13 @@
     Designed for simple, secure and offline-capable business management.
   </footer>
 
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js")
+          .catch(error => console.error("Offline setup could not start:", error));
+      });
+    }
+  </script>
 </body>
 </html>
