@@ -21,7 +21,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:11px 14px;background:va
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 7px;border-bottom:1px solid var(--line);text-align:left}td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .message{display:none;padding:11px;border-radius:8px;margin:0 0 13px;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
 .item{border:1px solid var(--line);border-radius:10px;padding:13px;margin-top:9px}.item strong{font-size:13px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.5;margin:12px 0}
+.head-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.head-field{border:1px solid var(--line);border-radius:9px;padding:10px}.head-field label{margin-bottom:7px}.notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.5;margin:12px 0}
 @media(max-width:650px){.grid,.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}table{font-size:12px}td,th{padding:8px 4px}}
 </style>
 </head>
@@ -44,14 +44,15 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 7px;
 <div class="stat"><span>Total lot cost</span><strong id="totalCost">—</strong></div>
 <div class="stat"><span>Actual cost per accepted suit</span><strong id="unitCost">—</strong></div>
 </div>
-<table><thead><tr><th>Cost head</th><th>Calculation</th><th>Amount</th></tr></thead><tbody id="costRows"></tbody></table>
+<h3 style="margin-top:18px">Additional cost heads</h3><p class="hint">Enter only charges not already included in linked purchases or vendor dispatch rates, to avoid counting the same expense twice.</p><div class="head-grid"><div class="head-field"><label for="dupJobCost">Dup Job (₹)</label><input id="dupJobCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="dupLaceCost">Dup Lace (₹)</label><input id="dupLaceCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="dupDmdCost">Dup DMD (₹)</label><input id="dupDmdCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="otherCost">Other additional cost (₹)</label><input id="otherCost" type="number" min="0" step="0.01" value="0"></div></div>
+<table style="margin-top:16px"><thead><tr><th>Cost head</th><th>Calculation</th><th>Amount</th></tr></thead><tbody id="costRows"></tbody></table>
 <div class="notice" id="rejectionNote"></div>
 <div class="grid">
 <div class="item"><strong>Historical cost for this design</strong><div class="meta" id="historySummary">No saved costing snapshots yet.</div></div>
 <div class="item"><strong>Rejection loss (material share)</strong><div class="meta" id="rejectionLoss">—</div></div>
 </div>
 <div class="actions"><button id="saveCosting">Save costing snapshot for review</button></div>
-<p class="hint">Saving creates or updates a draft snapshot for this Job Card. It does not approve the costing.</p>
+<div class="field"><label for="reviewNotes">Review notes</label><input id="reviewNotes" maxlength="500" placeholder="Optional note for the person reviewing this costing"></div><p class="hint">Saving creates or updates a draft snapshot for this Job Card. Approval is a separate action in the review list below.</p>
 </section>
 <section class="panel"><h3>Saved costing snapshots</h3><div id="savedList" class="hint">Loading saved costings…</div></section>
 </main>
@@ -64,34 +65,40 @@ let jobs=[],purchases=[],workOrders=[],snapshots=[],current=null;
 function showMessage(text,type="ok"){const box=$("message");box.textContent=text;box.className="message show "+type;}
 function safeNumber(value){const n=Number(value||0);return Number.isFinite(n)&&n>=0?n:0;}
 function sum(list,fn){return list.reduce((total,item)=>total+safeNumber(fn(item)),0);}
-function getAccepted(work){return sum(work.receipts||[],r=>r.acceptedPieces);}
+function getApprovedAccepted(work){return sum((work.receipts||[]).filter(r=>r.qualityStatus==="Approved"),r=>r.acceptedPieces);}
+function readExtraHeads(){return {dupJob:safeNumber($("dupJobCost").value),dupLace:safeNumber($("dupLaceCost").value),dupDmd:safeNumber($("dupDmdCost").value),other:safeNumber($("otherCost").value)};}
+function populateExtraHeads(jobId){const saved=snapshots.find(s=>s.jobCardId===jobId)?.extraHeads||{};$("dupJobCost").value=String(saved.dupJob||0);$("dupLaceCost").value=String(saved.dupLace||0);$("dupDmdCost").value=String(saved.dupDmd||0);$("otherCost").value=String(saved.other||0);$("reviewNotes").value=snapshots.find(s=>s.jobCardId===jobId)?.reviewNotes||"";}
 function calculate(job){
 const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
 const materialCost=sum(linkedPurchases,p=>p.totalAmount);
 let embroidery=0,zircon=0,handwork=0,extras=0;
 linkedWork.forEach(work=>{
-const accepted=getAccepted(work);
+const approvedReceipts=(work.receipts||[]).filter(r=>r.qualityStatus==="Approved");
+const accepted=sum(approvedReceipts,r=>r.acceptedPieces);
 const parent=work.isRework?linkedWork.find(w=>w.id===work.parentWorkOrderId):null;
 const embroideryRate=safeNumber(work.embroideryRatePerAcceptedPiece??parent?.embroideryRatePerAcceptedPiece);
-const zirconCount=safeNumber(work.zirconStoneCount);
+const zirconReady=work.workflowPath!=="separate_zircon"||(work.scanApproval==="Approved"&&work.sampleApproval==="Approved"&&!!work.scanPhoto?.dataUrl&&!!work.samplePhoto?.dataUrl);
+const zirconCount=zirconReady&&approvedReceipts.length?safeNumber(work.zirconStoneCount):0;
 const zirconRate=safeNumber(work.zirconRatePerStone??parent?.zirconRatePerStone);
 const handworkRate=safeNumber(work.handworkRatePerAcceptedPiece??parent?.handworkRatePerAcceptedPiece);
-const fixed=safeNumber(work.additionalFixedCharge);
+const fixed=approvedReceipts.length?safeNumber(work.additionalFixedCharge):0;
 embroidery+=accepted*embroideryRate;
 zircon+=zirconCount*zirconRate;
 handwork+=accepted*handworkRate;
 extras+=fixed;
 });
 const acceptedPieces=Number(job.completion?.acceptedPieces||0);
-const totalJobWork=embroidery+zircon+handwork+extras;
+const extraHeads=readExtraHeads();
+const additionalHeadsTotal=extraHeads.dupJob+extraHeads.dupLace+extraHeads.dupDmd+extraHeads.other;
+const totalJobWork=embroidery+zircon+handwork+extras+additionalHeadsTotal;
 const totalCost=materialCost+totalJobWork;
 const costPerAccepted=acceptedPieces>0?totalCost/acceptedPieces:0;
 const grossRejected=sum(linkedWork.filter(w=>!w.isRework),w=>sum(w.receipts||[],r=>r.rejectedPieces));
 const reworkAccepted=sum(linkedWork.filter(w=>w.isRework),w=>getAccepted(w));
 const rejectedPieces=Math.max(0,grossRejected-reworkAccepted);
 const rejectionLoss=(acceptedPieces+rejectedPieces)>0?materialCost*rejectedPieces/(acceptedPieces+rejectedPieces):0;
-return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,totalJobWork,totalCost,costPerAccepted,rejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,calculatedAt:new Date().toISOString()};
+return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,rejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,calculatedAt:new Date().toISOString()};
 }
 function renderSaved(){
 const box=$("savedList");box.replaceChildren();
@@ -99,7 +106,7 @@ if(!snapshots.length){box.textContent="No costing snapshots saved yet.";return;}
 snapshots.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(s=>{
 const item=document.createElement("div");item.className="item";
 const title=document.createElement("strong");title.textContent=s.jobCardNumber+" · "+s.designName;item.append(title);
-const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: Draft · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);box.append(item);
+const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: "+(s.status==="approved"?"Approved":"Pending review")+" · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);const actions=document.createElement("div");actions.className="actions";if(s.status!=="approved"){const approve=document.createElement("button");approve.type="button";approve.textContent="Approve costing";approve.addEventListener("click",()=>approveSnapshot(s.jobCardId));actions.append(approve);}else{const approved=document.createElement("span");approved.className="meta";approved.textContent="Approved on "+new Date(s.approvedAt||s.updatedAt).toLocaleDateString();actions.append(approved);}item.append(actions);box.append(item);
 });
 }
 function renderHistory(job){
@@ -114,12 +121,14 @@ $("acceptedCount").textContent=String(c.acceptedPieces);
 $("totalCost").textContent=money(c.totalCost);
 $("unitCost").textContent=c.acceptedPieces?money(c.costPerAccepted):"Not available — no accepted quantity";
 const rows=[
-["Linked material purchases",c.linkedPurchaseCount+" purchase record(s)",c.materialCost],
-["Embroidery charges","Accepted pieces × recorded rate",c.embroidery],
-["Zircon charges","Recorded stones × rate per stone",c.zircon],
-["Other handwork","Accepted pieces × recorded rate",c.handwork],
-["Additional fixed charges","Recorded fixed charges",c.extras],
-["Total job-work charges","Embroidery + Zircon + handwork + extras",c.totalJobWork],
+["Poth / component material cost",c.linkedPurchaseCount+" linked purchase record(s)",c.materialCost],
+["EMB Job","Approved accepted pieces × embroidery rate",c.embroidery],
+["H/W Job","Approved Zircon + handwork + fixed dispatch charges",c.zircon+c.handwork+c.extras],
+["Dup Job","Manual additional head",c.extraHeads.dupJob],
+["Dup Lace","Manual additional head",c.extraHeads.dupLace],
+["Dup DMD","Manual additional head",c.extraHeads.dupDmd],
+["Other additional cost","Manual additional head",c.extraHeads.other],
+["Total job-work and additional charges","All job-work and additional heads",c.totalJobWork],
 ["TOTAL LOT COST","Material + job-work",c.totalCost]
 ];
 const body=$("costRows");body.replaceChildren();
@@ -127,7 +136,9 @@ rows.forEach(row=>{const tr=document.createElement("tr");row.forEach((value,inde
 $("rejectionNote").textContent="Rejected pieces before rework: "+c.rejectedPieces+". Rework accepted quantity is deducted from this figure. Material rejection loss is estimated as the rejected share of linked material cost. The full material cost remains included in total lot cost and cost per accepted suit.";
 $("rejectionLoss").textContent=money(c.rejectionLoss)+" estimated material loss, shown separately. It is already included in the full material cost allocated across accepted suits.";
 renderHistory(job);
-$("saveCosting").disabled=!(c.acceptedPieces>0);
+const existing=snapshots.find(s=>s.jobCardId===job.id);
+$("saveCosting").disabled=!(c.acceptedPieces>0)||existing?.status==="approved";
+if(existing?.status==="approved")showMessage("This costing is approved and locked. Contact the reviewer before changing it.","ok");
 }
 async function load(){
 [jobs,purchases,workOrders,snapshots]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("purchases"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
@@ -140,12 +151,16 @@ $("jobSelect").addEventListener("change",()=>{
 const job=jobs.find(j=>j.id===$("jobSelect").value);
 if(!job){$("resultPanel").hidden=true;$("jobSummary").textContent="Choose a Job Card to calculate its costs.";current=null;return;}
 $("jobSummary").textContent=job.designName+" · "+job.plannedPieces+" planned · Status: "+(job.status||"open")+(job.completion?.completedAt?" · Completed "+new Date(job.completion.completedAt).toLocaleDateString():"");
+populateExtraHeads(job.id);
 renderResult(job);
 });
+async function approveSnapshot(jobCardId){const record=snapshots.find(s=>s.jobCardId===jobCardId);if(!record||record.status==="approved")return;if(!confirm("Approve the saved costing for Job Card "+record.jobCardNumber+"? This will lock this costing snapshot."))return;try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now});snapshots=await GarmentDB.getAll("costing");renderSaved();if($("jobSelect").value===jobCardId){$("saveCosting").disabled=true;}showMessage("Costing approved and locked successfully.","ok");}catch(error){showMessage("Could not approve costing: "+error.message,"error");}}
 $("saveCosting").addEventListener("click",async()=>{
 if(!current||current.acceptedPieces<1)return;
 const now=new Date().toISOString();
-const record={...current,id:"cost-"+current.jobCardId,status:"draft",savedAt:snapshots.find(s=>s.jobCardId===current.jobCardId)?.savedAt||now,updatedAt:now};
+const existing=snapshots.find(s=>s.jobCardId===current.jobCardId);
+if(existing?.status==="approved"){showMessage("Approved costing is locked and cannot be overwritten.","error");return;}
+const record={...current,id:"cost-"+current.jobCardId,status:"draft",reviewNotes:$("reviewNotes").value.trim(),savedAt:existing?.savedAt||now,updatedAt:now};
 try{await GarmentDB.save("costing",record);snapshots=await GarmentDB.getAll("costing");renderSaved();showMessage("Costing snapshot saved as Draft for review. No approval was given.","ok");}
 catch(error){showMessage("Could not save costing snapshot: "+error.message,"error");}
 });
