@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
 
   const STORE_NAMES = [
     "production",
@@ -15,7 +15,8 @@
     "settings",
     "designs",
     "vendors",
-    "jobCards"
+    "jobCards",
+    "workOrders"
   ];
 
   let databasePromise;
