@@ -231,6 +231,8 @@ await refresh();message("Photo saved on this device.","ok");
 }
 async function updateWorkOrderApproval(workOrderId,field,status){
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
+if(status==="Approved"&&field==="scanApproval"&&!(workOrder.scanPhoto&&workOrder.scanPhoto.dataUrl)){message("Upload the design scan photo before approving it.","error");return;}
+if(status==="Approved"&&field==="sampleApproval"&&!(workOrder.samplePhoto&&workOrder.samplePhoto.dataUrl)){message("Upload the physical sample photo before approving it.","error");return;}
 try{await GarmentDB.save("workOrders",{...workOrder,[field]:status,updatedAt:new Date().toISOString()});await refresh();message("Approval updated: "+status+".","ok");}
 catch(err){message("Could not update approval: "+err.message,"error");}
 }
@@ -265,12 +267,14 @@ addApprovalPhoto("Design scan","scanPhoto");
 addApprovalPhoto("Physical sample","samplePhoto");
 const scanLine=node("div","meta","Design scan: "+(w.scanApproval||"Pending approval"));approvals.append(scanLine);
 const sampleLine=node("div","meta","Physical sample: "+(w.sampleApproval||"Pending approval"));approvals.append(sampleLine);
-const ready=(w.scanApproval==="Approved"&&w.sampleApproval==="Approved");
-approvals.append(node("div","meta",ready?"Both approvals complete — production may proceed.":"Bulk production must wait until both approvals are approved."));
+const hasScanPhoto=!!(w.scanPhoto&&w.scanPhoto.dataUrl);
+const hasSamplePhoto=!!(w.samplePhoto&&w.samplePhoto.dataUrl);
+const ready=(w.scanApproval==="Approved"&&w.sampleApproval==="Approved"&&hasScanPhoto&&hasSamplePhoto);
+approvals.append(node("div","meta",ready?"Both approvals complete — production may proceed.":"Bulk production must wait for both photos and both approvals."));
 const controls=node("div","actions");controls.style.marginTop="9px";
-if(w.scanApproval!=="Approved"){const scan=node("button","secondary","Approve design scan");scan.type="button";scan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Approved"));controls.append(scan);}
+if(w.scanApproval!=="Approved"||!hasScanPhoto){const scan=node("button","secondary",hasScanPhoto?"Approve design scan":"Upload scan photo to enable approval");scan.type="button";scan.disabled=!hasScanPhoto;scan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Approved"));controls.append(scan);}
 if(w.scanApproval!=="Rejected"){const rejectScan=node("button","danger","Reject scan");rejectScan.type="button";rejectScan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Rejected"));controls.append(rejectScan);}
-if(w.sampleApproval!=="Approved"){const sample=node("button","secondary","Approve physical sample");sample.type="button";sample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Approved"));controls.append(sample);}
+if(w.sampleApproval!=="Approved"||!hasSamplePhoto){const sample=node("button","secondary",hasSamplePhoto?"Approve physical sample":"Upload sample photo to enable approval");sample.type="button";sample.disabled=!hasSamplePhoto;sample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Approved"));controls.append(sample);}
 if(w.sampleApproval!=="Rejected"){const rejectSample=node("button","danger","Reject sample");rejectSample.type="button";rejectSample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Rejected"));controls.append(rejectSample);}
 approvals.append(controls);card.append(approvals);
 }
