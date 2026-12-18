@@ -1,393 +1,146 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#142b3b">
-  <meta name="description" content="Record garment production and accepted and rejected pieces.">
-  <title>Production Management | Garment Costing</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, sans-serif; background: #f3f6f8; color: #243746; }
-    header { background: #142b3b; color: white; padding: 22px 18px; }
-    .header-inner, main { width: min(100% - 32px, 1050px); margin: auto; }
-    .eyebrow { color: #9fc4c8; font-size: 11px; letter-spacing: 1.7px; margin-bottom: 9px; }
-    header h1 { font-size: 24px; margin: 0 0 7px; }
-    header p { color: #c6d4dc; font-size: 13px; margin: 0; }
-    main { padding: 22px 0 40px; }
-    .back { display: inline-block; margin-bottom: 18px; color: #245d79; text-decoration: none; font-size: 14px; }
-    .intro { margin-bottom: 18px; }
-    .intro h2 { margin: 0 0 6px; font-size: 21px; }
-    .intro p { margin: 0; color: #70818e; font-size: 14px; line-height: 1.5; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .85fr); gap: 18px; align-items: start; }
-    .panel { background: white; border: 1px solid #e5ebef; border-radius: 13px; padding: 20px; box-shadow: 0 3px 12px rgba(20,43,59,.04); }
-    .panel h3 { margin: 0 0 17px; font-size: 16px; }
-    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: bold; color: #526573; }
-    input, textarea { width: 100%; border: 1px solid #d7e0e6; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 14px; color: #243746; background: white; }
-    input:focus, textarea:focus { outline: 2px solid #9fc4c8; border-color: #668f96; }
-    .field { margin-bottom: 14px; min-width: 0; }
-    textarea { min-height: 76px; resize: vertical; }
-    .hint { margin: -5px 0 14px; color: #7a8993; font-size: 11px; line-height: 1.45; }
-    .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-    .count-card { background: #f5f8fa; border-radius: 9px; padding: 11px; }
-    .count-card span { display: block; color: #71818c; font-size: 11px; margin-bottom: 5px; }
-    .count-card strong { font-size: 20px; color: #142b3b; }
-    button { border: 0; border-radius: 9px; padding: 13px 16px; background: #142b3b; color: white; font-size: 14px; font-weight: bold; cursor: pointer; }
-    button:disabled { opacity: .6; cursor: wait; }
-    .submit { width: 100%; margin-top: 4px; }
-    .message { display: none; padding: 11px 12px; border-radius: 8px; margin: 0 0 14px; font-size: 13px; line-height: 1.45; }
-    .message.show { display: block; }
-    .message.ok { background: #e7f2ed; color: #28664b; }
-    .message.error { background: #fff0ed; color: #9b3528; }
-    .empty { color: #7a8993; font-size: 13px; line-height: 1.5; padding: 12px 0; }
-    .record { border-top: 1px solid #edf1f3; padding: 13px 0; }
-    .record:first-of-type { border-top: 0; padding-top: 0; }
-    .record-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
-    .record strong { font-size: 14px; }
-    .record small { display: block; color: #7a8993; font-size: 11px; margin-top: 4px; }
-    .record-stats { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; font-size: 11px; }
-    .pill { padding: 5px 7px; border-radius: 20px; background: #f0f4f6; color: #526573; }
-    .pill.accepted { background: #e7f2ed; color: #28664b; }
-    .pill.rejected { background: #fff0ed; color: #9b3528; }
-    .record-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-    .review-action { background: #edf3f6; color: #245d79; padding: 7px 9px; font-size: 11px; }
-    .approve-action { background: #e7f2ed; color: #28664b; padding: 7px 9px; font-size: 11px; }
-    .status-line { margin-top: 8px; font-size: 11px; color: #526573; }
-    .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0; }
-    .summary-card { background: white; border: 1px solid #e5ebef; border-radius: 11px; padding: 14px; }
-    .summary-card span { display: block; color: #71818c; font-size: 11px; margin-bottom: 6px; }
-    .summary-card strong { font-size: 22px; color: #142b3b; }
-    .status-badge { display: inline-block; margin-top: 8px; padding: 4px 8px; border-radius: 20px; background: #f0f4f6; color: #526573; font-size: 10px; }
-    .status-badge.review { background: #fff4df; color: #8a5a0a; }
-    .status-badge.approved { background: #e7f2ed; color: #28664b; }
-    .edit { background: #edf3f6; color: #245d79; padding: 6px 9px; font-size: 12px; }
-    .delete { background: transparent; color: #9b3528; padding: 6px 5px; font-size: 12px; }
-    .cancel-edit { display: none; width: 100%; margin-top: 8px; background: #edf3f6; color: #245d79; }
-    .cancel-edit.visible { display: block; }
-    .footnote { margin-top: 16px; font-size: 11px; color: #87949c; line-height: 1.5; }
-    @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } }
-    @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } .counts { gap: 6px; } .count-card { padding: 9px; } .count-card strong { font-size: 18px; } .summary-card { padding: 11px; } .summary-card strong { font-size: 19px; } }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#142b3b">
+<title>Production Management | Garment Costing</title>
+<style>
+:root{--navy:#142b3b;--teal:#286b72;--ink:#243746;--muted:#71818c;--line:#e4ebef;--bg:#f3f6f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,sans-serif}
+header{background:var(--navy);color:white;padding:24px 18px}.wrap{width:min(100% - 32px,1100px);margin:auto}
+.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.6px;margin-bottom:8px}h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;margin:0;font-size:13px}
+main{padding:22px 0 42px}.back{display:inline-block;color:#245d79;text-decoration:none;margin-bottom:18px;font-size:13px}
+.intro h2{font-size:21px;margin:0 0 6px}.intro p{color:var(--muted);font-size:13px;line-height:1.5;margin:0}
+.notice{background:#eaf2f3;border:1px solid #d6e6e7;padding:13px 15px;border-radius:10px;color:#315d63;font-size:12px;line-height:1.5;margin:17px 0}
+.tabs{display:flex;gap:8px;overflow:auto;padding:4px 0 13px;margin-top:12px}.tab{white-space:nowrap;background:#e7edf0;color:#38515f;padding:10px 14px;border-radius:9px;border:0}.tab.active{background:var(--navy);color:white}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin-bottom:16px;box-shadow:0 3px 12px #142b3b08}
+.panel h3{font-size:16px;margin:0 0 15px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.field{margin-bottom:13px;min-width:0}label{display:block;font-size:12px;font-weight:bold;color:#526573;margin-bottom:6px}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius:8px;font:inherit;font-size:13px;color:var(--ink);background:white}
+textarea{min-height:70px;resize:vertical}input:focus,select:focus,textarea:focus{outline:2px solid #b8d4d5;border-color:#6c999c}
+button{cursor:pointer;border:0;border-radius:8px;padding:11px 14px;background:var(--navy);color:white;font-size:13px;font-weight:bold}
+button.secondary{background:#edf3f6;color:#245d79}button.danger{background:#fff0ed;color:#9b3528}
+button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap}
+.form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:5px}.message{display:none;padding:11px;border-radius:8px;margin:0 0 13px;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
+.component-row{display:grid;grid-template-columns:1.1fr 1.2fr .8fr auto;gap:8px;align-items:end;padding:10px;background:#f7f9fa;border-radius:9px;margin-bottom:8px}
+.component-row .field{margin:0}.component-row label{font-size:10px}.component-row button{padding:10px}
+.list{display:grid;gap:9px}.item{border:1px solid var(--line);border-radius:10px;padding:13px}.item-top{display:flex;justify-content:space-between;gap:10px;align-items:start}.item strong{font-size:14px}.meta{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.5}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.chip{background:#f0f4f6;border-radius:20px;padding:5px 8px;font-size:10px;color:#526573}
+.empty{font-size:13px;color:var(--muted);padding:12px 0}.hidden{display:none!important}.small{font-size:11px;color:var(--muted);line-height:1.5}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:17px 0}.stat{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}.stat span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.stat strong{font-size:21px;color:var(--navy)}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.component-row{grid-template-columns:1fr 1fr}.component-row .field:first-child{grid-column:1/-1}.summary{grid-template-columns:1fr 1fr}}
+</style>
 </head>
 <body>
-  <header>
-    <div class="header-inner">
-      <div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div>
-      <h1>Production Management</h1>
-      <p>Record completed pieces, accepted pieces and rejected pieces.</p>
-    </div>
-  </header>
+<header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Production Management</h1><p>Designs, vendors and Job Cards — the foundation of every production lot.</p></div></header>
+<main class="wrap">
+<a class="back" href="./">← Back to dashboard</a>
+<section class="intro"><h2>Production workspace</h2><p>Start by saving a design and its component recipe, then register vendors and create a new Job Card for each production lot.</p></section>
+<div class="notice"><strong>Stage 1 of 3:</strong> This update sets up designs, vendors and Job Cards. Dispatch/receipt tracking and costing will be added in the next stages. Your older production entries remain available below.</div>
+<div class="summary"><div class="stat"><span>Saved designs</span><strong id="designCount">0</strong></div><div class="stat"><span>Registered vendors</span><strong id="vendorCount">0</strong></div><div class="stat"><span>Job Cards</span><strong id="jobCount">0</strong></div></div>
+<nav class="tabs" aria-label="Production sections">
+<button class="tab active" data-tab="jobs">Job Cards</button><button class="tab" data-tab="designs">Design Library</button><button class="tab" data-tab="vendors">Vendor Register</button><button class="tab" data-tab="legacy">Older Entries</button>
+</nav>
+<div id="message" class="message" role="status" aria-live="polite"></div>
 
-  <main>
-    <a class="back" href="./">← Back to dashboard</a>
-    <section class="intro">
-      <h2>Production entries</h2>
-      <p>Add a production batch below. Entries are saved in this browser on this device.</p>
-    </section>
+<section id="jobs" class="tab-panel">
+<div class="panel">
+<h3>Create a new Job Card</h3>
+<form id="jobForm">
+<div class="grid">
+<div class="field"><label for="jobDate">Job Card date *</label><input id="jobDate" type="date" required></div>
+<div class="field"><label for="jobRef">Job Card number *</label><input id="jobRef" maxlength="40" placeholder="e.g. JC-001" required></div>
+<div class="field"><label for="jobDesign">Choose design *</label><select id="jobDesign" required><option value="">Select a saved design</option></select></div>
+<div class="field"><label for="plannedPieces">Planned quantity (pieces) *</label><input id="plannedPieces" type="number" min="1" step="1" required placeholder="e.g. 480"></div>
+</div>
+<div class="field"><label for="jobNotes">Job Card notes</label><textarea id="jobNotes" maxlength="1500" placeholder="Optional lot-specific instructions"></textarea></div>
+<div class="field"><label>Components copied from this design</label><div id="jobRecipe" class="small">Choose a design to preview its component recipe.</div></div>
+<div class="form-actions"><button type="submit" id="jobSave">Create Job Card</button></div>
+<p class="small">A new Job Card should be created for every production lot, even when you repeat an existing design. The component recipe is copied into the Job Card so later design edits do not change old lots.</p>
+</form>
+</div>
+<div class="panel"><h3>Saved Job Cards</h3><div id="jobList" class="list"><p class="empty">Loading Job Cards…</p></div></div>
+</section>
 
-    <section class="summary" aria-label="Production summary">
-      <div class="summary-card"><span>Production batches</span><strong id="summaryBatches">0</strong></div>
-      <div class="summary-card"><span>Accepted pieces</span><strong id="summaryAccepted">0</strong></div>
-      <div class="summary-card"><span>Rejected pieces</span><strong id="summaryRejected">0</strong></div>
-      <div class="summary-card"><span>Awaiting review</span><strong id="summaryReview">0</strong></div>
-    </section>
+<section id="designs" class="tab-panel hidden">
+<div class="panel">
+<h3 id="designFormTitle">Add a design</h3>
+<form id="designForm">
+<div class="grid">
+<div class="field"><label for="designName">Design / style name *</label><input id="designName" maxlength="100" required placeholder="Enter the design name"></div>
+<div class="field"><label for="designCategory">Garment category *</label><select id="designCategory" required><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option></select></div>
+</div>
+<div class="field"><label for="designNotes">Design notes</label><textarea id="designNotes" maxlength="1000" placeholder="Optional design details"></textarea></div>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0"><strong style="font-size:13px">Component recipe</strong><button type="button" class="secondary" id="addComponent">+ Add component</button></div>
+<div id="componentRows"></div>
+<p class="small">Enter the component name, material name and CUT consumption for one garment. Add only the components used in this design. You can edit this recipe later; existing Job Cards keep their saved copy.</p>
+<div class="form-actions"><button type="submit" id="designSave">Save design</button><button type="button" class="secondary hidden" id="designCancel">Cancel edit</button></div>
+</form>
+</div>
+<div class="panel"><h3>Saved designs</h3><div id="designList" class="list"><p class="empty">Loading designs…</p></div></div>
+</section>
 
-    <div class="layout">
-      <section class="panel">
-        <h3>New production entry</h3>
-        <div id="message" class="message" role="status" aria-live="polite"></div>
-        <form id="productionForm">
-          <div class="field-grid">
-            <div class="field">
-              <label for="productionDate">Production date *</label>
-              <input id="productionDate" name="productionDate" type="date" required>
-            </div>
-            <div class="field">
-              <label for="batchReference">Batch / job reference</label>
-              <input id="batchReference" name="batchReference" type="text" maxlength="60" placeholder="e.g. JOB-001">
-            </div>
-          </div>
-          <div class="field">
-            <label for="garmentName">Garment / style name *</label>
-            <input id="garmentName" name="garmentName" type="text" maxlength="100" placeholder="Enter garment or style name" required>
-          </div>
-          <div class="field-grid">
-            <div class="field">
-              <label for="acceptedPieces">Accepted pieces *</label>
-              <input id="acceptedPieces" name="acceptedPieces" type="number" min="0" step="1" value="0" required>
-            </div>
-            <div class="field">
-              <label for="rejectedPieces">Rejected pieces *</label>
-              <input id="rejectedPieces" name="rejectedPieces" type="number" min="0" step="1" value="0" required>
-            </div>
-          </div>
-          <div class="field">
-            <label for="rejectionReason">Rejection details</label>
-            <textarea id="rejectionReason" name="rejectionReason" maxlength="1000" placeholder="Describe rejection reasons, if any"></textarea>
-          </div>
-          <div class="field">
-            <label for="notes">Additional notes</label>
-            <textarea id="notes" name="notes" maxlength="1500" placeholder="Optional production notes"></textarea>
-          </div>
-          <div class="counts" aria-live="polite">
-            <div class="count-card"><span>Accepted</span><strong id="acceptedPreview">0</strong></div>
-            <div class="count-card"><span>Rejected</span><strong id="rejectedPreview">0</strong></div>
-            <div class="count-card"><span>Total checked</span><strong id="totalPreview">0</strong></div>
-          </div>
-          <p class="hint">Total checked pieces are calculated as accepted plus rejected pieces.</p>
-          <button class="submit" id="saveButton" type="submit">Save production entry</button>
-          <button class="cancel-edit" id="cancelEditButton" type="button">Cancel editing</button>
-        </form>
-        <p class="footnote">This is an initial production-entry screen. Records are local to this browser and are not a backup. Export and restore protection will be built before business-critical use.</p>
-      </section>
+<section id="vendors" class="tab-panel hidden">
+<div class="panel">
+<h3 id="vendorFormTitle">Register a vendor</h3>
+<form id="vendorForm">
+<div class="grid">
+<div class="field"><label for="vendorName">Vendor / worker name *</label><input id="vendorName" maxlength="100" required placeholder="Enter name"></div>
+<div class="field"><label for="vendorPhone">Phone number</label><input id="vendorPhone" maxlength="30" type="tel" placeholder="Optional contact number"></div>
+</div>
+<div class="field"><label for="vendorWork">Work types *</label><input id="vendorWork" maxlength="250" required placeholder="e.g. Embroidery, Zircon, Dupatta lace"></div>
+<div class="field"><label for="vendorNotes">Notes</label><textarea id="vendorNotes" maxlength="1000" placeholder="Address or other details"></textarea></div>
+<div class="form-actions"><button type="submit" id="vendorSave">Save vendor</button><button type="button" class="secondary hidden" id="vendorCancel">Cancel edit</button></div>
+</form>
+</div>
+<div class="panel"><h3>Registered vendors</h3><div id="vendorList" class="list"><p class="empty">Loading vendors…</p></div></div>
+</section>
 
-      <section class="panel">
-        <h3>Saved production entries</h3>
-        <div id="records"><p class="empty">Loading saved entries…</p></div>
-      </section>
-    </div>
-  </main>
-
-  <script src="./db.js"></script>
-  <script>
-    const form = document.getElementById("productionForm");
-    const message = document.getElementById("message");
-    const recordsBox = document.getElementById("records");
-    const saveButton = document.getElementById("saveButton");
-    const acceptedInput = document.getElementById("acceptedPieces");
-    const rejectedInput = document.getElementById("rejectedPieces");
-    const cancelEditButton = document.getElementById("cancelEditButton");
-    let editingRecordId = null;
-
-    document.getElementById("productionDate").value =
-      new Date().toLocaleDateString("en-CA");
-
-    function showMessage(text, type) {
-      message.textContent = text;
-      message.className = "message show " + type;
-    }
-
-    function updatePreview() {
-      const accepted = Math.max(0, Number(acceptedInput.value) || 0);
-      const rejected = Math.max(0, Number(rejectedInput.value) || 0);
-      document.getElementById("acceptedPreview").textContent = accepted;
-      document.getElementById("rejectedPreview").textContent = rejected;
-      document.getElementById("totalPreview").textContent = accepted + rejected;
-    }
-
-    acceptedInput.addEventListener("input", updatePreview);
-    rejectedInput.addEventListener("input", updatePreview);
-
-    function makeText(tag, className, text) {
-      const element = document.createElement(tag);
-      if (className) element.className = className;
-      element.textContent = text;
-      return element;
-    }
-
-    async function loadRecords() {
-      try {
-        const entries = await window.GarmentDB.getAll("production");
-        entries.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        recordsBox.replaceChildren();
-
-        const totals = entries.reduce((sum, entry) => {
-          sum.accepted += Number(entry.acceptedPieces) || 0;
-          sum.rejected += Number(entry.rejectedPieces) || 0;
-          if ((entry.status || "draft") === "under_review") sum.review += 1;
-          return sum;
-        }, { accepted: 0, rejected: 0, review: 0 });
-        document.getElementById("summaryBatches").textContent = entries.length;
-        document.getElementById("summaryAccepted").textContent = totals.accepted;
-        document.getElementById("summaryRejected").textContent = totals.rejected;
-        document.getElementById("summaryReview").textContent = totals.review;
-
-        if (!entries.length) {
-          recordsBox.append(makeText("p", "empty", "No production entries yet. Your saved entries will appear here."));
-          return;
-        }
-
-        entries.forEach(entry => {
-          const card = makeText("article", "record", "");
-          const head = makeText("div", "record-head", "");
-          const details = document.createElement("div");
-          details.append(
-            makeText("strong", "", entry.garmentName),
-            makeText("small", "", (entry.productionDate || "") + (entry.batchReference ? " · " + entry.batchReference : ""))
-          );
-          const actions = makeText("div", "record-actions", "");
-          const status = entry.status || "draft";
-          const statusText = status === "approved" ? "Approved" : status === "under_review" ? "Under review" : "Draft";
-          const statusBadge = makeText("span", "status-badge" + (status === "approved" ? " approved" : status === "under_review" ? " review" : ""), statusText);
-
-          const editButton = makeText("button", "edit", "Edit");
-          editButton.type = "button";
-          editButton.disabled = status === "approved";
-          if (status === "approved") editButton.title = "Approved entries cannot be edited.";
-          editButton.addEventListener("click", () => {
-            if (entry.status === "approved") return;
-            editingRecordId = entry.id;
-            form.productionDate.value = entry.productionDate || "";
-            form.batchReference.value = entry.batchReference || "";
-            form.garmentName.value = entry.garmentName || "";
-            form.acceptedPieces.value = entry.acceptedPieces;
-            form.rejectedPieces.value = entry.rejectedPieces;
-            form.rejectionReason.value = entry.rejectionReason || "";
-            form.notes.value = entry.notes || "";
-            saveButton.textContent = "Update production entry";
-            cancelEditButton.classList.add("visible");
-            updatePreview();
-            showMessage("Editing this saved entry. Make your changes and select Update production entry.", "ok");
-            form.scrollIntoView({ behavior: "smooth", block: "start" });
-          });
-
-          const removeButton = makeText("button", "delete", "Delete");
-          removeButton.type = "button";
-          removeButton.disabled = status === "approved";
-          if (status === "approved") removeButton.title = "Approved entries cannot be deleted.";
-          removeButton.setAttribute("aria-label", "Delete entry for " + entry.garmentName);
-          removeButton.addEventListener("click", async () => {
-            if (!window.confirm("Delete this production entry? This cannot be undone unless you have a backup.")) return;
-            try {
-              await window.GarmentDB.remove("production", entry.id);
-              await loadRecords();
-              showMessage("Production entry deleted.", "ok");
-            } catch (error) {
-              showMessage("Could not delete this entry: " + error.message, "error");
-            }
-          });
-          if (status === "draft") {
-            const reviewButton = makeText("button", "review-action", "Send for review");
-            reviewButton.type = "button";
-            reviewButton.addEventListener("click", () => changeStatus(entry, "under_review"));
-            actions.append(reviewButton);
-          } else if (status === "under_review") {
-            const approveButton = makeText("button", "approve-action", "Approve");
-            approveButton.type = "button";
-            approveButton.addEventListener("click", () => {
-              if (window.confirm("Approve this production entry? Approved entries will be locked against editing and deletion.")) {
-                changeStatus(entry, "approved");
-              }
-            });
-            const returnButton = makeText("button", "review-action", "Return to draft");
-            returnButton.type = "button";
-            returnButton.addEventListener("click", () => changeStatus(entry, "draft"));
-            actions.append(approveButton, returnButton);
-          }
-          actions.append(editButton, removeButton);
-          head.append(details, actions);
-
-          const stats = makeText("div", "record-stats", "");
-          stats.append(
-            makeText("span", "pill accepted", "Accepted: " + entry.acceptedPieces),
-            makeText("span", "pill rejected", "Rejected: " + entry.rejectedPieces),
-            makeText("span", "pill", "Total checked: " + entry.totalChecked)
-          );
-          card.append(head, stats, statusBadge);
-          if (entry.rejectionReason) card.append(makeText("small", "", "Rejection: " + entry.rejectionReason));
-          if (entry.notes) card.append(makeText("small", "", "Notes: " + entry.notes));
-          recordsBox.append(card);
-        });
-      } catch (error) {
-        recordsBox.replaceChildren(makeText("p", "empty", "Could not load production entries: " + error.message));
-      }
-    }
-
-    async function changeStatus(entry, newStatus) {
-      try {
-        const updatedEntry = {
-          ...entry,
-          status: newStatus,
-          updatedAt: new Date().toISOString()
-        };
-        await window.GarmentDB.save("production", updatedEntry);
-        await loadRecords();
-        const label = newStatus === "approved" ? "approved" : newStatus === "under_review" ? "sent for review" : "returned to draft";
-        showMessage("Production entry " + label + ".", "ok");
-      } catch (error) {
-        showMessage("Could not update review status: " + error.message, "error");
-      }
-    }
-
-    function resetEditor() {
-      editingRecordId = null;
-      form.reset();
-      document.getElementById("productionDate").value = new Date().toLocaleDateString("en-CA");
-      saveButton.textContent = "Save production entry";
-      cancelEditButton.classList.remove("visible");
-      updatePreview();
-    }
-
-    cancelEditButton.addEventListener("click", () => {
-      resetEditor();
-      message.className = "message";
-    });
-
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      message.className = "message";
-
-      const accepted = Number(acceptedInput.value);
-      const rejected = Number(rejectedInput.value);
-      if (!Number.isSafeInteger(accepted) || accepted < 0 ||
-          !Number.isSafeInteger(rejected) || rejected < 0) {
-        showMessage("Enter whole numbers of zero or more for accepted and rejected pieces.", "error");
-        return;
-      }
-      if (accepted + rejected <= 0) {
-        showMessage("Enter at least one accepted or rejected piece.", "error");
-        return;
-      }
-
-      const existingRecord = editingRecordId
-        ? await window.GarmentDB.get("production", editingRecordId)
-        : null;
-
-      const record = {
-        id: editingRecordId || (crypto.randomUUID ? crypto.randomUUID() : "prod-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
-        productionDate: form.productionDate.value,
-        batchReference: form.batchReference.value.trim(),
-        garmentName: form.garmentName.value.trim(),
-        acceptedPieces: accepted,
-        rejectedPieces: rejected,
-        totalChecked: accepted + rejected,
-        rejectionReason: form.rejectionReason.value.trim(),
-        notes: form.notes.value.trim(),
-        status: existingRecord ? existingRecord.status : "draft",
-        createdAt: existingRecord ? existingRecord.createdAt : new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-
-      if (!record.productionDate || !record.garmentName) {
-        showMessage("Please complete the required date and garment/style name.", "error");
-        return;
-      }
-
-      saveButton.disabled = true;
-      saveButton.textContent = "Saving…";
-      try {
-        if (editingRecordId) {
-          await window.GarmentDB.save("production", record);
-          resetEditor();
-          await loadRecords();
-          showMessage("Production entry updated successfully on this device.", "ok");
-        } else {
-          await window.GarmentDB.add("production", record);
-          resetEditor();
-          await loadRecords();
-          showMessage("Production entry saved successfully on this device.", "ok");
-        }
-      } catch (error) {
-        showMessage("Could not save this entry: " + error.message, "error");
-      } finally {
-        saveButton.disabled = false;
-        saveButton.textContent = editingRecordId ? "Update production entry" : "Save production entry";
-      }
-    });
-
-    updatePreview();
-    loadRecords();
-  </script>
+<section id="legacy" class="tab-panel hidden">
+<div class="panel"><h3>Older production entries</h3><p class="small">These are records created in the previous version of the app. They have not been deleted or converted into Job Cards.</p><div id="legacyList" class="list"><p class="empty">Loading older entries…</p></div></div>
+</section>
+</main>
+<script src="./db.js"></script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const state={designs:[],vendors:[],jobs:[],legacy:[],editingDesign:null,editingVendor:null};
+const uid=prefix=>prefix+"-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2));
+const today=()=>new Date().toLocaleDateString("en-CA");
+$("jobDate").value=today();
+function message(text,type){$("message").textContent=text;$("message").className="message show "+type;window.scrollTo({top:0,behavior:"smooth"});}
+function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
+function safeDate(v){return v||"Date not set";}
+function showTab(name){document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
+document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function addComponentRow(data={}){const row=node("div","component-row");const fields=[["Component name","componentName",data.name||""],["Material name","materialName",data.materialName||""],["CUT per garment","cut",data.cut??""]];fields.forEach(([label,name,value])=>{const wrap=node("div","field");const lab=node("label","",label);const input=node("input");input.name=name;input.value=value;input.placeholder=name==="cut"?"e.g. 2.5":"Enter "+label.toLowerCase();if(name==="cut"){input.type="number";input.min="0";input.step="0.001"}else{input.maxLength=80}wrap.append(lab,input);row.append(wrap)});const remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>row.remove());row.append(remove);$("componentRows").append(row);}
+$("addComponent").addEventListener("click",()=>addComponentRow());
+function readComponents(){return [...$("componentRows").querySelectorAll(".component-row")].map(row=>({name:row.querySelector('[name="componentName"]').value.trim(),materialName:row.querySelector('[name="materialName"]').value.trim(),cut:Number(row.querySelector('[name="cut"]').value)})).filter(x=>x.name||x.materialName||x.cut);}
+function renderDesigns(){
+$("designCount").textContent=state.designs.length;$("designList").replaceChildren();
+const sorted=[...state.designs].sort((a,b)=>a.name.localeCompare(b.name));
+if(!sorted.length)$("designList").append(node("p","empty","No designs saved yet. Add your first design above."));
+sorted.forEach(d=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",d.name),node("div","meta",d.category+" · "+(d.components||[]).length+" components"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editDesign(d));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(state.jobs.some(j=>j.designId===d.id)){message("This design is used by a Job Card, so it cannot be deleted.", "error");return;}if(!confirm("Delete design "+d.name+"?"))return;await GarmentDB.remove("designs",d.id);await refresh();message("Design deleted.","ok")});actions.append(edit,del);top.append(actions);card.append(top);if(d.notes)card.append(node("div","meta",d.notes));const chips=node("div","chips");(d.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" · "+c.materialName+" · CUT "+c.cut)));card.append(chips);$("designList").append(card);});
+const select=$("jobDesign");const old=select.value;select.replaceChildren(new Option("Select a saved design",""));sorted.forEach(d=>select.add(new Option(d.name+" ("+d.category+")",d.id)));if(state.designs.some(d=>d.id===old))select.value=old;renderJobRecipe();
+}
+function resetDesign(){state.editingDesign=null;$("designForm").reset();$("componentRows").replaceChildren();addComponentRow();$("designFormTitle").textContent="Add a design";$("designSave").textContent="Save design";$("designCancel").classList.add("hidden");}
+function editDesign(d){state.editingDesign=d.id;$("designName").value=d.name;$("designCategory").value=d.category;$("designNotes").value=d.notes||"";$("componentRows").replaceChildren();(d.components||[]).forEach(addComponentRow);if(!(d.components||[]).length)addComponentRow();$("designFormTitle").textContent="Edit design";$("designSave").textContent="Update design";$("designCancel").classList.remove("hidden");showTab("designs");$("designForm").scrollIntoView({behavior:"smooth"});}
+$("designCancel").addEventListener("click",resetDesign);
+$("designForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("designName").value.trim();const components=readComponents();if(!name){message("Enter a design name.","error");return;}if(state.designs.some(d=>d.name.toLowerCase()===name.toLowerCase()&&d.id!==state.editingDesign)){message("A design with this name already exists. Please check the Design Library.","error");return;}if(!components.length||components.some(c=>!c.name||!c.materialName||!Number.isFinite(c.cut)||c.cut<0)){message("Complete every component row with a component name, material name and CUT value, or remove the unused row.","error");return;}const old=state.designs.find(d=>d.id===state.editingDesign);const now=new Date().toISOString();const record={id:state.editingDesign||uid("design"),name,category:$("designCategory").value,notes:$("designNotes").value.trim(),components,createdAt:old?.createdAt||now,updatedAt:now};try{await GarmentDB.save("designs",record);resetDesign();await refresh();message("Design saved successfully.","ok");}catch(err){message("Could not save design: "+err.message,"error");}});
+function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+")").join(" | "):"Choose a design to preview its component recipe.";}
+$("jobDesign").addEventListener("change",renderJobRecipe);
+$("jobForm").addEventListener("submit",async e=>{e.preventDefault();const design=state.designs.find(d=>d.id===$("jobDesign").value);const planned=Number($("plannedPieces").value);const ref=$("jobRef").value.trim();if(!design){message("Please choose a saved design.","error");return;}if(!Number.isSafeInteger(planned)||planned<1){message("Planned quantity must be a whole number greater than zero.","error");return;}if(state.jobs.some(j=>j.jobCardNumber.toLowerCase()===ref.toLowerCase())){message("This Job Card number is already in use. Enter a unique number.","error");return;}const now=new Date().toISOString();const record={id:uid("job"),jobCardNumber:ref,jobDate:$("jobDate").value,designId:design.id,designName:design.name,designCategory:design.category,plannedPieces:planned,components:JSON.parse(JSON.stringify(design.components||[])),notes:$("jobNotes").value.trim(),status:"open",createdAt:now,updatedAt:now};try{await GarmentDB.add("jobCards",record);$("jobForm").reset();$("jobDate").value=today();$("jobRecipe").textContent="Choose a design to preview its component recipe.";$("jobDesign").value="";await refresh();message("Job Card "+ref+" created. Its design recipe has been saved with the lot.","ok");}catch(err){message("Could not create Job Card: "+err.message,"error");}});
+function renderJobs(){$("jobCount").textContent=state.jobs.length;$("jobList").replaceChildren();const list=[...state.jobs].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));if(!list.length)$("jobList").append(node("p","empty","No Job Cards created yet."));list.forEach(j=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",j.jobCardNumber+" · "+j.designName),node("div","meta",safeDate(j.jobDate)+" · "+j.designCategory));top.append(info);top.append(node("span","chip",j.status==="completed"?"Completed":"Open"));card.append(top);card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.components||[]).length+" components"));if(j.notes)card.append(node("div","meta",j.notes));const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut)));card.append(chips);$("jobList").append(card);});}
+function renderVendors(){$("vendorCount").textContent=state.vendors.length;$("vendorList").replaceChildren();const list=[...state.vendors].sort((a,b)=>a.name.localeCompare(b.name));if(!list.length)$("vendorList").append(node("p","empty","No vendors registered yet."));list.forEach(v=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",v.name),node("div","meta",v.phone||"No phone number saved"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editVendor(v));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(confirm("Delete vendor "+v.name+"?")){await GarmentDB.remove("vendors",v.id);await refresh();message("Vendor deleted.","ok");}});actions.append(edit,del);top.append(actions);card.append(top,node("div","meta",v.workTypes));if(v.notes)card.append(node("div","meta",v.notes));$("vendorList").append(card);});}
+function resetVendor(){state.editingVendor=null;$("vendorForm").reset();$("vendorFormTitle").textContent="Register a vendor";$("vendorSave").textContent="Save vendor";$("vendorCancel").classList.add("hidden");}
+function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("vendorPhone").value=v.phone||"";$("vendorWork").value=v.workTypes;$("vendorNotes").value=v.notes||"";$("vendorFormTitle").textContent="Edit vendor";$("vendorSave").textContent="Update vendor";$("vendorCancel").classList.remove("hidden");showTab("vendors");$("vendorForm").scrollIntoView({behavior:"smooth"});}
+$("vendorCancel").addEventListener("click",resetVendor);
+$("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),phone:$("vendorPhone").value.trim(),workTypes:$("vendorWork").value.trim(),notes:$("vendorNotes").value.trim(),createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!record.workTypes){message("Enter the vendor name and at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
+function renderLegacy(){$("legacyList").replaceChildren();if(!state.legacy.length){$("legacyList").append(node("p","empty","No older production entries found."));return;}state.legacy.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).forEach(x=>{const card=node("article","item");card.append(node("strong","",x.garmentName||"Untitled production entry"),node("div","meta",safeDate(x.productionDate)+" · "+(x.batchReference||"No reference")),node("div","meta","Accepted: "+(x.acceptedPieces||0)+" · Rejected: "+(x.rejectedPieces||0)+" · Status: "+(x.status||"draft")));$("legacyList").append(card);});}
+async function refresh(){const [designs,vendors,jobs,legacy]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;renderDesigns();renderVendors();renderJobs();renderLegacy();}
+resetDesign();refresh().catch(err=>message("Could not load production workspace: "+err.message,"error"));
+})();
+</script>
 </body>
 </html>
