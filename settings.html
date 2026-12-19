@@ -61,10 +61,14 @@ finally{button.disabled=false;}
 }
 $("saveButton").addEventListener("click",()=>savePreferences(false));
 $("resetButton").addEventListener("click",async()=>{if(confirm("Restore the default display name and 7-day backup reminder?")){await savePreferences(true);}});
-loadPreferences();\n\nconst wordingRows=$("wordingRows");
+loadPreferences();
+
+const wordingRows=$("wordingRows");
 function addWordingRow(original="",replacement=""){const row=document.createElement("div");row.className="field";row.style.cssText="padding:12px;background:#f7f9fa;border:1px solid #e4ebef;border-radius:9px;margin:10px 0";const first=document.createElement("input");first.placeholder="Exact current wording";first.value=original;first.maxLength=160;const second=document.createElement("input");second.placeholder="Your preferred wording";second.value=replacement;second.maxLength=160;second.style.marginTop="8px";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Remove";remove.style.marginTop="8px";remove.addEventListener("click",()=>row.remove());row.append(first,second,remove);wordingRows.append(row);}
 async function loadWording(){try{const saved=await GarmentDB.get("settings",SETTINGS_ID);const entries=Object.entries((saved&&saved.labelOverrides)||{});wordingRows.innerHTML="";if(entries.length)entries.forEach(([a,b])=>addWordingRow(a,b));else addWordingRow();}catch(error){message("Could not load wording changes: "+error.message,"error");}}
 $("addWording").addEventListener("click",()=>addWordingRow());
 $("saveWording").addEventListener("click",async()=>{const button=$("saveWording");button.disabled=true;try{const existing=await GarmentDB.get("settings",SETTINGS_ID)||{};const labelOverrides={};for(const row of wordingRows.children){const inputs=row.querySelectorAll("input");const original=inputs[0].value.trim(),replacement=inputs[1].value.trim();if(original&&replacement&&original!==replacement)labelOverrides[original]=replacement;}await GarmentDB.save("settings",{...DEFAULTS,...existing,labelOverrides,updatedAt:new Date().toISOString()});message("Your app wording changes have been saved. Refresh any open app page to see them.","ok");}catch(error){message("Could not save wording changes: "+error.message,"error");}finally{button.disabled=false;}});
-$("resetWording").addEventListener("click",async()=>{if(!confirm("Remove all custom wording and restore the original app text?"))return;try{const existing=await GarmentDB.get("settings",SETTINGS_ID)||{};await GarmentDB.save("settings",{...DEFAULTS,...existing,labelOverrides:{},updatedAt:new Date().toISOString()});await loadWording();message("All custom wording has been reset.","ok");}catch(error){message("Could not reset wording: "+error.message,"error");}});\nloadWording();
-</script><script src="./labels.js"></script>\n</body></html>
+$("resetWording").addEventListener("click",async()=>{if(!confirm("Remove all custom wording and restore the original app text?"))return;try{const existing=await GarmentDB.get("settings",SETTINGS_ID)||{};await GarmentDB.save("settings",{...DEFAULTS,...existing,labelOverrides:{},updatedAt:new Date().toISOString()});await loadWording();message("All custom wording has been reset.","ok");}catch(error){message("Could not reset wording: "+error.message,"error");}});
+loadWording();
+</script><script src="./labels.js"></script>
+</body></html>
