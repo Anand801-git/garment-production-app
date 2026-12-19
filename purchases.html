@@ -106,6 +106,8 @@ const grid=document.createElement("div");grid.className="field-grid";grid.append
 $("addPurchaseItem").addEventListener("click",()=>addPurchaseItem());$("purchasePieces").addEventListener("input",updatePurchasePreview);$("purchaseRate").addEventListener("input",updatePurchasePreview);
 $("cancelPurchase").addEventListener("click",()=>resetPurchase());
 function resetPurchase(){editingPurchaseId=null;$("purchaseForm").reset();$("purchaseDate").value=today();$("purchaseItems").replaceChildren();purchaseItems=[];addPurchaseItem();$("purchaseFormTitle").textContent="Record material purchase";$("savePurchase").textContent="Save material purchase";$("cancelPurchase").classList.remove("visible");updatePurchasePreview()}
+function updateExpenseAmount(){const quantity=Number($("expenseQuantity").value)||0,rate=Number($("expenseRate").value)||0,amount=Number((quantity*rate).toFixed(2));$("expenseAmount").value=String(amount);$("expenseAmountDisplay").textContent=money(amount)}
+$("expenseQuantity").addEventListener("input",updateExpenseAmount);$("expenseRate").addEventListener("input",updateExpenseAmount);
 function resetExpense(){editingExpenseId=null;$("expenseForm").reset();$("expenseDate").value=today();$("expenseQuantity").value="";$("expenseRate").value="";$("expenseVendor").value="";updateExpenseAmount();$("expenseFormTitle").textContent="Record other expense";$("saveExpense").textContent="Save expense";$("cancelExpense").classList.remove("visible")}$("cancelExpense").addEventListener("click",()=>{resetExpense();$("expenseMessage").className="message"});
 async function refreshDraftCosting(references){
 const refs=[...new Set((references||[]).filter(Boolean))];if(!refs.length)return;
