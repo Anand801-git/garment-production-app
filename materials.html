@@ -121,6 +121,44 @@
     const cancelButton = document.getElementById("cancelButton");
     let editingId = null;
 
+    const unitSelect = document.getElementById("unit");
+    const categorySelect = document.getElementById("category");
+    const packagingUnits = [
+      ["piece", "Piece"],
+      ["packet", "Packet"],
+      ["box", "Box"],
+      ["roll", "Roll"],
+      ["bundle", "Bundle"],
+      ["set", "Set"],
+      ["bag", "Bag"],
+      ["sheet", "Sheet"],
+      ["kilogram", "Kilogram (kg)"],
+      ["gram", "Gram (g)"],
+      ["litre", "Litre (L)"],
+      ["bottle", "Bottle"]
+    ];
+
+    function updateUnitOptions(selectedUnit = "") {
+      const isPackaging = categorySelect.value === "Packaging";
+      const options = isPackaging
+        ? [["", "Select unit"], ...packagingUnits]
+        : [["metre", "Metre"]];
+      unitSelect.replaceChildren();
+      options.forEach(([value, label]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        unitSelect.append(option);
+      });
+      if (selectedUnit && options.some(([value]) => value === selectedUnit)) {
+        unitSelect.value = selectedUnit;
+      } else {
+        unitSelect.value = isPackaging ? "" : "metre";
+      }
+    }
+
+    categorySelect.addEventListener("change", () => updateUnitOptions());
+
     function showMessage(text, type) {
       message.textContent = text;
       message.className = "message show " + type;
@@ -136,7 +174,7 @@
     function resetForm() {
       editingId = null;
       form.reset();
-      
+      updateUnitOptions();
       form.minimumQuantity.value = "0";
       document.getElementById("formTitle").textContent = "Add material";
       saveButton.textContent = "Save material";
@@ -174,7 +212,7 @@
             editingId = item.id;
             form.materialName.value = item.materialName;
             form.category.value = item.category;
-            form.unit.value = "metre";
+            updateUnitOptions(item.unit || "metre");
             form.minimumQuantity.value = item.minimumQuantity;
             form.notes.value = item.notes || "";
             document.getElementById("formTitle").textContent = "Edit material";
@@ -229,7 +267,7 @@
         id: editingId || (crypto.randomUUID ? crypto.randomUUID() : "mat-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
         materialName: form.materialName.value.trim(),
         category: form.category.value,
-        unit: "metre",
+        unit: unitSelect.value,
         openingQuantity,
         minimumQuantity,
         notes: form.notes.value.trim(),
@@ -237,8 +275,8 @@
         updatedAt: now
       };
 
-      if (!record.materialName || !record.category) {
-        showMessage("Please complete the material name and category.", "error");
+      if (!record.materialName || !record.category || !record.unit) {
+        showMessage("Please complete the material name, category and unit of measurement.", "error");
         return;
       }
 
@@ -264,6 +302,7 @@
       }
     });
 
+    updateUnitOptions();
     loadMaterials();
   </script>
 <script src="./labels.js"></script>
