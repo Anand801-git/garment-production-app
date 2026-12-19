@@ -508,12 +508,13 @@ if(!confirm("Save these dispatch corrections? The original dispatch and receipt 
 const now=new Date().toISOString();
 const editHistory=[...(w.dispatchEditHistory||[]),{at:now,changedFields:changes,previousVendorId:w.vendorId||null,previousVendorName:w.vendorName||"",newVendorId:selectedVendor.id,newVendorName:selectedVendor.name||"",previousDispatchDate:w.dispatchDate||"",newDispatchDate:dispatchDate,previousChallanNumber:w.challanNumber||"",newChallanNumber:challanNumber}];
 try{
-await GarmentDB.save("workOrders",{...w,vendorId:selectedVendor.id,vendorName:selectedVendor.name||"",dispatchDate,challanNumber,notes:notesValue,dispatchEditHistory:editHistory,updatedAt:now});
+const correctedDispatch={...w,vendorId:selectedVendor.id,vendorName:selectedVendor.name||"",dispatchDate,challanNumber,notes:notesValue,dispatchEditHistory:editHistory,updatedAt:now};
+await GarmentDB.save("workOrders",correctedDispatch);
 if((w.challanNumber||"")!==challanNumber){
 const linkedReworks=state.workOrders.filter(other=>other.isRework&&other.parentWorkOrderId===w.id);
 for(const linked of linkedReworks)await GarmentDB.save("workOrders",{...linked,challanNumber,updatedAt:now});
-const refreshedReceipts=(w.receipts||[]).map(receipt=>receipt.reworkDispatchId?{...receipt,reworkChallanNumber:challanNumber}:receipt);
-await GarmentDB.save("workOrders",{...w,receipts:refreshedReceipts,updatedAt:now});
+const refreshedReceipts=(correctedDispatch.receipts||[]).map(receipt=>receipt.reworkDispatchId?{...receipt,reworkChallanNumber:challanNumber}:receipt);
+await GarmentDB.save("workOrders",{...correctedDispatch,receipts:refreshedReceipts,updatedAt:now});
 }
 await refresh();message("Dispatch details corrected. Existing quantities, receipts and stock movements were preserved.","ok");
 }catch(err){message("Could not save dispatch correction: "+err.message,"error");}
