@@ -142,81 +142,62 @@
     if (!record || !record.id || !record.materialId) throw new Error("A purchase must have an ID and material.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
-      const purchases = transaction.objectStore("purchases");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
+      const transaction = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases"), allocations = transaction.objectStore("purchaseAllocations");
+      const movements = transaction.objectStore("stockMovements"), logs = transaction.objectStore("activityLog");
       const previousRequest = purchases.get(record.id);
-      let result = record;
       previousRequest.onsuccess = () => {
         const previous = previousRequest.result || null;
         if (isNew && previous) { transaction.abort(); reject(new Error("This purchase already exists.")); return; }
-        purchases.put(record);
-        const movement = {
-          id: "purchase-" + record.id,
-          movementType: "purchase",
-          materialId: record.materialId,
-          materialName: record.materialName || "",
-          quantityMetres: Number(record.totalMaterialMetres || 0),
-          sourceId: record.id,
-          sourceType: "purchase",
-          movementDate: record.purchaseDate || new Date().toISOString().slice(0, 10),
-          notes: "Purchase from " + (record.supplierName || "supplier"),
-          createdAt: previous ? (previous.createdAt || new Date().toISOString()) : new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+        const allocationRequest = allocations.getAll();
+        allocationRequest.onsuccess = () => {
+          const linked = (allocationRequest.result || []).filter(a => a.purchaseId === record.id);
+          const allocated = linked.reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
+          const consumedMetres = linked.reduce((sum,a)=>sum+Number(a.consumedMetres||0),0);
+          if (linked.length && (String(previous?.materialId||record.materialId)!==String(record.materialId) || Number(record.quantity)<allocated || Number(record.cutPerPiece||0)*allocated+0.0001<consumedMetres)) {
+            transaction.abort(); reject(new Error("This purchase is already allocated. Keep its material and quantity at or above the allocated amount, and do not reduce CUT below the material already consumed.")); return;
+          }
+          purchases.put(record);
+          linked.forEach(allocation=>{
+            const metres=Number((Number(allocation.allocatedQuantity||0)*Number(record.cutPerPiece||0)).toFixed(3));
+            allocations.put({...allocation,materialId:record.materialId,materialName:record.materialName,allocatedMetres:metres,allocatedAmount:Number((metres*Number(record.ratePerMetre??record.unitRate??0)).toFixed(2)),updatedAt:new Date().toISOString()});
+          });
+          const movement = {id:"purchase-"+record.id,movementType:"purchase",materialId:record.materialId,materialName:record.materialName||"",quantityMetres:Number(record.totalMaterialMetres||0),sourceId:record.id,sourceType:"purchase",movementDate:record.purchaseDate||new Date().toISOString().slice(0,10),notes:"Purchase from "+(record.supplierName||"supplier"),createdAt:previous?(previous.createdAt||new Date().toISOString()):new Date().toISOString(),updatedAt:new Date().toISOString()};
+          movements.put(movement);
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:previous?"updated":"created",section:"purchases",recordId:String(record.id),recordLabel:String(record.materialName||record.id),timestamp:new Date().toISOString()});
         };
-        movements.put(movement);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: previous ? "updated" : "created",
-          section: "purchases",
-          recordId: String(record.id),
-          recordLabel: String(record.materialName || record.id),
-          timestamp: new Date().toISOString()
-        });
+        allocationRequest.onerror=()=>{transaction.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
       };
-      previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the existing purchase."));
-      transaction.oncomplete = () => {
-        resolve(result);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be saved."));
-      transaction.onabort = () => reject(transaction.error || new Error("Purchase and stock update was cancelled."));
+      previousRequest.onerror=()=>reject(previousRequest.error||new Error("Could not check the existing purchase."));
+      transaction.oncomplete=()=>{resolve(record);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      transaction.onerror=()=>reject(transaction.error||new Error("Purchase and stock could not be saved."));
+      transaction.onabort=()=>reject(transaction.error||new Error("Purchase update was cancelled."));
     });
   }
 
   async function removePurchaseWithStock(purchaseId) {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
-      const purchases = transaction.objectStore("purchases");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const request = purchases.get(purchaseId);
-      request.onsuccess = () => {
-        const previous = request.result;
-        if (!previous) { transaction.abort(); reject(new Error("Purchase not found.")); return; }
-        purchases.delete(purchaseId);
-        movements.delete("purchase-" + purchaseId);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: "deleted",
-          section: "purchases",
-          recordId: String(purchaseId),
-          recordLabel: String(previous.materialName || purchaseId),
-          timestamp: new Date().toISOString()
-        });
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["purchases","purchaseAllocations","stockMovements","activityLog"],"readwrite");
+      const purchases=tx.objectStore("purchases"),allocations=tx.objectStore("purchaseAllocations"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog");
+      const request=purchases.get(purchaseId);
+      request.onsuccess=()=>{
+        const previous=request.result;
+        if(!previous){tx.abort();reject(new Error("Purchase not found."));return;}
+        const allocationRequest=allocations.getAll();
+        allocationRequest.onsuccess=()=>{
+          if((allocationRequest.result||[]).some(a=>a.purchaseId===purchaseId)){tx.abort();reject(new Error("This purchase has Job Card allocations. Remove or adjust those allocations before deleting the purchase."));return;}
+          purchases.delete(purchaseId);movements.delete("purchase-"+purchaseId);
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"deleted",section:"purchases",recordId:String(purchaseId),recordLabel:String(previous.materialName||purchaseId),timestamp:new Date().toISOString()});
+        };
+        allocationRequest.onerror=()=>{tx.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
       };
-      request.onerror = () => reject(request.error || new Error("Could not find the purchase."));
-      transaction.oncomplete = () => {
-        resolve(purchaseId);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be deleted."));
-      transaction.onabort = () => reject(transaction.error || new Error("Purchase deletion was cancelled."));
+      request.onerror=()=>reject(request.error||new Error("Could not find the purchase."));
+      tx.oncomplete=()=>{resolve(purchaseId);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("Purchase and stock could not be deleted."));
+      tx.onabort=()=>reject(tx.error||new Error("Purchase deletion was cancelled."));
     });
   }
-
 
   async function updateJobCardWithLinkedNumber(jobCard) {
     if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) {
@@ -224,18 +205,20 @@
     }
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "activityLog"], "readwrite");
+      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "purchaseAllocations", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const purchases = transaction.objectStore("purchases");
       const workOrders = transaction.objectStore("workOrders");
       const costings = transaction.objectStore("costing");
+      const allocations = transaction.objectStore("purchaseAllocations");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.getAll();
       const purchaseRequest = purchases.getAll();
       const workRequest = workOrders.getAll();
       const costingRequest = costings.getAll();
-      let pending = 4;
-      let jobRows, purchaseRows, workRows, costingRows;
+      const allocationRequest = allocations.getAll();
+      let pending = 5;
+      let jobRows, purchaseRows, workRows, costingRows, allocationRows;
       const fail = error => {
         try { transaction.abort(); } catch (_) {}
         reject(error || new Error("The Job Card correction could not be saved."));
@@ -254,7 +237,8 @@
         const linked = [
           ...purchaseRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: purchases, record: item, section: "purchases" })),
           ...workRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: workOrders, record: item, section: "workOrders" })),
-          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" }))
+          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" })),
+          ...allocationRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: allocations, record: item, section: "purchaseAllocations" }))
         ];
         linked.forEach(item => {
           if (String(item.record.jobCardNumber || "") === String(jobCard.jobCardNumber || "")) return;
@@ -279,7 +263,7 @@
           notes: "Job Card details corrected; linked purchases, dispatches and costing references were synchronized."
         });
       };
-      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }]].forEach(([request, assign]) => {
+      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }]].forEach(([request, assign]) => {
         request.onsuccess = () => { assign(request.result); finish(); };
         request.onerror = () => fail(request.error);
       });
@@ -356,46 +340,40 @@
   function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
   function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
 
-  async function addWorkOrderWithStock(record, movement) {
+  async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
-      const workOrders = transaction.objectStore("workOrders");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const existingRequest = workOrders.get(record.id);
-      existingRequest.onsuccess = () => {
-        if (existingRequest.result) { transaction.abort(); reject(new Error("This dispatch already exists.")); return; }
-        workOrders.add(record);
-        if (movement) movements.add(movement);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: "created",
-          section: "workOrders",
-          recordId: String(record.id),
-          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
-          timestamp: new Date().toISOString()
-        });
-        if (movement) logs.add({
-          id: "activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2, 9),
-          action: "created",
-          section: "stockMovements",
-          recordId: String(movement.id),
-          recordLabel: String(movement.materialName || movement.id),
-          timestamp: new Date().toISOString()
-        });
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations","purchases"],"readwrite");
+      const workOrders=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog"),allocations=tx.objectStore("purchaseAllocations");
+      const additions=Array.isArray(newAllocations)?newAllocations:[];
+      const existing=workOrders.get(record.id);
+      existing.onsuccess=()=>{
+        if(existing.result){tx.abort();reject(new Error("This dispatch already exists."));return;}
+        const request=allocations.getAll();
+        request.onsuccess=()=>{
+          const allRows=request.result||[];
+          const rows=allRows.filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
+          const purchaseTotals=new Map();for(const a of additions){if(!a.id||!a.purchaseId||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){tx.abort();reject(new Error("Each new allocation must have a purchase and positive whole-piece quantity."));return;}purchaseTotals.set(a.purchaseId,(purchaseTotals.get(a.purchaseId)||0)+Number(a.allocatedQuantity));}
+          if(additions.some(a=>a.jobCardId!==record.jobCardId||Number(a.componentIndex)!==Number(record.componentIndex))){tx.abort();reject(new Error("Purchase allocation must match this Job Card component."));return;}
+          if(additions.length){const pReq=tx.objectStore("purchases").getAll();pReq.onsuccess=()=>{for(const [id,q] of purchaseTotals){const purchase=(pReq.result||[]).find(p=>p.id===id),used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(!purchase||used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}}};pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};}
+          let remaining=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+          additions.forEach(a=>{allocations.add(a);rows.push(a);});
+          rows.sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+          for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0));allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+take/Math.max(0.000001,metresPerPiece)).toFixed(3)),updatedAt:new Date().toISOString()});remaining-=take;}}
+          if(remaining>0.001&&rows.length){tx.abort();reject(new Error("The first dispatch uses more material than allocated. Increase the purchase allocation before dispatching."));return;}
+          workOrders.add(record);if(movement)movements.add(movement);
+          const stamp=new Date().toISOString();logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber||record.challanNumber||record.id),timestamp:stamp});
+          if(movement)logs.add({id:"activity-"+Date.now()+"-stock-"+Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName||movement.id),timestamp:stamp});
+        };
+        request.onerror=()=>{tx.abort();reject(request.error||new Error("Could not check material allocations."));};
       };
-      existingRequest.onerror = () => reject(existingRequest.error || new Error("Could not check the dispatch."));
-      transaction.oncomplete = () => {
-        resolve(record);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Dispatch and material deduction could not be saved together."));
-      transaction.onabort = () => reject(transaction.error || new Error("Dispatch and material deduction were cancelled."));
+      existing.onerror=()=>reject(existing.error||new Error("Could not check the dispatch."));
+      tx.oncomplete=()=>{resolve(record);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("Dispatch and material deduction could not be saved together."));
+      tx.onabort=()=>reject(tx.error||new Error("Dispatch and material deduction were cancelled."));
     });
   }
-
 
   async function createJobCardWithFirstDispatch(jobCard, workOrder, movement, allocations) {
     if (!jobCard?.id || !workOrder?.id || workOrder.jobCardId !== jobCard.id) throw new Error("Job Card and first challan details are required.");
@@ -422,7 +400,12 @@
           const already = allocationRows.filter(a => a.purchaseId === purchaseId).reduce((s,a) => s + Number(a.allocatedQuantity || 0), 0);
           if (already + quantity > Number(p.quantity || 0)) { fail("The allocation exceeds the available quantity for " + (p.materialName || "a purchase") + "."); return; }
         }
-        jobs.add(jobCard); works.add(workOrder); rows.forEach(a => allocationStore.add(a));
+        jobs.add(jobCard); works.add(workOrder);
+        const requiredMetres=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+        const ordered=[...rows].sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+        let remaining=requiredMetres;
+        for(const a of ordered){const total=Number(a.allocatedMetres||0),take=Math.min(total,remaining);allocationStore.add({...a,consumedMetres:Number(take.toFixed(3)),consumedQuantity:total>0?Number((Number(a.allocatedQuantity||0)*take/total).toFixed(3)):0});remaining-=take;}
+        if(remaining>0.001){fail("The first dispatch needs more material than the selected purchase allocations cover.");return;}
         if (movement) movements.add(movement);
         const stamp = new Date().toISOString();
         logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:stamp,notes:"Job Card created with its first Job Challan and purchase allocations."});
@@ -438,6 +421,22 @@
     });
   }
 
+  async function replaceJobCardComponentAllocations(jobCardId, componentIndex, desiredRows) {
+    const rows=Array.isArray(desiredRows)?desiredRows:[];const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["purchaseAllocations","purchases","activityLog"],"readwrite"),store=tx.objectStore("purchaseAllocations"),purchases=tx.objectStore("purchases"),logs=tx.objectStore("activityLog");
+      const aReq=store.getAll(),pReq=purchases.getAll();let oldRows=null,purchaseRows=null,pending=2;
+      const fail=msg=>{try{tx.abort();}catch(_){}reject(new Error(msg));};
+      const finish=()=>{if(--pending)return;const existing=oldRows.filter(a=>a.jobCardId===jobCardId&&Number(a.componentIndex)===Number(componentIndex));const byId=new Map(existing.map(a=>[a.id,a]));const desiredIds=new Set();
+        for(const row of rows){const purchase=purchaseRows.find(p=>p.id===row.purchaseId);if(!purchase){fail("A selected purchase could not be found.");return;}const old=byId.get(row.id);const quantity=Number(row.allocatedQuantity);if(!Number.isSafeInteger(quantity)||quantity<0){fail("Allocation quantities must be whole numbers, zero or higher.");return;}const consumed=Number(old?.consumedQuantity||0);if(quantity<consumed-0.000001){fail("You cannot reduce an allocation below the quantity already consumed.");return;}if(String(purchase.materialId)!==String(row.materialId)){fail("The selected purchase material does not match this allocation.");return;}const otherAllocated=oldRows.filter(a=>a.purchaseId===purchase.id&&a.id!==row.id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(otherAllocated+quantity>Number(purchase.quantity||0)){fail("This change would allocate more pieces than were purchased.");return;}if(quantity===0){if(old)store.delete(old.id);continue;}const metres=Number((quantity*Number(purchase.cutPerPiece||0)).toFixed(3)),amount=Number((metres*Number(purchase.ratePerMetre??purchase.unitRate??0)).toFixed(2));if(Number(old?.consumedMetres||0)>metres+0.001){fail("The new allocation is smaller than material already consumed.");return;}const next={...(old||row),id:old?.id||row.id||("allocation-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)),purchaseId:purchase.id,jobCardId,componentIndex:Number(componentIndex),componentName:row.componentName,jobCardNumber:row.jobCardNumber,materialId:purchase.materialId,materialName:purchase.materialName,allocatedQuantity:quantity,allocatedMetres:metres,allocatedAmount:amount,consumedMetres:Number(old?.consumedMetres||0),consumedQuantity:Number(old?.consumedQuantity||0),purchaseDate:purchase.purchaseDate||"",updatedAt:new Date().toISOString(),createdAt:old?.createdAt||new Date().toISOString()};store.put(next);desiredIds.add(next.id);}
+        existing.forEach(old=>{if(!desiredIds.has(old.id)&&!rows.some(row=>row.id===old.id)){if(Number(old.consumedMetres||0)>0.001)fail("An allocation with consumed material cannot be removed.");else store.delete(old.id);}});
+        logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"updated",section:"purchaseAllocations",recordId:String(jobCardId),recordLabel:String(jobCardId),timestamp:new Date().toISOString(),notes:"Purchase allocations for component "+componentIndex+" were reviewed and updated."});
+      };
+      aReq.onsuccess=()=>{oldRows=aReq.result||[];finish();};pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};
+      aReq.onerror=()=>fail("Could not read current allocations.");pReq.onerror=()=>fail("Could not read purchases.");
+      tx.oncomplete=()=>{resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};tx.onerror=()=>reject(tx.error||new Error("Could not update purchase allocations."));tx.onabort=()=>reject(tx.error||new Error("Allocation update was cancelled."));
+    });
+  }
   async function cancelWorkOrderWithStock(workOrderId, reason) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -629,7 +628,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
