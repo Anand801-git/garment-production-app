@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 6;
+  const DB_VERSION = 7;
 
   const STORE_NAMES = [
     "production",
@@ -18,7 +18,8 @@
     "jobCards",
     "workOrders",
     "activityLog",
-    "stockMovements"
+    "stockMovements",
+    "purchaseAllocations"
   ];
 
   let databasePromise;
@@ -395,6 +396,48 @@
     });
   }
 
+
+  async function createJobCardWithFirstDispatch(jobCard, workOrder, movement, allocations) {
+    if (!jobCard?.id || !workOrder?.id || workOrder.jobCardId !== jobCard.id) throw new Error("Job Card and first challan details are required.");
+    const rows = Array.isArray(allocations) ? allocations : [];
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const names = ["jobCards", "workOrders", "purchases", "purchaseAllocations", "stockMovements", "activityLog"];
+      const tx = db.transaction(names, "readwrite");
+      const jobs = tx.objectStore("jobCards"), works = tx.objectStore("workOrders");
+      const purchases = tx.objectStore("purchases"), allocationStore = tx.objectStore("purchaseAllocations");
+      const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
+      let pending = 2, purchaseRows = [], allocationRows = [];
+      const fail = message => { try { tx.abort(); } catch (_) {} reject(new Error(message)); };
+      const finish = () => {
+        pending--; if (pending) return;
+        const totals = new Map();
+        for (const a of rows) {
+          if (!a.id || !a.purchaseId || !Number.isSafeInteger(Number(a.allocatedQuantity)) || Number(a.allocatedQuantity) < 1) { fail("Each allocation needs a valid purchase and positive whole-piece quantity."); return; }
+          totals.set(a.purchaseId, (totals.get(a.purchaseId) || 0) + Number(a.allocatedQuantity));
+        }
+        for (const [purchaseId, quantity] of totals) {
+          const p = purchaseRows.find(x => x.id === purchaseId);
+          if (!p) { fail("A selected purchase could not be found. Refresh and try again."); return; }
+          const already = allocationRows.filter(a => a.purchaseId === purchaseId).reduce((s,a) => s + Number(a.allocatedQuantity || 0), 0);
+          if (already + quantity > Number(p.quantity || 0)) { fail("The allocation exceeds the available quantity for " + (p.materialName || "a purchase") + "."); return; }
+        }
+        jobs.add(jobCard); works.add(workOrder); rows.forEach(a => allocationStore.add(a));
+        if (movement) movements.add(movement);
+        const stamp = new Date().toISOString();
+        logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:stamp,notes:"Job Card created with its first Job Challan and purchase allocations."});
+        logs.add({id:"activity-"+Date.now()+"-firstchallan",action:"created",section:"workOrders",recordId:String(workOrder.id),recordLabel:String(workOrder.challanNumber),timestamp:stamp});
+        rows.forEach(a=>logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:stamp,notes:"Allocated "+a.allocatedQuantity+" purchase pieces to "+jobCard.jobCardNumber+"."}));
+      };
+      const pReq=purchases.getAll(),aReq=allocationStore.getAll();
+      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{allocationRows=aReq.result||[];finish();};
+      pReq.onerror=()=>fail("Could not read purchase records.");aReq.onerror=()=>fail("Could not read existing allocations.");
+      tx.oncomplete=()=>{resolve({jobCard,workOrder,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("The Job Card and first challan could not be saved."));
+      tx.onabort=()=>reject(tx.error||new Error("The Job Card and first challan were cancelled."));
+    });
+  }
+
   async function cancelWorkOrderWithStock(workOrderId, reason) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -535,16 +578,19 @@
     }
     const supplied = Object.keys(backup.stores).sort();
     const expected = STORE_NAMES.slice().sort();
-    const version4Compatible = expected.filter(name => name !== "stockMovements").sort();
+    const version4Compatible = expected.filter(name => name !== "stockMovements" && name !== "purchaseAllocations").sort();
+    const version6Compatible = expected.filter(name => name !== "purchaseAllocations").sort();
     const version3Compatible = expected.filter(name => name !== "stockMovements" && name !== "activityLog").sort();
     const matchesCurrent = supplied.length === expected.length && supplied.every((name, index) => name === expected[index]);
+    const matchesVersion6 = supplied.length === version6Compatible.length && supplied.every((name,index)=>name===version6Compatible[index]);
     const matchesVersion4 = supplied.length === version4Compatible.length && supplied.every((name, index) => name === version4Compatible[index]);
     const matchesVersion3 = supplied.length === version3Compatible.length && supplied.every((name, index) => name === version3Compatible[index]);
-    if (!matchesCurrent && !matchesVersion4 && !matchesVersion3) {
+    if (!matchesCurrent && !matchesVersion6 && !matchesVersion4 && !matchesVersion3) {
       throw new Error("The backup does not contain the data sections required by this app version. No data was changed.");
     }
     if (!backup.stores.activityLog) backup.stores.activityLog = [];
     if (!backup.stores.stockMovements) backup.stores.stockMovements = [];
+    if (!backup.stores.purchaseAllocations) backup.stores.purchaseAllocations = [];
     for (const name of STORE_NAMES) {
       const records = backup.stores[name];
       if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
@@ -583,7 +629,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
