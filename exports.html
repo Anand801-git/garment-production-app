@@ -77,4 +77,4 @@ link.href=url;link.download="garment-"+spec.store+"-"+new Date().toISOString().s
 });
 $("printPdf").addEventListener("click",()=>{if(!currentRows.length){showMessage("There are no records to print for this selection.","error");return;}window.print();});
 load().catch(error=>showMessage("Could not load export data: "+error.message,"error"));
-</script></body></html>
+</script><script src="./labels.js"></script>\n</body></html>
