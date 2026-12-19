@@ -205,18 +205,20 @@
     }
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "activityLog"], "readwrite");
+      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "purchaseAllocations", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const purchases = transaction.objectStore("purchases");
       const workOrders = transaction.objectStore("workOrders");
       const costings = transaction.objectStore("costing");
+      const allocations = transaction.objectStore("purchaseAllocations");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.getAll();
       const purchaseRequest = purchases.getAll();
       const workRequest = workOrders.getAll();
       const costingRequest = costings.getAll();
-      let pending = 4;
-      let jobRows, purchaseRows, workRows, costingRows;
+      const allocationRequest = allocations.getAll();
+      let pending = 5;
+      let jobRows, purchaseRows, workRows, costingRows, allocationRows;
       const fail = error => {
         try { transaction.abort(); } catch (_) {}
         reject(error || new Error("The Job Card correction could not be saved."));
@@ -235,7 +237,8 @@
         const linked = [
           ...purchaseRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: purchases, record: item, section: "purchases" })),
           ...workRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: workOrders, record: item, section: "workOrders" })),
-          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" }))
+          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" })),
+          ...allocationRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: allocations, record: item, section: "purchaseAllocations" }))
         ];
         linked.forEach(item => {
           if (String(item.record.jobCardNumber || "") === String(jobCard.jobCardNumber || "")) return;
@@ -260,7 +263,7 @@
           notes: "Job Card details corrected; linked purchases, dispatches and costing references were synchronized."
         });
       };
-      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }]].forEach(([request, assign]) => {
+      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }]].forEach(([request, assign]) => {
         request.onsuccess = () => { assign(request.result); finish(); };
         request.onerror = () => fail(request.error);
       });
