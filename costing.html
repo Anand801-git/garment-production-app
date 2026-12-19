@@ -72,6 +72,7 @@ function populateExtraHeads(jobId){const saved=snapshots.find(s=>s.jobCardId===j
 function calculate(job){
 const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
+const hasPendingZirconApproval=linkedWork.some(w=>!w.isRework&&!w.cancelled&&w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||!w.scanPhoto?.dataUrl));
 const materialCost=sum(linkedPurchases,p=>p.totalAmount);
 const purchaseIssues=(job.components||[]).map((component,index)=>{
 if(component.optional)return null;
@@ -111,7 +112,7 @@ const additionalHeadsTotal=extraHeads.dupJob+extraHeads.dupLace+extraHeads.dupDm
 const totalJobWork=embroidery+zircon+handwork+extras+additionalHeadsTotal;
 const totalCost=materialCost+totalJobWork;
 const costPerAccepted=acceptedPieces>0?totalCost/acceptedPieces:0;
-return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,purchaseIssues,hasUnresolvedPurchaseIssues:purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed),calculatedAt:new Date().toISOString()};
+return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,purchaseIssues,hasUnresolvedPurchaseIssues:purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed),hasPendingZirconApproval,calculatedAt:new Date().toISOString()};
 }
 function renderSaved(){
 const box=$("savedList");box.replaceChildren();
@@ -153,7 +154,7 @@ box.append(row);
 });
 }
 function renderResult(job){
-const c=calculate(job);current=c;$("resultPanel").hidden=false;renderPurchaseVerification(job,c);
+const c=calculate(job);current=c;$("resultPanel").hidden=false;renderPurchaseVerification(job,c);if(c.hasPendingZirconApproval){const warning=document.createElement("div");warning.className="meta";warning.style.color="#a16207";warning.textContent="Separate-vendor Zircon design-scan approval is still pending. Complete the compulsory scan approval before saving this costing for review.";$("purchaseVerification").append(warning);}
 $("acceptedCount").textContent=String(c.acceptedPieces);
 $("totalCost").textContent=money(c.totalCost);
 $("unitCost").textContent=c.acceptedPieces?money(c.costPerAccepted):"Not available — no accepted quantity";
@@ -174,7 +175,7 @@ $("rejectionNote").textContent="Final rejected suit quantity: "+c.rejectedPieces
 $("rejectionLoss").textContent="Material loss: "+money(c.materialRejectionLoss)+" (absorbed into accepted suits) · Job-work rejection loss: "+money(c.jobWorkRejectionLoss)+" (separate). Rework returns do not create an extra job-work charge.";
 renderHistory(job);
 const existing=snapshots.find(s=>s.jobCardId===job.id);
-$("saveCosting").disabled=!(c.acceptedPieces>0)||c.hasUnresolvedPurchaseIssues||existing?.status==="approved";
+$("saveCosting").disabled=!(c.acceptedPieces>0)||c.hasUnresolvedPurchaseIssues||c.hasPendingZirconApproval||existing?.status==="approved";
 if(existing?.status==="approved")showMessage("This costing is approved and locked. Contact the reviewer before changing it.","ok");
 }
 async function load(){
@@ -195,6 +196,7 @@ renderResult(job);
 $("saveCosting").addEventListener("click",async()=>{
 if(!current||current.acceptedPieces<1)return;
 if(current.hasUnresolvedPurchaseIssues){showMessage("Resolve missing or insufficient component purchases before saving costing for review.","error");return;}
+if(current.hasPendingZirconApproval){showMessage("Complete compulsory separate-vendor Zircon design-scan approval before saving costing for review.","error");return;}
 const now=new Date().toISOString();
 const existing=snapshots.find(s=>s.jobCardId===current.jobCardId);
 if(existing?.status==="approved"){showMessage("Approved costing is locked and cannot be overwritten.","error");return;}

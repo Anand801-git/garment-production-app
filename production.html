@@ -70,7 +70,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="grid">
 <div class="field"><label for="dispatchJob">Job Card *</label><select id="dispatchJob" required><option value="">Select Job Card</option></select></div>
 <div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
-<div class="field"><label for="dispatchProcess">Work stage / process *</label><input id="dispatchProcess" list="processSuggestions" maxlength="80" required placeholder="e.g. Embroidery, Zircon, Lace"><datalist id="processSuggestions"><option value="Embroidery"><option value="Zircon"><option value="Handwork"><option value="Dupatta lace"><option value="Cutting"><option value="Stitching"><option value="DMD"></datalist></div>
+<div class="field"><label for="dispatchProcess">Work stage / process *</label><input id="dispatchProcess" list="processSuggestions" maxlength="80" required placeholder="e.g. Embroidery, Zircon, Lace"><datalist id="processSuggestions"><option value="Embroidery"><option value="Zircon"><option value="Handwork"><option value="Dupatta lace + cutting"><option value="Dupatta lace"><option value="Cutting"><option value="Stitching"><option value="DMD"></datalist></div>
 <div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
 <div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
@@ -102,6 +102,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="field"><label for="designCategory">Garment category *</label><select id="designCategory" required><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option></select></div>
 </div>
 <div class="field"><label for="designNotes">Design notes</label><textarea id="designNotes" maxlength="1000" placeholder="Optional design details"></textarea></div>
+<div class="field"><label for="designPhoto">Design reference photo (optional, max 2 MB)</label><input id="designPhoto" type="file" accept="image/*"><div id="designPhotoPreview" class="small"></div></div>
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0"><strong style="font-size:13px">Component recipe</strong><button type="button" class="secondary" id="addComponent">+ Add component</button></div>
 <div id="componentRows"></div>
 <p class="small">Enter the component name, material name and CUT consumption for one garment. Add only the components used in this design. You can edit this recipe later; existing Job Cards keep their saved copy.</p>
@@ -136,7 +137,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],workOrders:[],editingDesign:null,editingVendor:null};
+const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],workOrders:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
 const uid=prefix=>prefix+"-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2));
 const today=()=>new Date().toLocaleDateString("en-CA");
 $("jobDate").value=today();$("dispatchDate").value=today();
@@ -174,13 +175,20 @@ $("designCount").textContent=state.designs.length;$("designList").replaceChildre
 const sorted=[...state.designs].sort((a,b)=>a.name.localeCompare(b.name));
 const suggestions=$("designNameSuggestions");suggestions.replaceChildren();sorted.forEach(d=>suggestions.append(new Option(d.name,d.name)));
 if(!sorted.length)$("designList").append(node("p","empty","No designs saved yet. Add your first design above."));
-sorted.forEach(d=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",d.name),node("div","meta",d.category+" · "+(d.components||[]).length+" components"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editDesign(d));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(state.jobs.some(j=>j.designId===d.id)){message("This design is used by a Job Card, so it cannot be deleted.", "error");return;}if(!confirm("Delete design "+d.name+"?"))return;await GarmentDB.remove("designs",d.id);await refresh();message("Design deleted.","ok")});actions.append(edit,del);top.append(actions);card.append(top);if(d.notes)card.append(node("div","meta",d.notes));const chips=node("div","chips");(d.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" · "+c.materialName+" · CUT "+c.cut)));card.append(chips);$("designList").append(card);});
+sorted.forEach(d=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",d.name),node("div","meta",d.category+" · "+(d.components||[]).length+" components"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editDesign(d));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(state.jobs.some(j=>j.designId===d.id)||state.workOrders.some(w=>w.designName===d.name)){message("This design is linked to a Job Card or dispatch history, so it cannot be deleted.", "error");return;}if(!confirm("Delete design "+d.name+"?"))return;await GarmentDB.remove("designs",d.id);await refresh();message("Design deleted.","ok")});actions.append(edit,del);top.append(actions);card.append(top);if(d.notes)card.append(node("div","meta",d.notes));if(d.photo?.dataUrl){const photo=node("img");photo.src=d.photo.dataUrl;photo.alt="Design reference: "+d.name;photo.style.maxWidth="100%";photo.style.maxHeight="180px";photo.style.objectFit="contain";photo.style.borderRadius="10px";photo.style.marginTop="8px";card.append(photo);}const chips=node("div","chips");(d.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" · "+c.materialName+" · CUT "+c.cut)));card.append(chips);$("designList").append(card);});
 const select=$("jobDesign");const old=select.value;select.replaceChildren(new Option("Select a saved design",""));sorted.forEach(d=>select.add(new Option(d.name+" ("+d.category+")",d.id)));if(state.designs.some(d=>d.id===old))select.value=old;renderJobRecipe();
 }
-function resetDesign(){state.editingDesign=null;$("designForm").reset();$("componentRows").replaceChildren();addComponentRow();$("designFormTitle").textContent="Add a design";$("designSave").textContent="Save design";$("designCancel").classList.add("hidden");}
-function editDesign(d){state.editingDesign=d.id;$("designName").value=d.name;$("designCategory").value=d.category;$("designNotes").value=d.notes||"";$("componentRows").replaceChildren();(d.components||[]).forEach(addComponentRow);if(!(d.components||[]).length)addComponentRow();$("designFormTitle").textContent="Edit design";$("designSave").textContent="Update design";$("designCancel").classList.remove("hidden");showTab("designs");$("designForm").scrollIntoView({behavior:"smooth"});}
+function resetDesign(){state.editingDesign=null;state.designPhotoDraft=null;$("designForm").reset();$("designPhotoPreview").replaceChildren();$("componentRows").replaceChildren();addComponentRow();$("designFormTitle").textContent="Add a design";$("designSave").textContent="Save design";$("designCancel").classList.add("hidden");}
+function editDesign(d){state.editingDesign=d.id;state.designPhotoDraft=d.photo||null;$("designName").value=d.name;$("designCategory").value=d.category;$("designNotes").value=d.notes||"";$("designPhotoPreview").textContent=d.photo?"Saved design photo: "+d.photo.name+" (upload another photo to replace it).":"No design photo saved.";$("componentRows").replaceChildren();(d.components||[]).forEach(addComponentRow);if(!(d.components||[]).length)addComponentRow();$("designFormTitle").textContent="Edit design";$("designSave").textContent="Update design";$("designCancel").classList.remove("hidden");showTab("designs");$("designForm").scrollIntoView({behavior:"smooth"});}
+$("designPhoto").addEventListener("change",async()=>{
+const file=$("designPhoto").files&&$("designPhoto").files[0];if(!file)return;
+if(!file.type.startsWith("image/")){message("Choose an image file for the design photo.","error");$("designPhoto").value="";return;}
+if(file.size>2*1024*1024){message("Choose a design photo smaller than 2 MB.","error");$("designPhoto").value="";return;}
+try{const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Could not read photo."));reader.readAsDataURL(file);});state.designPhotoDraft={name:file.name,type:file.type,dataUrl,savedAt:new Date().toISOString()};$("designPhotoPreview").textContent="Photo ready: "+file.name;}
+catch(error){message(error.message,"error");}
+});
 $("designCancel").addEventListener("click",resetDesign);
-$("designForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("designName").value.trim();const components=readComponents();if(!name){message("Enter a design name.","error");return;}if(state.designs.some(d=>d.name.toLowerCase()===name.toLowerCase()&&d.id!==state.editingDesign)){message("A design with this name already exists. Please check the Design Library.","error");return;}if(!components.length||components.some(c=>!c.name||!c.materialName||!Number.isFinite(c.cut)||c.cut<0)){message("Complete every component row with a component name, material name and CUT value, or remove the unused row.","error");return;}const old=state.designs.find(d=>d.id===state.editingDesign);const now=new Date().toISOString();const record={id:state.editingDesign||uid("design"),name,category:$("designCategory").value,notes:$("designNotes").value.trim(),components,createdAt:old?.createdAt||now,updatedAt:now};try{await GarmentDB.save("designs",record);resetDesign();await refresh();message("Design saved successfully.","ok");}catch(err){message("Could not save design: "+err.message,"error");}});
+$("designForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("designName").value.trim();const components=readComponents();if(!name){message("Enter a design name.","error");return;}if(state.designs.some(d=>d.name.toLowerCase()===name.toLowerCase()&&d.id!==state.editingDesign)){message("A design with this name already exists. Please check the Design Library.","error");return;}if(!components.length||components.some(c=>!c.name||!c.materialName||!Number.isFinite(c.cut)||c.cut<0)){message("Complete every component row with a component name, material name and CUT value, or remove the unused row.","error");return;}const old=state.designs.find(d=>d.id===state.editingDesign);const now=new Date().toISOString();const record={id:state.editingDesign||uid("design"),name,category:$("designCategory").value,notes:$("designNotes").value.trim(),components,photo:state.designPhotoDraft||null,createdAt:old?.createdAt||now,updatedAt:now};try{await GarmentDB.save("designs",record);resetDesign();await refresh();message("Design saved successfully.","ok");}catch(err){message("Could not save design: "+err.message,"error");}});
 function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+")").join(" | "):"Choose a design to preview its component recipe.";}
 $("jobDesign").addEventListener("change",renderJobRecipe);
 $("jobForm").addEventListener("submit",async e=>{e.preventDefault();const design=state.designs.find(d=>d.id===$("jobDesign").value);const planned=Number($("plannedPieces").value);const ref=$("jobRef").value.trim();if(!design){message("Please choose a saved design.","error");return;}if(!Number.isSafeInteger(planned)||planned<1){message("Planned quantity must be a whole number greater than zero.","error");return;}if(state.jobs.some(j=>j.jobCardNumber.toLowerCase()===ref.toLowerCase())){message("This Job Card number is already in use. Enter a unique number.","error");return;}const now=new Date().toISOString();const record={id:uid("job"),jobCardNumber:ref,jobDate:$("jobDate").value,designId:design.id,designName:design.name,designCategory:design.category,plannedPieces:planned,components:JSON.parse(JSON.stringify(design.components||[])),notes:$("jobNotes").value.trim(),status:"open",createdAt:now,updatedAt:now};try{await GarmentDB.add("jobCards",record);$("jobForm").reset();$("jobDate").value=today();$("jobRecipe").textContent="Choose a design to preview its component recipe.";$("jobDesign").value="";await refresh();message("Job Card "+ref+" created. Its design recipe has been saved with the lot.","ok");}catch(err){message("Could not create Job Card: "+err.message,"error");}});
@@ -252,17 +260,42 @@ try{await GarmentDB.save("jobCards",{...j,status:"cancelled",cancelReason:why.tr
 $("jobList").append(card);
 });
 }
-function renderVendors(){$("vendorCount").textContent=state.vendors.length;$("vendorList").replaceChildren();const list=[...state.vendors].sort((a,b)=>a.name.localeCompare(b.name));if(!list.length)$("vendorList").append(node("p","empty","No vendors registered yet."));list.forEach(v=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",v.name),node("div","meta",v.phone||"No phone number saved"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editVendor(v));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(confirm("Delete vendor "+v.name+"?")){await GarmentDB.remove("vendors",v.id);await refresh();message("Vendor deleted.","ok");}});actions.append(edit,del);top.append(actions);card.append(top,node("div","meta",v.workTypes));if(v.notes)card.append(node("div","meta",v.notes));$("vendorList").append(card);});}
+function renderVendors(){
+$("vendorCount").textContent=state.vendors.length;$("vendorList").replaceChildren();
+const list=[...state.vendors].sort((a,b)=>a.name.localeCompare(b.name));
+if(!list.length)$("vendorList").append(node("p","empty","No vendors registered yet."));
+list.forEach(v=>{
+const card=node("article","item"),top=node("div","item-top"),info=node("div");
+info.append(node("strong","",v.name),node("div","meta",(v.phone||"No phone number saved")+" · "+(v.active===false?"Inactive":"Active")));
+top.append(info);const actions=node("div","actions");
+const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editVendor(v));actions.append(edit);
+const used=state.workOrders.some(w=>w.vendorId===v.id);
+if(used){
+const toggle=node("button",v.active===false?"secondary":"danger",v.active===false?"Reactivate":"Deactivate");toggle.type="button";
+toggle.addEventListener("click",async()=>{
+const action=v.active===false?"reactivate":"deactivate";
+if(!confirm((action==="deactivate"?"Deactivate":"Reactivate")+" vendor "+v.name+"? Existing dispatch and Job Card history will be retained."))return;
+try{await GarmentDB.save("vendors",{...v,active:action==="reactivate",updatedAt:new Date().toISOString()});await refresh();message("Vendor "+action+"d. Historical records are retained.","ok");}catch(err){message("Could not update vendor: "+err.message,"error");}
+});actions.append(toggle);
+}else{
+const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{
+if(!confirm("Permanently delete vendor "+v.name+"? This vendor has no dispatch history."))return;
+try{await GarmentDB.remove("vendors",v.id);await refresh();message("Vendor deleted.","ok");}catch(err){message("Could not delete vendor: "+err.message,"error");}
+});actions.append(del);
+}
+top.append(actions);card.append(top,node("div","meta",v.workTypes));if(v.notes)card.append(node("div","meta",v.notes));$("vendorList").append(card);
+});
+}
 function resetVendor(){state.editingVendor=null;$("vendorForm").reset();$("vendorFormTitle").textContent="Register a vendor";$("vendorSave").textContent="Save vendor";$("vendorCancel").classList.add("hidden");}
 function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("vendorPhone").value=v.phone||"";$("vendorWork").value=v.workTypes;$("vendorNotes").value=v.notes||"";$("vendorFormTitle").textContent="Edit vendor";$("vendorSave").textContent="Update vendor";$("vendorCancel").classList.remove("hidden");showTab("vendors");$("vendorForm").scrollIntoView({behavior:"smooth"});}
 $("vendorCancel").addEventListener("click",resetVendor);
-$("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),phone:$("vendorPhone").value.trim(),workTypes:$("vendorWork").value.trim(),notes:$("vendorNotes").value.trim(),createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!record.workTypes){message("Enter the vendor name and at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
+$("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),phone:$("vendorPhone").value.trim(),workTypes:$("vendorWork").value.trim(),notes:$("vendorNotes").value.trim(),active:old?old.active!==false:true,createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!record.workTypes){message("Enter the vendor name and at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function populateDispatchChoices(){
 const jobSelect=$("dispatchJob");const oldJob=jobSelect.value;jobSelect.replaceChildren(new Option("Select Job Card",""));
 [...state.jobs].sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>jobSelect.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
 if(state.jobs.some(j=>j.id===oldJob))jobSelect.value=oldJob;
 const vendorSelect=$("dispatchVendor");const oldVendor=vendorSelect.value;vendorSelect.replaceChildren(new Option("Select vendor",""));
-[...state.vendors].sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendorSelect.add(new Option(v.name,v.id)));
+[...state.vendors].filter(v=>v.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendorSelect.add(new Option(v.name,v.id)));
 if(state.vendors.some(v=>v.id===oldVendor))vendorSelect.value=oldVendor;
 populateComponentChoices();
 }
@@ -378,7 +411,7 @@ await refresh();message("New photo saved. Its approval has been reset so you can
 async function updateWorkOrderApproval(workOrderId,field,status){
 const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
 if(status==="Approved"&&field==="scanApproval"&&!(workOrder.scanPhoto&&workOrder.scanPhoto.dataUrl)){message("Upload the design scan photo before approving it.","error");return;}
-if(status==="Approved"&&field==="sampleApproval"&&!(workOrder.samplePhoto&&workOrder.samplePhoto.dataUrl)){message("Upload the physical sample photo before approving it.","error");return;}
+if(status==="Approved"&&field==="sampleApproval"&&!(workOrder.samplePhoto&&workOrder.samplePhoto.dataUrl)){message("Upload a physical sample photo first, or leave sample approval optional.","error");return;}
 try{
 const previous=workOrder[field]||"Pending approval";
 const approvalHistory=[...(workOrder.approvalHistory||[])];
@@ -447,7 +480,7 @@ approvals.append(wrap);
 addApprovalPhoto("Design scan","scanPhoto");
 addApprovalPhoto("Physical sample","samplePhoto");
 const scanLine=node("div","meta","Design scan: "+(w.scanApproval||"Pending approval"));approvals.append(scanLine);
-const sampleLine=node("div","meta","Physical sample: "+(w.sampleApproval||"Pending approval"));approvals.append(sampleLine);
+const sampleLine=node("div","meta","Physical sample (optional): "+(w.sampleApproval||"Not required"));approvals.append(sampleLine);
 const hasScanPhoto=!!(w.scanPhoto&&w.scanPhoto.dataUrl);
 const hasSamplePhoto=!!(w.samplePhoto&&w.samplePhoto.dataUrl);
 const approvalHistory=w.approvalHistory||[];
@@ -459,13 +492,13 @@ approvalHistory.forEach(entry=>historyBox.append(node("div","meta",(entry.field=
 photoHistory.forEach(photo=>historyBox.append(node("div","meta",photo.kind+" replaced: "+photo.name+" · "+new Date(photo.replacedAt||photo.savedAt).toLocaleString())));
 approvals.append(historyBox);
 }
-const ready=(w.scanApproval==="Approved"&&w.sampleApproval==="Approved"&&hasScanPhoto&&hasSamplePhoto);
-approvals.append(node("div","meta",ready?"Both approvals complete — production may proceed.":"Bulk production must wait for both photos and both approvals."));
+const ready=(w.scanApproval==="Approved"&&hasScanPhoto);
+approvals.append(node("div","meta",ready?"Compulsory design-scan approval complete. Physical sample approval is optional.":"Bulk production must wait for the design scan photo and its approval. A physical sample may be uploaded and approved if applicable."));
 const controls=node("div","actions");controls.style.marginTop="9px";
 if(w.scanApproval!=="Approved"||!hasScanPhoto){const scan=node("button","secondary",hasScanPhoto?"Approve design scan":"Upload scan photo to enable approval");scan.type="button";scan.disabled=!hasScanPhoto;scan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Approved"));controls.append(scan);}
 if(w.scanApproval!=="Rejected"){const rejectScan=node("button","danger","Reject scan");rejectScan.type="button";rejectScan.addEventListener("click",()=>updateWorkOrderApproval(w.id,"scanApproval","Rejected"));controls.append(rejectScan);}
-if(w.sampleApproval!=="Approved"||!hasSamplePhoto){const sample=node("button","secondary",hasSamplePhoto?"Approve physical sample":"Upload sample photo to enable approval");sample.type="button";sample.disabled=!hasSamplePhoto;sample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Approved"));controls.append(sample);}
-if(w.sampleApproval!=="Rejected"){const rejectSample=node("button","danger","Reject sample");rejectSample.type="button";rejectSample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Rejected"));controls.append(rejectSample);}
+if(hasSamplePhoto&&w.sampleApproval!=="Approved"){const sample=node("button","secondary","Approve physical sample (optional)");sample.type="button";sample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Approved"));controls.append(sample);}
+if(hasSamplePhoto&&w.sampleApproval!=="Rejected"){const rejectSample=node("button","danger","Reject sample");rejectSample.type="button";rejectSample.addEventListener("click",()=>updateWorkOrderApproval(w.id,"sampleApproval","Rejected"));controls.append(rejectSample);}
 approvals.append(controls);card.append(approvals);
 }
 if((w.receipts||[]).length){
