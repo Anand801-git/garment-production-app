@@ -236,7 +236,7 @@ const accepted=Number(j.completion?.acceptedPieces||0);
 const completedProcessQuantity=Number(j.completion?.processAcceptedPieces??(accepted+Number(j.completion?.manualFinalRejectedPieces||0)));if(plannedPieces<completedProcessQuantity){message("Planned quantity cannot be lower than the quantity already accounted for in this completed Job Card.","error");return;}
 if(!confirm("Save these Job Card corrections? The design and saved component recipe will remain unchanged, and the correction will be recorded in Activity History."))return;
 const now=new Date().toISOString(),history=[...(j.detailsEditHistory||[]),{at:now,previous:{jobCardNumber:j.jobCardNumber,jobDate:j.jobDate,plannedPieces:j.plannedPieces,notes:j.notes||""},updated:{jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim()}}];
-try{await GarmentDB.save("jobCards",{...j,jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim(),detailsEditHistory:history,updatedAt:now});await refresh();message("Job Card details updated. Existing dispatch and receipt records were preserved.","ok");}
+try{await GarmentDB.updateJobCardWithLinkedNumber({...j,jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim(),detailsEditHistory:history,updatedAt:now});await refresh();message("Job Card details updated. Existing dispatch and receipt records were preserved.","ok");}
 catch(error){message("Could not update Job Card details: "+error.message,"error");}
 });
 card.append(editJobButton);
