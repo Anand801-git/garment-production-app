@@ -266,29 +266,7 @@ try{await GarmentDB.replaceJobCardComponentAllocations(j.id,index,desired);await
 catch(error){message("Could not update allocations: "+error.message,"error");}
 });
 card.append(allocationEdit);
-const allocationEdit=node("button","secondary","Edit purchase allocations");allocationEdit.type="button";allocationEdit.style.marginTop="10px";
-allocationEdit.addEventListener("click",async()=>{
-if(!(j.components||[]).length){message("This Job Card has no saved component recipe.","error");return;}
-const choices=j.components.map((c,i)=>(i+1)+". "+c.name+" — "+c.materialName).join("\\n");
-const picked=window.prompt("Choose a component number to edit its purchase allocations:\\n"+choices,"1");if(picked===null)return;
-const index=Number(picked)-1,component=j.components[index];if(!component){message("Enter a valid component number.","error");return;}
-const candidates=state.purchases.filter(p=>String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase());
-if(!candidates.length){message("No purchases for "+component.materialName+" were found.","error");return;}
-const desired=[];
-for(const purchase of candidates){
-const old=state.allocations.find(a=>a.jobCardId===j.id&&Number(a.componentIndex)===index&&a.purchaseId===purchase.id);
-const other=state.allocations.filter(a=>a.purchaseId===purchase.id&&a.jobCardId!==j.id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
-const max=Math.max(0,Number(purchase.quantity||0)-other),current=Number(old?.allocatedQuantity||0),minimum=Number(old?.consumedQuantity||0);
-const answer=window.prompt(purchase.materialName+" · "+purchase.supplierName+" · "+purchase.purchaseDate+"\\nPurchased: "+purchase.quantity+" · Allocated to other Job Cards: "+other+"\\nQuantity for "+j.jobCardNumber+" (minimum "+minimum+", maximum "+max+"):",String(current));
-if(answer===null)return;const quantity=Number(answer);
-if(!Number.isSafeInteger(quantity)||quantity<minimum||quantity>max){message("Enter a whole number between "+minimum+" and "+max+".","error");return;}
-if(quantity>0)desired.push({id:old?.id||"",purchaseId:purchase.id,materialId:purchase.materialId,allocatedQuantity:quantity,componentName:component.name,jobCardNumber:j.jobCardNumber});
-}
-if(!confirm("Save revised allocations for "+component.name+"? Consumed material will remain protected."))return;
-try{await GarmentDB.replaceJobCardComponentAllocations(j.id,index,desired);await refresh();message("Purchase allocations updated. Costing will use the revised quantities.","ok");}
-catch(error){message("Could not update allocations: "+error.message,"error");}
-});
-card.append(allocationEdit);
+
 if(j.status==="completed"){
 card.append(node("div","meta","Accepted suits after final inspection: "+(j.completion?.acceptedPieces||0)+" pieces"));
 if(Number(j.completion?.manualFinalRejectedPieces||0)>0)card.append(node("div","meta","Additional final-inspection rejection: "+j.completion.manualFinalRejectedPieces+" suits"+(j.completion.manualFinalRejectionReason?" · "+j.completion.manualFinalRejectionReason:"")));
