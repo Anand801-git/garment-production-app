@@ -173,16 +173,28 @@ if(component){$("cutPerPiece").value=String(component.cut??0);updatePurchasePrev
 });
 async function refreshDraftCosting(jobCardIds){
 const ids=[...new Set((jobCardIds||[]).filter(Boolean))];if(!ids.length)return;
-const [allPurchases,costings]=await Promise.all([window.GarmentDB.getAll("purchases"),window.GarmentDB.getAll("costing")]);
+const [allPurchases,costings,jobs]=await Promise.all([window.GarmentDB.getAll("purchases"),window.GarmentDB.getAll("costing"),window.GarmentDB.getAll("jobCards")]);
 for(const jobCardId of ids){
 const draft=costings.find(item=>item.jobCardId===jobCardId&&item.status!=="approved");
 if(!draft)continue;
-const materialCost=allPurchases.filter(item=>item.jobCardId===jobCardId).reduce((total,item)=>total+Number(item.totalAmount||0),0);
+const job=jobs.find(item=>item.id===jobCardId);
+const linked=allPurchases.filter(item=>item.jobCardId===jobCardId);
+const materialCost=linked.reduce((total,item)=>total+Number(item.totalAmount||0),0);
+const purchaseIssues=(job?.components||[]).map((component,index)=>{
+if(component.optional)return null;
+const related=linked.filter(item=>Number(item.componentIndex)===index);
+const purchasedMetres=related.reduce((total,item)=>total+Number(item.totalMaterialMetres??(Number(item.quantity||0)*Number(item.cutPerPiece||0))),0);
+const requiredMetres=Number(job.plannedPieces||0)*Number(component.cut||0);
+const shortage=Math.max(0,requiredMetres-purchasedMetres);
+const exception=job.purchaseExceptions?.[String(index)];
+return {componentIndex:index,componentName:component.name,materialName:component.materialName,requiredMetres,purchasedMetres,shortage,excess:Math.max(0,purchasedMetres-requiredMetres),missing:shortage>0,exceptionConfirmed:!!(exception&&exception.confirmed&&exception.explanation),exceptionExplanation:exception?.explanation||""};
+}).filter(Boolean);
+const hasUnresolvedPurchaseIssues=purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed);
 const totalJobWork=Number(draft.totalJobWork||0);
 const totalCost=materialCost+totalJobWork;
 const acceptedPieces=Number(draft.acceptedPieces||0);
 const materialRejectionLoss=acceptedPieces+Number(draft.rejectedPieces||0)>0?materialCost*Number(draft.rejectedPieces||0)/(acceptedPieces+Number(draft.rejectedPieces||0)):0;
-await window.GarmentDB.save("costing",{...draft,materialCost,totalCost,costPerAccepted:acceptedPieces>0?totalCost/acceptedPieces:0,materialRejectionLoss,rejectionLoss:materialRejectionLoss+Number(draft.jobWorkRejectionLoss||0),purchaseDataRefreshedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+await window.GarmentDB.save("costing",{...draft,materialCost,totalCost,costPerAccepted:acceptedPieces>0?totalCost/acceptedPieces:0,materialRejectionLoss,rejectionLoss:materialRejectionLoss+Number(draft.jobWorkRejectionLoss||0),purchaseIssues,hasUnresolvedPurchaseIssues,purchaseDataRefreshedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
 }
 }
 async function loadPurchases(){
