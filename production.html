@@ -236,7 +236,7 @@ const accepted=Number(j.completion?.acceptedPieces||0);
 const completedProcessQuantity=Number(j.completion?.processAcceptedPieces??(accepted+Number(j.completion?.manualFinalRejectedPieces||0)));if(plannedPieces<completedProcessQuantity){message("Planned quantity cannot be lower than the quantity already accounted for in this completed Job Card.","error");return;}
 if(!confirm("Save these Job Card corrections? The design and saved component recipe will remain unchanged, and the correction will be recorded in Activity History."))return;
 const now=new Date().toISOString(),history=[...(j.detailsEditHistory||[]),{at:now,previous:{jobCardNumber:j.jobCardNumber,jobDate:j.jobDate,plannedPieces:j.plannedPieces,notes:j.notes||""},updated:{jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim()}}];
-try{await GarmentDB.save("jobCards",{...j,jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim(),detailsEditHistory:history,updatedAt:now});await refresh();message("Job Card details updated. Existing dispatch and receipt records were preserved.","ok");}
+try{await GarmentDB.updateJobCardWithLinkedNumber({...j,jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim(),detailsEditHistory:history,updatedAt:now});await refresh();message("Job Card details updated. Existing dispatch and receipt records were preserved.","ok");}
 catch(error){message("Could not update Job Card details: "+error.message,"error");}
 });
 card.append(editJobButton);
@@ -508,10 +508,13 @@ if(!confirm("Save these dispatch corrections? The original dispatch and receipt 
 const now=new Date().toISOString();
 const editHistory=[...(w.dispatchEditHistory||[]),{at:now,changedFields:changes,previousVendorId:w.vendorId||null,previousVendorName:w.vendorName||"",newVendorId:selectedVendor.id,newVendorName:selectedVendor.name||"",previousDispatchDate:w.dispatchDate||"",newDispatchDate:dispatchDate,previousChallanNumber:w.challanNumber||"",newChallanNumber:challanNumber}];
 try{
-await GarmentDB.save("workOrders",{...w,vendorId:selectedVendor.id,vendorName:selectedVendor.name||"",dispatchDate,challanNumber,notes:notesValue,dispatchEditHistory:editHistory,updatedAt:now});
+const correctedDispatch={...w,vendorId:selectedVendor.id,vendorName:selectedVendor.name||"",dispatchDate,challanNumber,notes:notesValue,dispatchEditHistory:editHistory,updatedAt:now};
+await GarmentDB.save("workOrders",correctedDispatch);
 if((w.challanNumber||"")!==challanNumber){
 const linkedReworks=state.workOrders.filter(other=>other.isRework&&other.parentWorkOrderId===w.id);
 for(const linked of linkedReworks)await GarmentDB.save("workOrders",{...linked,challanNumber,updatedAt:now});
+const refreshedReceipts=(correctedDispatch.receipts||[]).map(receipt=>receipt.reworkDispatchId?{...receipt,reworkChallanNumber:challanNumber}:receipt);
+await GarmentDB.save("workOrders",{...correctedDispatch,receipts:refreshedReceipts,updatedAt:now});
 }
 await refresh();message("Dispatch details corrected. Existing quantities, receipts and stock movements were preserved.","ok");
 }catch(err){message("Could not save dispatch correction: "+err.message,"error");}
