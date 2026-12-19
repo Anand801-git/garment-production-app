@@ -62,7 +62,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 7px;
 "use strict";
 const $=id=>document.getElementById(id);
 const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
-let jobs=[],purchases=[],workOrders=[],snapshots=[],current=null;
+let jobs=[],purchases=[],allocations=[],workOrders=[],snapshots=[],current=null;
 function showMessage(text,type="ok"){const box=$("message");box.textContent=text;box.className="message show "+type;}
 function safeNumber(value){const n=Number(value||0);return Number.isFinite(n)&&n>=0?n:0;}
 function sum(list,fn){return list.reduce((total,item)=>total+safeNumber(fn(item)),0);}
@@ -70,14 +70,14 @@ function getApprovedAccepted(work){return sum((work.receipts||[]).filter(r=>r.qu
 function readExtraHeads(){return {dupJob:safeNumber($("dupJobCost").value),dupLace:safeNumber($("dupLaceCost").value),dupDmd:safeNumber($("dupDmdCost").value),other:safeNumber($("otherCost").value)};}
 function populateExtraHeads(jobId){const saved=snapshots.find(s=>s.jobCardId===jobId)?.extraHeads||{};$("dupJobCost").value=String(saved.dupJob||0);$("dupLaceCost").value=String(saved.dupLace||0);$("dupDmdCost").value=String(saved.dupDmd||0);$("otherCost").value=String(saved.other||0);$("reviewNotes").value=snapshots.find(s=>s.jobCardId===jobId)?.reviewNotes||"";}
 function calculate(job){
-const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
+const linkedAllocations=allocations.filter(a=>a.jobCardId===job.id);const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
 const hasPendingZirconApproval=linkedWork.some(w=>!w.isRework&&!w.cancelled&&w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||!w.scanPhoto?.dataUrl));
-const materialCost=sum(linkedPurchases,p=>p.totalAmount);
+const materialCost=linkedAllocations.length?sum(linkedAllocations,a=>a.allocatedAmount):sum(linkedPurchases,p=>p.totalAmount);
 const purchaseIssues=(job.components||[]).map((component,index)=>{
 if(component.optional)return null;
-const linked=linkedPurchases.filter(p=>Number(p.componentIndex)===index);
-const purchasedMetres=sum(linked,p=>p.totalMaterialMetres??(Number(p.quantity||0)*Number(p.cutPerPiece||0)));
+const linked=linkedAllocations.filter(a=>Number(a.componentIndex)===index);const legacyLinked=linkedPurchases.filter(p=>Number(p.componentIndex)===index);
+const purchasedMetres=linkedAllocations.length?sum(linked,a=>a.allocatedMetres):sum(legacyLinked,p=>p.totalMaterialMetres??(Number(p.quantity||0)*Number(p.cutPerPiece||0)));
 const requiredMetres=Number(job.plannedPieces||0)*Number(component.cut||0);
 const shortage=Math.max(0,requiredMetres-purchasedMetres);
 const exception=job.purchaseExceptions?.[String(index)];
@@ -136,7 +136,7 @@ const additionalHeadsTotal=extraHeads.dupJob+extraHeads.dupLace+extraHeads.dupDm
 const totalJobWork=embroidery+zircon+handwork+extras+additionalHeadsTotal;
 const totalCost=materialCost+totalJobWork;
 const costPerAccepted=acceptedPieces>0?totalCost/acceptedPieces:0;
-return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,purchaseIssues,hasUnresolvedPurchaseIssues:purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed),hasPendingZirconApproval,calculatedAt:new Date().toISOString()};
+return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedAllocations.length||linkedPurchases.length,linkedDispatchCount:linkedWork.length,purchaseIssues,hasUnresolvedPurchaseIssues:purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed),hasPendingZirconApproval,calculatedAt:new Date().toISOString()};
 }
 function renderSaved(){
 const box=$("savedList");box.replaceChildren();
@@ -203,7 +203,7 @@ $("saveCosting").disabled=!(c.acceptedPieces>0)||c.hasUnresolvedPurchaseIssues||
 if(existing?.status==="approved")showMessage("This costing is approved and locked. Contact the reviewer before changing it.","ok");
 }
 async function load(){
-[jobs,purchases,workOrders,snapshots]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("purchases"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
+[jobs,purchases,allocations,workOrders,snapshots]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
 jobs.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
 const select=$("jobSelect");select.replaceChildren(new Option("Select a Job Card",""));
 jobs.forEach(job=>select.add(new Option(job.jobCardNumber+" · "+job.designName+" · "+job.plannedPieces+" planned",job.id)));
