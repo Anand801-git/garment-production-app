@@ -226,7 +226,8 @@ card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.compo
 if(j.notes)card.append(node("div","meta",j.notes));
 const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut+(c.optional?" · Optional":""))));card.append(chips);
 if(j.status==="completed"){
-card.append(node("div","meta","Automatically calculated accepted quantity: "+(j.completion?.acceptedPieces||0)+" pieces"));
+card.append(node("div","meta","Accepted suits after final inspection: "+(j.completion?.acceptedPieces||0)+" pieces"));
+if(Number(j.completion?.manualFinalRejectedPieces||0)>0)card.append(node("div","meta","Additional final-inspection rejection: "+j.completion.manualFinalRejectedPieces+" suits"+(j.completion.manualFinalRejectionReason?" · "+j.completion.manualFinalRejectionReason:"")));
 if(j.completion?.shortageReason)card.append(node("div","meta","Shortage reason: "+j.completion.shortageReason));
 const reopen=node("button","secondary","Reopen for correction");reopen.type="button";reopen.addEventListener("click",async()=>{
 if(!confirm("Reopen Job Card "+j.jobCardNumber+"? Its finished stock quantity will be recalculated and removed until it is completed again."))return;
@@ -243,11 +244,14 @@ card.append(node("div","meta","Calculated accepted suits: "+predicted+" / "+j.pl
 const form=node("form","");form.style.marginTop="10px";
 const reasonWrap=node("div","field");reasonWrap.append(node("label","","Shortage reason (required if below planned quantity)"));const reason=node("textarea");reason.name="shortageReason";reason.maxLength=1000;reason.value=j.completion?.shortageReason||"";reason.placeholder="Explain why fewer than planned pieces are being completed.";reasonWrap.append(reason);form.append(reasonWrap);
 const confirmLabel=node("label","","");const confirmed=node("input");confirmed.type="checkbox";confirmed.name="vendorConfirmed";confirmed.checked=!!j.completion?.vendorConfirmed;confirmed.style.marginRight="8px";confirmLabel.append(confirmed,document.createTextNode("I confirm no further pieces are expected from the vendors."));form.append(confirmLabel);
+const finalRejectWrap=node("div","field");finalRejectWrap.style.marginTop="10px";finalRejectWrap.append(node("label","","Additional whole suits rejected at final inspection (optional)"));const finalReject=node("input");finalReject.type="number";finalReject.min="0";finalReject.step="1";finalReject.value=String(j.completion?.manualFinalRejectedPieces||0);finalReject.placeholder="e.g. 3";finalRejectWrap.append(finalReject);const finalRejectReason=node("textarea");finalRejectReason.maxLength=500;finalRejectReason.placeholder="Optional reason for final inspection rejection";finalRejectReason.value=j.completion?.manualFinalRejectionReason||"";finalRejectWrap.append(finalRejectReason);form.append(finalRejectWrap);
 const complete=node("button","","Complete Job Card");complete.type="submit";complete.style.marginTop="10px";form.append(complete);
 form.addEventListener("submit",async e=>{
-e.preventDefault();const acceptedPieces=calculateJobAccepted(j);const shortage=acceptedPieces<Number(j.plannedPieces);const shortageReason=reason.value.trim();
-if(shortage&&(!shortageReason||!confirmed.checked)){message("For a shortage, enter a reason and confirm no further pieces are expected.","error");return;}
-const completion={acceptedPieces,shortageReason:shortage?shortageReason:"",vendorConfirmed:shortage?true:false,componentQuantities:preview.map(x=>({componentIndex:x.i,componentName:x.c.name,optional:!!x.c.optional,acceptedPieces:x.qty})),completedAt:new Date().toISOString()};
+e.preventDefault();const processAcceptedPieces=calculateJobAccepted(j);const manualFinalRejectedPieces=Number(finalReject.value||0);const shortageReason=reason.value.trim();
+if(!Number.isSafeInteger(manualFinalRejectedPieces)||manualFinalRejectedPieces<0||manualFinalRejectedPieces>processAcceptedPieces){message("Final inspection rejection must be a whole number between zero and the calculated accepted quantity ("+processAcceptedPieces+").","error");return;}
+const acceptedPieces=Math.max(0,processAcceptedPieces-manualFinalRejectedPieces);const shortage=acceptedPieces<Number(j.plannedPieces);
+if(shortage&&(!shortageReason||!confirmed.checked)){message("For a shortage, enter a reason and confirm no further pieces are expected from the vendors.","error");return;}
+const completion={acceptedPieces,processAcceptedPieces,manualFinalRejectedPieces,manualFinalRejectionReason:finalRejectReason.value.trim(),shortageReason:shortage?shortageReason:"",vendorConfirmed:shortage?true:false,componentQuantities:preview.map(x=>({componentIndex:x.i,componentName:x.c.name,optional:!!x.c.optional,acceptedPieces:x.qty})),completedAt:new Date().toISOString()};
 try{await GarmentDB.save("jobCards",{...j,completion,status:"completed",updatedAt:new Date().toISOString()});await refresh();message("Job Card "+j.jobCardNumber+" completed with "+acceptedPieces+" accepted suits.","ok");}
 catch(err){message("Could not complete Job Card: "+err.message,"error");}
 });card.append(form);
