@@ -27,7 +27,7 @@ const norm=v=>String(v??"").trim().toLocaleLowerCase();
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 function add(level,section,record,title,detail){issues.push({level,section,record:String(record||"Record"),title,detail});}
 function duplicateCheck(list,getKey,section,label){const seen=new Map();list.forEach(r=>{const key=norm(getKey(r));if(!key)return;if(seen.has(key))add("error",section,getKey(r),"Duplicate "+label,"This value also appears in another record. Keep one unique value per record.");else seen.set(key,r.id);});}
-function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity){
+function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity,stockMovements){
 duplicateCheck(jobs,j=>j.jobCardNumber,"Job Cards","Job Card number");
 duplicateCheck(designs,d=>d.name,"Design Library","design name");
 duplicateCheck(works.filter(w=>!w.isRework),w=>w.challanNumber,"Vendor dispatches","challan number");
@@ -63,8 +63,10 @@ if(!r.receiptDate)add("warning","Vendor receipts",w.challanNumber,"Receipt date 
 if(r.qualityStatus!=="Approved"&&r.qualityStatus!=="Needs rework")add("warning","Vendor receipts",w.challanNumber,"Receipt awaits quality review","Receipt "+(index+1)+" has not received a final quality decision.");
 if(r.qualityStatus==="Needs rework"&&Number(r.rejectedPieces||0)>0&&!r.reworkDispatchId)add("warning","Vendor receipts",w.challanNumber,"Rejected pieces have no rework dispatch","Create a rework dispatch if these pieces are being sent back.");
 });
-if(w.workflowPath==="separate_zircon"&&(!w.scanPhoto?.dataUrl||!w.samplePhoto?.dataUrl))add("warning","Vendor dispatches",w.challanNumber,"Zircon approval photo missing","Separate Zircon workflow requires both design scan and physical sample photos.");
-if(w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved"))add("warning","Vendor dispatches",w.challanNumber,"Zircon approvals incomplete","Design scan and physical sample must both be approved before production.");
+if(w.workflowPath==="separate_zircon"&&!w.scanPhoto?.dataUrl)add("warning","Vendor dispatches",w.challanNumber,"Compulsory Zircon design scan missing","Separate-vendor Zircon requires a design scan photo and approval. Physical sample photo is optional.");
+if(w.workflowPath==="separate_zircon"&&w.scanApproval!=="Approved")add("warning","Vendor dispatches",w.challanNumber,"Compulsory Zircon scan approval pending","Approve the design scan before saving costing for review. Physical sample approval is optional.");
+if(w.workflowPath==="separate_zircon"&&Number(w.zirconStoneCount||0)>0&&!(Number(w.zirconRatePerStone)>0))add("warning","Vendor dispatches",w.challanNumber,"Zircon rate missing","A stone count is saved but the per-stone rate is zero or missing. Review the vendor rate before approving costing.");
+if((Number(w.embroideryRatePerAcceptedPiece||0)>0||Number(w.handworkRatePerAcceptedPiece||0)>0)&&!w.process)add("warning","Vendor dispatches",w.challanNumber,"Job-work process missing","A job-work rate exists but the process name is missing.");
 });
 costings.forEach(c=>{
 const job=jobs.find(j=>j.id===c.jobCardId);if(!job)add("error","Costing",c.jobCardNumber||c.id,"Job Card link not found","This costing snapshot refers to a missing Job Card.");
@@ -73,14 +75,15 @@ if(job&&c.status==="approved"&&Number(job.completion?.acceptedPieces)>0&&Number(
 if(Number(c.totalCost)<0||Number(c.materialCost)<0||Number(c.totalJobWork)<0)add("error","Costing",c.jobCardNumber,"Negative costing amount found","A saved costing amount is negative. Review the original costing inputs.");
 });
 expenses.forEach(e=>{if(!e.expenseDate||!e.vendorName||!e.materialName)add("warning","Packaging expenses",e.vendorName||e.id,"Expense details incomplete","Date, vendor or packaging material is missing.");});
+stockMovements.forEach(m=>{if(m.materialId&&!materials.some(x=>x.id===m.materialId))add("warning","Stock movements",m.materialName||m.id,"Material link not found","This stock movement refers to a material record that is no longer available. The saved movement remains in the ledger.");if(!Number.isFinite(Number(m.quantityMetres)))add("error","Stock movements",m.materialName||m.id,"Invalid stock quantity","Stock movement quantity is not a valid number.");if(m.sourceType==="workOrder"&&m.sourceId&&!works.some(w=>w.id===m.sourceId))add("warning","Stock movements",m.materialName||m.id,"Dispatch link not found","This consumption movement points to a missing dispatch record.");});
 }
 async function run(){
 $("runAgain").disabled=true;$("runAgain").textContent="Checking…";
 try{
-const stores=["jobCards","designs","vendors","materials","purchases","workOrders","costing","production","expenses","activityLog"];
+const stores=["jobCards","designs","vendors","materials","purchases","workOrders","costing","production","expenses","activityLog","stockMovements"];
 const data=await Promise.all(stores.map(name=>GarmentDB.getAll(name)));const by=Object.fromEntries(stores.map((name,i)=>[name,data[i]]));
 recordCount=data.reduce((n,list)=>n+list.length,0);coverage=stores.map((name,i)=>name+": "+data[i].length).join(" · ");issues=[];
-inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog);
+inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog,by.stockMovements);
 render();
 }catch(error){$("coverage").textContent="Could not complete the check: "+error.message;}finally{$("runAgain").disabled=false;$("runAgain").textContent="Run check again";}
 }
