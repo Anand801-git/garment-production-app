@@ -131,6 +131,79 @@
     }));
   }
 
+  async function savePurchaseWithStock(record, isNew) {
+    if (!record || !record.id || !record.materialId) throw new Error("A purchase must have an ID and material.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const previousRequest = purchases.get(record.id);
+      let result = record;
+      previousRequest.onsuccess = () => {
+        const previous = previousRequest.result || null;
+        if (isNew && previous) { transaction.abort(); reject(new Error("This purchase already exists.")); return; }
+        purchases.put(record);
+        const movement = {
+          id: "purchase-" + record.id,
+          movementType: "purchase",
+          materialId: record.materialId,
+          materialName: record.materialName || "",
+          quantityMetres: Number(record.totalMaterialMetres || 0),
+          sourceId: record.id,
+          sourceType: "purchase",
+          movementDate: record.purchaseDate || new Date().toISOString().slice(0, 10),
+          notes: "Purchase from " + (record.supplierName || "supplier"),
+          createdAt: previous ? (previous.createdAt || new Date().toISOString()) : new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        movements.put(movement);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: previous ? "updated" : "created",
+          section: "purchases",
+          recordId: String(record.id),
+          recordLabel: String(record.materialName || record.id),
+          timestamp: new Date().toISOString()
+        });
+      };
+      previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the existing purchase."));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("Purchase and stock update was cancelled."));
+    });
+  }
+
+  async function removePurchaseWithStock(purchaseId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const request = purchases.get(purchaseId);
+      request.onsuccess = () => {
+        const previous = request.result;
+        if (!previous) { transaction.abort(); reject(new Error("Purchase not found.")); return; }
+        purchases.delete(purchaseId);
+        movements.delete("purchase-" + purchaseId);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: "deleted",
+          section: "purchases",
+          recordId: String(purchaseId),
+          recordLabel: String(previous.materialName || purchaseId),
+          timestamp: new Date().toISOString()
+        });
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find the purchase."));
+      transaction.oncomplete = () => resolve(purchaseId);
+      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be deleted."));
+      transaction.onabort = () => reject(transaction.error || new Error("Purchase deletion was cancelled."));
+    });
+  }
+
   function add(storeName, record) {
     if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
     return writeWithAudit(storeName, "add", record);
@@ -211,7 +284,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, exportAll, restoreAll,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, exportAll, restoreAll,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
