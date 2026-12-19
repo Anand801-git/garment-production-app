@@ -203,7 +203,8 @@ finalWorks.forEach(work=>(work.receipts||[]).forEach(receipt=>{
 if(receipt.qualityStatus==="Approved")accepted+=Number(receipt.acceptedPieces||0);
 else if(receipt.qualityStatus==="Needs rework"){
 accepted+=Number(receipt.acceptedPieces||0);
-if(receipt.reworkStatus==="Approved")accepted+=Number(receipt.reworkAcceptedPieces||0);
+// Rework receipts are accepted automatically when they physically return; no second quality approval is required.
+accepted+=Number(receipt.reworkAcceptedPieces||0);
 }
 }));
 return Math.max(0,Math.floor(accepted));
