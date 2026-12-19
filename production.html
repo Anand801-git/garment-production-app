@@ -192,7 +192,7 @@ catch(error){message(error.message,"error");}
 });
 $("designCancel").addEventListener("click",resetDesign);
 $("designForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("designName").value.trim();const components=readComponents();if(!name){message("Enter a design name.","error");return;}if(state.designs.some(d=>d.name.toLowerCase()===name.toLowerCase()&&d.id!==state.editingDesign)){message("A design with this name already exists. Please check the Design Library.","error");return;}if(!components.length||components.some(c=>!c.name||!c.materialName||!Number.isFinite(c.cut)||c.cut<0)){message("Complete every component row with a component name, material name and CUT value, or remove the unused row.","error");return;}const old=state.designs.find(d=>d.id===state.editingDesign);const now=new Date().toISOString();const record={id:state.editingDesign||uid("design"),name,category:$("designCategory").value,notes:$("designNotes").value.trim(),components,photo:state.designPhotoDraft||null,createdAt:old?.createdAt||now,updatedAt:now};try{await GarmentDB.save("designs",record);resetDesign();await refresh();message("Design saved successfully.","ok");}catch(err){message("Could not save design: "+err.message,"error");}});
-function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+" m per piece)").join(" | "):"Choose a design to preview its component recipe.";renderJobMaterialAllocations();if(d&&!jobDispatchDraft.length)addJobDispatchDraft();renderJobDispatches();}
+function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+" m per piece)").join(" | "):"Choose a design to preview its component recipe.";renderJobMaterialAllocations();renderJobDispatches();}
 function purchaseOptionsFor(component){return state.purchases.filter(p=>String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase()&&p.purchaseCategory!=="Unallocated");}
 function renderJobMaterialAllocations(){
 const root=$("jobMaterialAllocations");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value),planned=Number($("plannedPieces").value)||0;
@@ -216,7 +216,7 @@ if(!candidates.length)info.textContent="No recorded purchase found for "+compone
 function addJobDispatchDraft(data={}){jobDispatchDraft.push({...data});renderJobDispatches();}
 function renderJobDispatches(){
 const root=$("jobInitialDispatches");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value);
-if(!design){root.append(node("p","small","Choose a design to add initial dispatches."));return;}
+if(!design){root.append(node("p","small","Choose a design to add initial dispatches."));return;}if(!jobDispatchDraft.length){root.append(node("p","small","No initial dispatches added. You can create the Job Card first and dispatch goods later."));return;}
 jobDispatchDraft.forEach((draft,index)=>{
 const card=node("div","job-dispatch-row"),title=node("strong","", "Dispatch "+(index+1)),remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>{jobDispatchDraft.splice(index,1);renderJobDispatches()});const top=node("div","item-top");top.append(title,remove);card.append(top);
 const grid=node("div","grid");
