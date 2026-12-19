@@ -45,4 +45,4 @@ async function load(){makeFilters();const loaded=await Promise.all(sections.map(
 $("searchForm").addEventListener("submit",event=>{event.preventDefault();query=$("query").value.trim();render();});
 $("query").addEventListener("input",()=>{query=$("query").value.trim();render();});
 load().catch(error=>{$("message").textContent="Could not load searchable records: "+error.message;$("message").className="message show";$("summary").textContent="Search could not start.";});
-</script></body></html>
+</script><script src="./labels.js"></script>\n</body></html>
