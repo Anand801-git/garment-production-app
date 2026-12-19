@@ -16,14 +16,14 @@
 <a class="back" href="./">← Back to dashboard</a>
 <section class="intro"><h2>Available finished stock</h2><p>Completed Job Cards contribute automatically. Reopened or cancelled Job Cards are excluded.</p></section>
 <section class="summary">
-<div class="summary-card"><span>Approved batches</span><strong id="batchCount">0</strong></div>
+<div class="summary-card"><span>Completed Job Cards</span><strong id="batchCount">0</strong></div>
 <div class="summary-card"><span>Total accepted suits in stock</span><strong id="stockCount">0</strong></div>
 <div class="summary-card"><span>Garment styles</span><strong id="styleCount">0</strong></div>
 </section>
 <section class="panel">
 <div class="toolbar"><h3>Finished stock by batch</h3><input id="search" type="search" placeholder="Search style or batch reference" aria-label="Search finished stock"><button class="refresh" id="refresh" type="button">Refresh stock</button></div>
 <div class="table-wrap"><table><thead><tr><th>Production date</th><th>Batch / job reference</th><th>Garment / style</th><th>Accepted pieces in stock</th><th>Status</th></tr></thead><tbody id="stockRows"><tr><td colspan="5" class="empty">Loading completed Job Cards…</td></tr></tbody></table></div>
-<div class="note"><strong>V1 stock rule:</strong> Finished stock equals the accepted pieces from approved production batches. Rejected pieces are not included. Sales, dispatches and other outgoing quantities are not deducted in this version; those can be added in a later version. No production records are changed.</div>
+<div class="note"><strong>V1 stock rule:</strong> Finished stock equals the accepted pieces from completed Job Cards. Rejected pieces are not included. Sales, dispatches and other outgoing quantities are not deducted in this version; those can be added in a later version. No production records are changed.</div>
 </section>
 </main>
 <script src="./db.js"></script>
