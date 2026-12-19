@@ -43,7 +43,7 @@ select,input{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius
 <div class="grid">
 <div class="field"><label for="designFilter">Design</label><select id="designFilter"><option value="">All designs</option></select></div>
 <div class="field"><label for="statusFilter">Job Card status</label><select id="statusFilter"><option value="">All statuses</option><option value="completed">Completed</option><option value="open">Open</option></select></div>
-<div class="field"><label for="approvalFilter">Costing review</label><select id="approvalFilter"><option value="">All costing statuses</option><option value="approved">Approved</option><option value="draft">Draft / not approved</option><option value="missing">No saved costing</option></select></div>
+<div class="field"><label for="approvalFilter">Costing review</label><select id="approvalFilter"><option value="">All costing statuses</option><option value="approved">Approved</option><option value="draft">Draft</option><option value="needs_changes">Returned for correction</option><option value="missing">No saved costing</option></select></div>
 <div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div><div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
 </div>
 <div class="actions"><button id="resetFilters" class="secondary">Clear filters</button><button id="exportCsv">Download CSV report</button><button id="printReport" class="secondary">Print report</button></div>
@@ -78,7 +78,7 @@ select,input{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius
 const $=id=>document.getElementById(id);
 const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 let jobs=[],costings=[],legacy=[];
-function reviewStatus(job){const record=costings.find(c=>c.jobCardId===job.id);return record?.status==="approved"?"approved":record?"draft":"missing";}
+function reviewStatus(job){const record=costings.find(c=>c.jobCardId===job.id);return record?.status==="approved"?"approved":record?.status==="needs_changes"?"needs_changes":record?"draft":"missing";}
 function inDateRange(job){const date=String(job.jobDate||job.createdAt||"").slice(0,10);return (!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}
 function visibleJobs(){return jobs.filter(job=>(!$("designFilter").value||job.designId===$("designFilter").value||job.designName===$("designFilter").selectedOptions[0]?.textContent)&&(!$("statusFilter").value||job.status===$("statusFilter").value)&&(!$("approvalFilter").value||reviewStatus(job)===$("approvalFilter").value)&&inDateRange(job));}
 function visibleCostings(){const ids=new Set(visibleJobs().map(j=>j.id));return costings.filter(c=>ids.has(c.jobCardId));}
@@ -115,7 +115,7 @@ const select=$("designFilter");[...designs.entries()].forEach(([id,name])=>selec
 render();
 }
 ["designFilter","statusFilter","approvalFilter","fromDate","toDate"].forEach(id=>$(id).addEventListener("change",render));
-$("resetFilters").addEventListener("click",()=>{$("designFilter").value="";$("statusFilter").value="";$("approvalFilter").value="";render();});
+$("resetFilters").addEventListener("click",()=>{$("designFilter").value="";$("statusFilter").value="";$("approvalFilter").value="";$("fromDate").value="";$("toDate").value="";render();});
 $("exportCsv").addEventListener("click",downloadCsv);
 $("printReport").addEventListener("click",()=>window.print());
 load().catch(error=>{$("legacySummary").textContent="Could not load reports: "+error.message;});
