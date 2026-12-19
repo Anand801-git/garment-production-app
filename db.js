@@ -142,81 +142,58 @@
     if (!record || !record.id || !record.materialId) throw new Error("A purchase must have an ID and material.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
-      const purchases = transaction.objectStore("purchases");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
+      const transaction = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases"), allocations = transaction.objectStore("purchaseAllocations");
+      const movements = transaction.objectStore("stockMovements"), logs = transaction.objectStore("activityLog");
       const previousRequest = purchases.get(record.id);
-      let result = record;
       previousRequest.onsuccess = () => {
         const previous = previousRequest.result || null;
         if (isNew && previous) { transaction.abort(); reject(new Error("This purchase already exists.")); return; }
-        purchases.put(record);
-        const movement = {
-          id: "purchase-" + record.id,
-          movementType: "purchase",
-          materialId: record.materialId,
-          materialName: record.materialName || "",
-          quantityMetres: Number(record.totalMaterialMetres || 0),
-          sourceId: record.id,
-          sourceType: "purchase",
-          movementDate: record.purchaseDate || new Date().toISOString().slice(0, 10),
-          notes: "Purchase from " + (record.supplierName || "supplier"),
-          createdAt: previous ? (previous.createdAt || new Date().toISOString()) : new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+        const allocationRequest = allocations.getAll();
+        allocationRequest.onsuccess = () => {
+          const linked = (allocationRequest.result || []).filter(a => a.purchaseId === record.id);
+          const allocated = linked.reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
+          const consumedMetres = linked.reduce((sum,a)=>sum+Number(a.consumedMetres||0),0);
+          if (linked.length && (String(previous?.materialId||record.materialId)!==String(record.materialId) || Number(record.quantity)<allocated || Number(record.cutPerPiece||0)*allocated+0.0001<consumedMetres)) {
+            transaction.abort(); reject(new Error("This purchase is already allocated. Keep its material and quantity at or above the allocated amount, and do not reduce CUT below the material already consumed.")); return;
+          }
+          purchases.put(record);
+          const movement = {id:"purchase-"+record.id,movementType:"purchase",materialId:record.materialId,materialName:record.materialName||"",quantityMetres:Number(record.totalMaterialMetres||0),sourceId:record.id,sourceType:"purchase",movementDate:record.purchaseDate||new Date().toISOString().slice(0,10),notes:"Purchase from "+(record.supplierName||"supplier"),createdAt:previous?(previous.createdAt||new Date().toISOString()):new Date().toISOString(),updatedAt:new Date().toISOString()};
+          movements.put(movement);
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:previous?"updated":"created",section:"purchases",recordId:String(record.id),recordLabel:String(record.materialName||record.id),timestamp:new Date().toISOString()});
         };
-        movements.put(movement);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: previous ? "updated" : "created",
-          section: "purchases",
-          recordId: String(record.id),
-          recordLabel: String(record.materialName || record.id),
-          timestamp: new Date().toISOString()
-        });
+        allocationRequest.onerror=()=>{transaction.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
       };
-      previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the existing purchase."));
-      transaction.oncomplete = () => {
-        resolve(result);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be saved."));
-      transaction.onabort = () => reject(transaction.error || new Error("Purchase and stock update was cancelled."));
+      previousRequest.onerror=()=>reject(previousRequest.error||new Error("Could not check the existing purchase."));
+      transaction.oncomplete=()=>{resolve(record);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      transaction.onerror=()=>reject(transaction.error||new Error("Purchase and stock could not be saved."));
+      transaction.onabort=()=>reject(transaction.error||new Error("Purchase update was cancelled."));
     });
   }
 
   async function removePurchaseWithStock(purchaseId) {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
-      const purchases = transaction.objectStore("purchases");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const request = purchases.get(purchaseId);
-      request.onsuccess = () => {
-        const previous = request.result;
-        if (!previous) { transaction.abort(); reject(new Error("Purchase not found.")); return; }
-        purchases.delete(purchaseId);
-        movements.delete("purchase-" + purchaseId);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: "deleted",
-          section: "purchases",
-          recordId: String(purchaseId),
-          recordLabel: String(previous.materialName || purchaseId),
-          timestamp: new Date().toISOString()
-        });
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["purchases","purchaseAllocations","stockMovements","activityLog"],"readwrite");
+      const purchases=tx.objectStore("purchases"),allocations=tx.objectStore("purchaseAllocations"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog");
+      const request=purchases.get(purchaseId);
+      request.onsuccess=()=>{
+        const previous=request.result;
+        if(!previous){tx.abort();reject(new Error("Purchase not found."));return;}
+        const allocationRequest=allocations.getAll();
+        allocationRequest.onsuccess=()=>{
+          if((allocationRequest.result||[]).some(a=>a.purchaseId===purchaseId)){tx.abort();reject(new Error("This purchase has Job Card allocations. Remove or adjust those allocations before deleting the purchase."));return;}
+          purchases.delete(purchaseId);movements.delete("purchase-"+purchaseId);
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"deleted",section:"purchases",recordId:String(purchaseId),recordLabel:String(previous.materialName||purchaseId),timestamp:new Date().toISOString()});
+        };
+        allocationRequest.onerror=()=>{tx.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
       };
-      request.onerror = () => reject(request.error || new Error("Could not find the purchase."));
-      transaction.oncomplete = () => {
-        resolve(purchaseId);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be deleted."));
-      transaction.onabort = () => reject(transaction.error || new Error("Purchase deletion was cancelled."));
+      request.onerror=()=>reject(request.error||new Error("Could not find the purchase."));
+      tx.oncomplete=()=>{resolve(purchaseId);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("Purchase and stock could not be deleted."));
+      tx.onabort=()=>reject(tx.error||new Error("Purchase deletion was cancelled."));
     });
   }
-
 
   async function updateJobCardWithLinkedNumber(jobCard) {
     if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) {
