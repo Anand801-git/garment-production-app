@@ -98,13 +98,21 @@ jobWorkRejectionLoss+=rejected*(embroideryRate+handworkRate);
 });
 const acceptedPieces=Number(job.completion?.acceptedPieces||0);
 const componentRejections=new Map();
+const finalProcessByComponent=new Map();
 linkedWork.filter(work=>!work.isRework&&!work.cancelled).forEach(work=>{
-const key=Number(work.componentIndex);
-const amount=sum((work.receipts||[]).filter(r=>r.qualityStatus==="Approved"||r.qualityStatus==="Needs rework"),r=>r.rejectedPieces);
-componentRejections.set(key,(componentRejections.get(key)||0)+amount);
+const key=Number(work.componentIndex);const previous=finalProcessByComponent.get(key);
+if(!previous||(work.createdAt||"")>(previous.createdAt||""))finalProcessByComponent.set(key,work);
+});
+const finalProcessWorkIds=new Set();
+finalProcessByComponent.forEach((latest,key)=>{
+const processName=String(latest.process||"").trim().toLowerCase();
+const finalWorks=linkedWork.filter(work=>!work.isRework&&!work.cancelled&&Number(work.componentIndex)===key&&String(work.process||"").trim().toLowerCase()===processName);
+finalWorks.forEach(work=>finalProcessWorkIds.add(work.id));
+const amount=sum(finalWorks,r=>sum((r.receipts||[]).filter(receipt=>receipt.qualityStatus==="Approved"||receipt.qualityStatus==="Needs rework"),receipt=>receipt.rejectedPieces));
+componentRejections.set(key,amount);
 });
 const grossRejected=Math.min(Number(job.plannedPieces||0),Math.max(0,...componentRejections.values()));
-const reworkAccepted=sum(linkedWork.filter(w=>w.isRework),w=>sum(w.receipts||[],r=>r.reworkAutoAccepted?r.acceptedPieces:(r.qualityStatus==="Approved"?r.acceptedPieces:0)));
+const reworkAccepted=sum(linkedWork.filter(w=>w.isRework&&finalProcessWorkIds.has(w.parentWorkOrderId)),w=>sum(w.receipts||[],r=>r.reworkAutoAccepted?r.acceptedPieces:(r.qualityStatus==="Approved"?r.acceptedPieces:0)));
 const processRejectedPieces=Math.max(0,grossRejected-reworkAccepted);
 const manualFinalRejectedPieces=Math.max(0,Number(job.completion?.manualFinalRejectedPieces||0));
 const rejectedPieces=Math.min(Number(job.plannedPieces||0),processRejectedPieces+manualFinalRejectedPieces);
