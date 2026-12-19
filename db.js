@@ -354,6 +354,7 @@
         request.onsuccess=()=>{
           const allRows=request.result||[];
           const rows=allRows.filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
+          if(movement&&movement.movementType==="consumption"&&[...rows,...additions].some(a=>String(a.materialId)!==String(movement.materialId))){tx.abort();reject(new Error("Every purchase allocated to this component must match the material being consumed."));return;}
           const purchaseTotals=new Map();for(const a of additions){if(!a.id||!a.purchaseId||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){tx.abort();reject(new Error("Each new allocation must have a purchase and positive whole-piece quantity."));return;}purchaseTotals.set(a.purchaseId,(purchaseTotals.get(a.purchaseId)||0)+Number(a.allocatedQuantity));}
           if(additions.some(a=>a.jobCardId!==record.jobCardId||Number(a.componentIndex)!==Number(record.componentIndex))){tx.abort();reject(new Error("Purchase allocation must match this Job Card component."));return;}
           if(additions.length){const pReq=tx.objectStore("purchases").getAll();pReq.onsuccess=()=>{for(const [id,q] of purchaseTotals){const purchase=(pReq.result||[]).find(p=>p.id===id),used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(!purchase||used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}}};pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};}
@@ -392,6 +393,8 @@
         const totals = new Map();
         for (const a of rows) {
           if (!a.id || !a.purchaseId || !Number.isSafeInteger(Number(a.allocatedQuantity)) || Number(a.allocatedQuantity) < 1) { fail("Each allocation needs a valid purchase and positive whole-piece quantity."); return; }
+          if (a.jobCardId !== jobCard.id || Number(a.componentIndex) !== Number(workOrder.componentIndex)) { fail("Every purchase allocation must belong to the new Job Card component."); return; }
+          if (movement && movement.movementType === "consumption" && String(a.materialId) !== String(movement.materialId)) { fail("Every selected purchase must match the material being consumed for this component."); return; }
           totals.set(a.purchaseId, (totals.get(a.purchaseId) || 0) + Number(a.allocatedQuantity));
         }
         for (const [purchaseId, quantity] of totals) {
