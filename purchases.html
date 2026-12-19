@@ -121,6 +121,18 @@ finally{button.disabled=false}
 });
 function resetPurchase(){editingPurchaseId=null;$("purchaseForm").reset();$("purchaseDate").value=today();$("purchaseQuantity").value="1";$("cutPerPiece").value="0";$("unitRate").value="0";$("purchaseUnit").value="metre";$("purchaseCategory").value="";$("purchaseJobCard").value="";populatePurchaseComponents();$("purchaseFormTitle").textContent="Record material purchase";$("savePurchase").textContent="Save purchase";$("cancelPurchase").classList.remove("visible");updatePurchasePreview()}
 $("cancelPurchase").addEventListener("click",()=>{resetPurchase();$("purchaseMessage").className="message"});
+$("showAddMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=false;$("quickMaterialName").focus()});
+$("cancelQuickMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";});
+$("saveQuickMaterial").addEventListener("click",async()=>{
+const name=$("quickMaterialName").value.trim(),purchaseCategory=$("quickPurchaseCategory").value,unit=$("quickMaterialUnit").value;
+if(!name||!purchaseCategory||!unit){message("purchaseMessage","Enter the material name, garment category and unit.","error");return}
+if(materials.some(m=>m.materialName.trim().toLowerCase()===name.toLowerCase())){message("purchaseMessage","A material with this name already exists.","error");return}
+const now=new Date().toISOString(),record={id:crypto.randomUUID?crypto.randomUUID():"mat-"+Date.now(),materialName:name,category:"Fabric",purchaseCategory,unit,openingQuantity:0,minimumQuantity:0,notes:"",createdAt:now,updatedAt:now};
+const button=$("saveQuickMaterial");button.disabled=true;
+try{await window.GarmentDB.add("materials",record);await loadMaterialOptions();const row=[...$("purchaseItems").children].at(-1),select=row?.querySelector("select");if(select){select.replaceChildren(new Option("Select material",""));materials.forEach(m=>select.add(new Option(m.materialName+" ("+m.unit+")",m.id)));select.value=record.id;const itemIndex=[...$("purchaseItems").children].indexOf(row);if(purchaseItems[itemIndex]){purchaseItems[itemIndex].materialId=record.id;purchaseItems[itemIndex].category=purchaseCategory;const selects=row.querySelectorAll("select");if(selects[1])selects[1].value=purchaseCategory;}}
+$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";message("purchaseMessage","Material added and selected for the last purchase item.","ok");updatePurchasePreview();
+}catch(error){message("purchaseMessage","Could not add material: "+error.message,"error")}finally{button.disabled=false}
+});
 function updateExpenseAmount(){const quantity=Number($("expenseQuantity").value)||0,rate=Number($("expenseRate").value)||0;const amount=Number((quantity*rate).toFixed(2));$("expenseAmount").value=String(amount);$("expenseAmountDisplay").textContent=money(amount)}
 $("expenseQuantity").addEventListener("input",updateExpenseAmount);$("expenseRate").addEventListener("input",updateExpenseAmount);
 function resetExpense(){editingExpenseId=null;$("expenseForm").reset();$("expenseDate").value=today();$("expenseQuantity").value="";$("expenseRate").value="";$("expenseVendor").value="";updateExpenseAmount();$("expenseFormTitle").textContent="Record other expense";$("saveExpense").textContent="Save expense";$("cancelExpense").classList.remove("visible")}
