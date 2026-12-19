@@ -240,6 +240,13 @@ try{await GarmentDB.updateJobCardWithLinkedNumber({...j,jobCardNumber,jobDate:da
 catch(error){message("Could not update Job Card details: "+error.message,"error");}
 });
 card.append(editJobButton);
+const deleteJobButton=node("button","danger","Delete Job Card (if unused)");deleteJobButton.type="button";deleteJobButton.style.marginTop="10px";
+deleteJobButton.addEventListener("click",async()=>{
+if(!confirm("Permanently delete Job Card "+j.jobCardNumber+"? This is allowed only when it has no linked challans, purchases, allocations, costing or stock records. This cannot be undone."))return;
+try{await GarmentDB.removeUnusedJobCard(j.id);await refresh();message("Unused Job Card "+j.jobCardNumber+" was permanently deleted.","ok");}
+catch(error){message("Job Card was not deleted: "+error.message,"error");}
+});
+card.append(deleteJobButton);
 card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.components||[]).length+" components"));
 if(j.notes)card.append(node("div","meta",j.notes));
 const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut+(c.optional?" · Optional":""))));card.append(chips);

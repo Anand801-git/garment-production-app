@@ -199,6 +199,64 @@
     });
   }
 
+  async function removeUnusedJobCard(jobCardId) {
+    if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const linkedStores = ["workOrders", "purchases", "costing", "approvals", "purchaseAllocations", "stockMovements", "production"];
+      const transaction = db.transaction(["jobCards", ...linkedStores, "activityLog"], "readwrite");
+      const jobs = transaction.objectStore("jobCards");
+      const logs = transaction.objectStore("activityLog");
+      let failure = null;
+      let completed = false;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { transaction.abort(); } catch (_) { reject(failure); }
+      };
+      const jobRequest = jobs.get(jobCardId);
+      jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not find the Job Card."));
+      jobRequest.onsuccess = () => {
+        const job = jobRequest.result;
+        if (!job) { fail(new Error("This Job Card could not be found. Refresh the page and try again.")); return; }
+        if (job.status === "completed") {
+          fail(new Error("A completed Job Card cannot be deleted because it may have added accepted pieces to finished stock. Keep it in history or use the correction/reopen process."));
+          return;
+        }
+        let pending = linkedStores.length;
+        const checkDone = () => {
+          if (--pending !== 0 || failure) return;
+          jobs.delete(jobCardId);
+          logs.add({
+            id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+            action: "deleted",
+            section: "jobCards",
+            recordId: String(jobCardId),
+            recordLabel: String(job.jobCardNumber || jobCardId),
+            timestamp: new Date().toISOString(),
+            notes: "Unused Job Card permanently deleted; no linked production, purchase, costing or stock records were found."
+          });
+        };
+        linkedStores.forEach(storeName => {
+          const request = transaction.objectStore(storeName).getAll();
+          request.onerror = () => fail(request.error || new Error("Could not verify linked " + storeName + " records."));
+          request.onsuccess = () => {
+            if (failure) return;
+            const linked = (request.result || []).filter(record => record && String(record.jobCardId) === String(jobCardId));
+            if (linked.length) {
+              fail(new Error("This Job Card cannot be deleted because it has linked " + storeName + " records. Cancel it instead so its production history is preserved."));
+              return;
+            }
+            checkDone();
+          };
+        });
+      };
+      transaction.oncomplete = () => { completed = true; resolve(true); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error)); };
+      transaction.onerror = () => { if (!failure) reject(transaction.error || new Error("The Job Card could not be deleted safely.")); };
+      transaction.onabort = () => { if (!completed) reject(failure || transaction.error || new Error("Job Card deletion was cancelled.")); };
+    });
+  }
+
   async function updateJobCardWithLinkedNumber(jobCard) {
     if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) {
       throw new Error("A Job Card and its number are required.");
@@ -632,7 +690,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
