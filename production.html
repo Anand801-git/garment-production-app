@@ -401,6 +401,19 @@ if(Number(w.additionalFixedCharge||0)>0)costBits.push("Additional fixed ₹"+w.a
 card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")));
 }
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
+if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!(w.receipts||[]).length){
+const cancelButton=node("button","danger","Cancel dispatch and reverse stock");cancelButton.type="button";cancelButton.style.marginTop="10px";
+cancelButton.addEventListener("click",async()=>{
+const reason=window.prompt("Why are you cancelling this dispatch? This reason will be saved in Activity History.");
+if(reason===null)return;
+if(!reason.trim()){message("Please enter a cancellation reason.","error");return;}
+if(!confirm("Cancel this dispatch? Its material deduction will be reversed and the dispatch will remain in history."))return;
+try{await GarmentDB.cancelWorkOrderWithStock(w.id,reason.trim());await refresh();message("Dispatch cancelled and material deduction reversed.","ok");}
+catch(err){message("Could not cancel dispatch: "+err.message,"error");}
+});
+card.append(cancelButton);
+}
+
 if(w.isRework){
 const parent=state.workOrders.find(item=>item.id===w.parentWorkOrderId);
 const parentReceipt=parent?.receipts?.find(item=>item.id===w.parentReceiptId);
