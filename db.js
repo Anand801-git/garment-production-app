@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 5;
+  const DB_VERSION = 6;
 
   const STORE_NAMES = [
     "production",
@@ -41,6 +41,9 @@
             db.createObjectStore(storeName, { keyPath: "id" });
           }
         });
+        if (!db.objectStoreNames.contains("backupSnapshots")) {
+          db.createObjectStore("backupSnapshots", { keyPath: "id" });
+        }
       };
 
       request.onsuccess = () => {
@@ -125,7 +128,10 @@
         logs.add(log);
       };
       previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the previous record."));
-      transaction.oncomplete = () => resolve(result);
+      transaction.oncomplete = () => {
+        resolve(result);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("The change could not be saved."));
       transaction.onabort = () => reject(transaction.error || new Error("The change was cancelled."));
     }));
@@ -169,7 +175,10 @@
         });
       };
       previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the existing purchase."));
-      transaction.oncomplete = () => resolve(result);
+      transaction.oncomplete = () => {
+        resolve(result);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be saved."));
       transaction.onabort = () => reject(transaction.error || new Error("Purchase and stock update was cancelled."));
     });
@@ -198,7 +207,10 @@
         });
       };
       request.onerror = () => reject(request.error || new Error("Could not find the purchase."));
-      transaction.oncomplete = () => resolve(purchaseId);
+      transaction.oncomplete = () => {
+        resolve(purchaseId);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be deleted."));
       transaction.onabort = () => reject(transaction.error || new Error("Purchase deletion was cancelled."));
     });
@@ -247,7 +259,10 @@
         });
       };
       existingRequest.onerror = () => reject(existingRequest.error || new Error("Could not check the dispatch."));
-      transaction.oncomplete = () => resolve(record);
+      transaction.oncomplete = () => {
+        resolve(record);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("Dispatch and material deduction could not be saved together."));
       transaction.onabort = () => reject(transaction.error || new Error("Dispatch and material deduction were cancelled."));
     });
@@ -307,7 +322,10 @@
         });
       };
       request.onerror = () => reject(request.error || new Error("Could not find the dispatch."));
-      transaction.oncomplete = () => resolve(true);
+      transaction.oncomplete = () => {
+        resolve(true);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("Dispatch cancellation and stock reversal failed."));
       transaction.onabort = () => reject(transaction.error || new Error("Dispatch cancellation was stopped."));
     });
@@ -322,6 +340,51 @@
     return navigator.storage.estimate();
   }
 
+
+
+  async function getAutomaticBackupStatus() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction("backupSnapshots", "readonly");
+      const request = transaction.objectStore("backupSnapshots").getAll();
+      request.onsuccess = () => {
+        const rows = (request.result || []).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        resolve({ latest: rows[0] || null, count: rows.length });
+      };
+      request.onerror = () => reject(request.error || new Error("Could not read automatic backup status."));
+    });
+  }
+
+  async function maybeCreateAutomaticBackup(force) {
+    const prefs = await get("settings", "app-preferences");
+    const days = [1, 7, 14, 30].includes(Number(prefs && prefs.automaticBackupDays)) ? Number(prefs.automaticBackupDays) : 1;
+    const status = await getAutomaticBackupStatus();
+    const now = Date.now();
+    const last = status.latest && new Date(status.latest.createdAt).getTime();
+    if (!force && Number.isFinite(last) && now - last < days * 24 * 60 * 60 * 1000) return status.latest;
+    const backup = await exportAll();
+    const snapshot = {
+      id: "auto-backup-" + new Date().toISOString().replace(/[^0-9]/g, ""),
+      createdAt: new Date().toISOString(),
+      recordCount: Object.values(backup.stores).reduce((sum, rows) => sum + rows.length, 0),
+      backup
+    };
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction("backupSnapshots", "readwrite");
+      const store = transaction.objectStore("backupSnapshots");
+      store.put(snapshot);
+      const allRequest = store.getAll();
+      allRequest.onsuccess = () => {
+        const rows = (allRequest.result || []).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        rows.slice(10).forEach(row => store.delete(row.id));
+      };
+      allRequest.onerror = () => reject(allRequest.error || new Error("Could not maintain automatic backup history."));
+      transaction.oncomplete = () => resolve(snapshot);
+      transaction.onerror = () => reject(transaction.error || new Error("Automatic backup could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("Automatic backup was cancelled."));
+    });
+  }
 
   async function exportAll() {
     const db = await openDatabase();
@@ -381,7 +444,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
@@ -389,5 +452,6 @@
     requestPersistentStorage().then(result => {
       if (result.supported && !result.granted) console.warn("Persistent storage was not granted. Please keep separate backups.");
     }).catch(error => console.warn("Could not request persistent storage:", error));
+    maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup check failed:", error));
   });
 })();

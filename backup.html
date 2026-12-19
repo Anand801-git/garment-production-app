@@ -54,6 +54,11 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 <p class="hint" style="margin-top:10px">The app can record when a download was started, but it cannot verify that your browser finished saving the file or that you copied it elsewhere. Keep the downloaded file safe yourself.</p>
 </section>
 <section class="panel">
+<h3>Automatic local snapshots</h3>
+<div class="backup-reminder"><h3 id="automaticBackupTitle">Checking automatic backup status…</h3><p id="automaticBackupText">Checking saved snapshots on this device.</p></div>
+<p class="hint">The app keeps up to 10 recent automatic snapshots in this browser. These are useful for recovery from an app mistake, but they are not a substitute for downloading a backup file to another device or safe location.</p>
+</section>
+<section class="panel">
 <h3>2. Restore from a backup</h3>
 <p>Choose a backup file created by this app. The app will check the file before replacing any current records.</p>
 <input id="backupFile" type="file" accept=".json,application/json">
@@ -119,8 +124,22 @@ try{await GarmentDB.restoreAll(selectedBackup);showMessage("Restore completed su
 catch(error){showMessage("Restore failed: "+error.message,"error");$("restoreButton").disabled=false;}
 finally{$("restoreButton").textContent="Restore selected backup";}
 });
+async function renderAutomaticBackupStatus(){
+try{
+const status=await GarmentDB.getAutomaticBackupStatus();
+const prefs=await GarmentDB.get("settings","app-preferences");
+const days=prefs&&[1,7,14,30].includes(Number(prefs.automaticBackupDays))?Number(prefs.automaticBackupDays):1;
+const title=$("automaticBackupTitle"),detail=$("automaticBackupText");
+if(!status.latest){title.textContent="No automatic snapshot saved yet";title.className="due";detail.textContent="A snapshot will be created when the app opens or after a record is saved.";return;}
+const date=new Date(status.latest.createdAt),due=new Date(date.getTime()+days*86400000);
+title.textContent="Latest automatic snapshot: "+date.toLocaleString();
+title.className="fresh";
+detail.textContent=status.latest.recordCount+" records saved · "+status.count+" snapshot(s) retained · Next scheduled snapshot when due after "+due.toLocaleString()+".";
+}catch(error){$("automaticBackupTitle").textContent="Automatic backup status unavailable";$("automaticBackupText").textContent=error.message;}
+}
 renderBackupReminder();
 refreshCounts();
+renderAutomaticBackupStatus();
 </script>
 </body>
 </html>
