@@ -72,33 +72,36 @@ function calculate(job){
 const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
 const materialCost=sum(linkedPurchases,p=>p.totalAmount);
-let embroidery=0,zircon=0,handwork=0,extras=0;
-linkedWork.forEach(work=>{
-const approvedReceipts=(work.receipts||[]).filter(r=>r.qualityStatus==="Approved");
-const accepted=sum(approvedReceipts,r=>r.acceptedPieces);
-const parent=work.isRework?linkedWork.find(w=>w.id===work.parentWorkOrderId):null;
-const embroideryRate=safeNumber(work.embroideryRatePerAcceptedPiece??parent?.embroideryRatePerAcceptedPiece);
-const zirconReady=work.workflowPath!=="separate_zircon"||(work.scanApproval==="Approved"&&work.sampleApproval==="Approved"&&!!work.scanPhoto?.dataUrl&&!!work.samplePhoto?.dataUrl);
-const zirconCount=zirconReady&&approvedReceipts.length?safeNumber(work.zirconStoneCount):0;
-const zirconRate=safeNumber(work.zirconRatePerStone??parent?.zirconRatePerStone);
-const handworkRate=safeNumber(work.handworkRatePerAcceptedPiece??parent?.handworkRatePerAcceptedPiece);
-const fixed=approvedReceipts.length?safeNumber(work.additionalFixedCharge):0;
-embroidery+=accepted*embroideryRate;
-zircon+=zirconCount*zirconRate;
-handwork+=accepted*handworkRate;
-extras+=fixed;
+let embroidery=0,zircon=0,handwork=0,extras=0,jobWorkRejectionLoss=0;
+linkedWork.filter(work=>!work.isRework&&!work.cancelled).forEach(work=>{
+const reviewed=(work.receipts||[]).filter(r=>r.qualityStatus==="Approved"||r.qualityStatus==="Needs rework");
+const accepted=sum(reviewed,r=>r.acceptedPieces),rejected=sum(reviewed,r=>r.rejectedPieces);
+const embroideryRate=safeNumber(work.embroideryRatePerAcceptedPiece);
+const zirconReady=work.workflowPath!=="separate_zircon"||(work.scanApproval==="Approved"&&!!work.scanPhoto?.dataUrl);
+const zirconCount=zirconReady&&reviewed.length?safeNumber(work.zirconStoneCount):0;
+const zirconRate=safeNumber(work.zirconRatePerStone);
+const handworkRate=safeNumber(work.handworkRatePerAcceptedPiece);
+const fixed=reviewed.length?safeNumber(work.additionalFixedCharge):0;
+embroidery+=accepted*embroideryRate;zircon+=zirconCount*zirconRate;handwork+=accepted*handworkRate;extras+=fixed;
+jobWorkRejectionLoss+=rejected*(embroideryRate+handworkRate);
 });
 const acceptedPieces=Number(job.completion?.acceptedPieces||0);
+const componentRejections=new Map();
+linkedWork.filter(work=>!work.isRework&&!work.cancelled).forEach(work=>{
+const key=Number(work.componentIndex);
+const amount=sum((work.receipts||[]).filter(r=>r.qualityStatus==="Approved"||r.qualityStatus==="Needs rework"),r=>r.rejectedPieces);
+componentRejections.set(key,(componentRejections.get(key)||0)+amount);
+});
+const grossRejected=Math.min(Number(job.plannedPieces||0),Math.max(0,...componentRejections.values()));
+const reworkAccepted=sum(linkedWork.filter(w=>w.isRework),w=>sum(w.receipts||[],r=>r.reworkAutoAccepted?r.acceptedPieces:(r.qualityStatus==="Approved"?r.acceptedPieces:0)));
+const rejectedPieces=Math.max(0,grossRejected-reworkAccepted);
+const materialRejectionLoss=(acceptedPieces+rejectedPieces)>0?materialCost*rejectedPieces/(acceptedPieces+rejectedPieces):0;
 const extraHeads=readExtraHeads();
 const additionalHeadsTotal=extraHeads.dupJob+extraHeads.dupLace+extraHeads.dupDmd+extraHeads.other;
 const totalJobWork=embroidery+zircon+handwork+extras+additionalHeadsTotal;
 const totalCost=materialCost+totalJobWork;
 const costPerAccepted=acceptedPieces>0?totalCost/acceptedPieces:0;
-const grossRejected=sum(linkedWork.filter(w=>!w.isRework),w=>sum(w.receipts||[],r=>r.rejectedPieces));
-const reworkAccepted=sum(linkedWork.filter(w=>w.isRework),w=>getAccepted(w));
-const rejectedPieces=Math.max(0,grossRejected-reworkAccepted);
-const rejectionLoss=(acceptedPieces+rejectedPieces)>0?materialCost*rejectedPieces/(acceptedPieces+rejectedPieces):0;
-return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,rejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,calculatedAt:new Date().toISOString()};
+return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,calculatedAt:new Date().toISOString()};
 }
 function renderSaved(){
 const box=$("savedList");box.replaceChildren();
@@ -133,8 +136,8 @@ const rows=[
 ];
 const body=$("costRows");body.replaceChildren();
 rows.forEach(row=>{const tr=document.createElement("tr");row.forEach((value,index)=>{const cell=document.createElement(index===0?"th":"td");cell.textContent=index===2?money(value):String(value);tr.append(cell)});body.append(tr)});
-$("rejectionNote").textContent="Rejected pieces before rework: "+c.rejectedPieces+". Rework accepted quantity is deducted from this figure. Material rejection loss is estimated as the rejected share of linked material cost. The full material cost remains included in total lot cost and cost per accepted suit.";
-$("rejectionLoss").textContent=money(c.rejectionLoss)+" estimated material loss, shown separately. It is already included in the full material cost allocated across accepted suits.";
+$("rejectionNote").textContent="Final rejected suit quantity: "+c.rejectedPieces+". Rework returns are accepted automatically; failed or unreturned pieces remain rejected. When the same suit has rejected components in more than one process, the costing uses the highest component rejection count rather than adding component counts.";
+$("rejectionLoss").textContent="Material loss: "+money(c.materialRejectionLoss)+" (absorbed into accepted suits) · Job-work rejection loss: "+money(c.jobWorkRejectionLoss)+" (separate). Rework returns do not create an extra job-work charge.";
 renderHistory(job);
 const existing=snapshots.find(s=>s.jobCardId===job.id);
 $("saveCosting").disabled=!(c.acceptedPieces>0)||existing?.status==="approved";
