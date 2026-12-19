@@ -183,7 +183,7 @@
       <div class="dashboard">
         <div class="card"><a href="./production.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🏭</div><h3>Production Management</h3><p>Manage the Design Library, Vendor Register, Job Cards, component dispatches, receipts and production records.</p></a></div>
         <div class="card"><a href="./materials.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🧵</div><h3>Material Management</h3><p>Manage fabrics, accessories and opening quantities.</p></a></div>
-        <div class="card"><a href="./stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📦</div><h3>Material Stock Register</h3><p>View available material balances, estimated suit capacity and low-stock alerts.</p></a></div>
+        <div class="card"><a href="./stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📦</div><h3>Material Stock Register</h3><p>View material balances, estimated suit capacity and stock movements.</p></a></div>
         <div class="card"><a href="./settings.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">⚙️</div><h3>Settings & Preferences</h3><p>Set your business display name and backup reminder frequency.</p></a></div>
       </div>
     </section>
@@ -267,22 +267,14 @@
           const vendorBalance=data.workOrders.reduce((total,work)=>{const received=(work.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0);return total+Math.max(0,Number(work.sentPieces||0)-received);},0);
           const accepted=data.jobCards.filter(job=>job.status==="completed").reduce((total,job)=>total+Math.max(0,Number(job.completion?.acceptedPieces||0)),0);
           const qualityCount=data.workOrders.reduce((total,work)=>total+(work.receipts||[]).filter(receipt=>!receipt.qualityStatus||receipt.qualityStatus==="Pending review"||(receipt.qualityStatus==="Needs rework"&&!receipt.reworkDispatchId)).length,0);
-          const zirconCount=data.workOrders.filter(work=>work.workflowPath==="separate_zircon"&&(work.scanApproval!=="Approved"||work.sampleApproval!=="Approved")).length;
+          const zirconCount=data.workOrders.filter(work=>work.workflowPath==="separate_zircon"&&work.scanApproval!=="Approved").length;
           const costingCount=data.costing.filter(cost=>!cost.status||cost.status==="draft"||cost.status==="needs_changes").length;
-          const lowStock=data.materials.filter(material=>{
-            const rows=data.purchases.filter(purchase=>purchase.materialId===material.id);
-            const isMetre=String(material.unit||"").toLowerCase()==="metre";
-            const bought=isMetre?rows.reduce((sum,purchase)=>sum+Number(purchase.totalMaterialMetres??(Number(purchase.quantity||0)*Number(purchase.cutPerPiece||0))),0):0;
-            const available=(Number(material.openingQuantity)||0)+bought;
-            return available<=Number(material.minimumQuantity||0);
-          }).length;
           const approved=data.costing.filter(cost=>cost.status==="approved"&&Number(cost.costPerAccepted)>0);
           const average=approved.length?approved.reduce((sum,cost)=>sum+Number(cost.costPerAccepted),0)/approved.length:null;
           set("metricOpenJobs",openJobs.length);
           set("metricVendorPieces",vendorBalance.toLocaleString("en-IN"));
           set("metricAccepted",accepted.toLocaleString("en-IN"));
           set("metricApprovals",qualityCount+zirconCount+costingCount);
-          set("metricLowStock",lowStock);
           set("metricAverageCost",average===null?"—":money(average));
           if(status){status.className="overview-status";status.textContent="Updated "+new Date().toLocaleString("en-IN")+". Counts are calculated from locally saved records.";}
         }catch(error){if(status){status.className="overview-status error";status.textContent="Could not load the business summary: "+error.message;}}
@@ -300,13 +292,16 @@
       if(!target)return;
       (async()=>{
         try{
+          const automatic=await GarmentDB.getAutomaticBackupStatus();
+          if(automatic.latest){target.textContent="Latest automatic snapshot: "+new Date(automatic.latest.createdAt).toLocaleDateString("en-IN")+" ("+automatic.latest.recordCount+" records). ";}
+          else{target.textContent="Automatic local snapshot will be created when due. ";}
           const stamp=localStorage.getItem("garmentProductionLastBackupDownload");
           let interval=7;
           if(window.GarmentDB){const prefs=await GarmentDB.get("settings","app-preferences");if(prefs&&[7,14,30].includes(Number(prefs.backupReminderDays)))interval=Number(prefs.backupReminderDays);}
-          if(!stamp){target.textContent="Backup reminder: no backup download recorded yet. Open Backup & Restore to create one.";}
+          if(!stamp){target.textContent+="Separate download: no backup recorded yet. Open Backup & Restore to create one.";}
           else{
             const date=new Date(stamp),due=new Date(date.getTime()+interval*24*60*60*1000),now=new Date();
-            target.textContent=now>=due?"Backup reminder: a fresh backup is due. ":"Last backup download started: "+date.toLocaleDateString("en-IN")+". ";
+            target.textContent+="Separate download: "+(now>=due?"a fresh backup is due. ":"last started "+date.toLocaleDateString("en-IN")+". ");
           }
         }catch(error){target.textContent="Backup reminder: check Backup & Restore for your latest backup status. ";}
         const link=document.createElement("a");link.href="./backup.html";link.textContent="Open Backup & Restore →";link.style.cssText="color:#24617e;font-weight:bold;text-decoration:none";target.append(link);
