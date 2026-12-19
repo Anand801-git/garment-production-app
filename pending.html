@@ -44,8 +44,9 @@ try{
 const [jobs,works,costings]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
 const outstanding=works.filter(w=>!w.cancelled).map(w=>{
 const received=sumReceipts(w,"receivedPieces");
-const reworkSent=w.isRework?0:works.filter(child=>child.isRework&&child.parentWorkOrderId===w.id).reduce((total,child)=>total+Number(child.sentPieces||0),0);
-return {...w,received:received+reworkSent};
+// Original dispatch balance and rework balance are separate physical locations.
+// Do not subtract rework dispatches from the original vendor's balance.
+return {...w,received};
 }).filter(w=>Number(w.sentPieces||0)-w.received>0);
 const quality=[];
 const zircon=[];
