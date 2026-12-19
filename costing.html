@@ -140,7 +140,7 @@ catch(error){showMessage("Could not save purchase exception: "+error.message,"er
 function renderPurchaseVerification(job,calculation){
 const box=$("purchaseVerification");box.replaceChildren();
 const heading=document.createElement("strong");heading.textContent="Purchase verification";box.append(heading);
-if(!calculation.purchaseIssues.length){box.append(node("div","meta","No required components need material purchases."));return;}
+if(!calculation.purchaseIssues.length){const empty=document.createElement("div");empty.className="meta";empty.textContent="No required components need material purchases.";box.append(empty);return;}
 calculation.purchaseIssues.forEach(issue=>{
 const row=document.createElement("div");row.className="meta";row.style.marginTop="8px";
 row.textContent=issue.componentName+" · "+issue.materialName+" — Required "+issue.requiredMetres.toFixed(3)+" m; linked purchase "+issue.purchasedMetres.toFixed(3)+" m.";
