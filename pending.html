@@ -42,17 +42,20 @@ function fillEmpty(id,text){$(id).replaceChildren(el("div","empty",text));}
 async function load(){
 try{
 const [jobs,works,costings]=await Promise.all([GarmentDB.getAll("jobCards"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("costing")]);
-const openWorks=works.filter(w=>!w.isRework||w.parentWorkOrderId);
-const outstanding=openWorks.map(w=>({...w,received:sumReceipts(w,"receivedPieces")})).filter(w=>Number(w.sentPieces||0)-w.received>0);
+const outstanding=works.filter(w=>!w.cancelled).map(w=>{
+const received=sumReceipts(w,"receivedPieces");
+const reworkSent=w.isRework?0:works.filter(child=>child.isRework&&child.parentWorkOrderId===w.id).reduce((total,child)=>total+Number(child.sentPieces||0),0);
+return {...w,received:received+reworkSent};
+}).filter(w=>Number(w.sentPieces||0)-w.received>0);
 const quality=[];
 const zircon=[];
 works.forEach(w=>{
 (w.receipts||[]).forEach(r=>{if(!r.qualityStatus||r.qualityStatus==="Pending review"||(r.qualityStatus==="Needs rework"&&!r.reworkDispatchId))quality.push({work:w,receipt:r});});
-if(w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved")){
+if(!w.isRework&&w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||w.sampleApproval!=="Approved")){
 zircon.push(w);
 }
 });
-const openJobs=jobs.filter(j=>j.status!=="completed");
+const openJobs=jobs.filter(j=>j.status!=="completed"&&j.status!=="cancelled");
 const pendingCosts=costings.filter(c=>!c.status||c.status==="draft"||c.status==="needs_changes");
 $("outstandingCount").textContent=String(outstanding.reduce((n,w)=>n+(Number(w.sentPieces||0)-w.received),0));
 $("qualityCount").textContent=String(quality.length);$("zirconCount").textContent=String(zircon.length);
