@@ -22,6 +22,12 @@
 <div class="notice">The reminder date is based on the last backup download started in this browser. The app cannot confirm that the file was successfully saved or copied. Keep your backup file somewhere safe.</div>
 </section>
 <section class="panel">
+<h3>Automatic local backup</h3>
+<p>The app saves a private backup snapshot inside this browser on this device. It checks the schedule when the app opens and after you save changes.</p>
+<div class="field"><label for="automaticBackupDays">Save an automatic backup every</label><select id="automaticBackupDays"><option value="1">Every day</option><option value="7">Every 7 days</option><option value="14">Every 14 days</option><option value="30">Every 30 days</option></select></div>
+<div class="notice">These automatic copies stay on this device. They do not protect you if browser data is cleared or the device is lost. Continue downloading a separate backup file and keeping it somewhere safe.</div>
+</section>
+<section class="panel">
 <h3>Business rules remain protected</h3><p>Garment categories remain fixed. Your component recipes, purchase calculations, Job Card workflow, rejection costing and approval rules are not changed by these preferences.</p>
 <div class="actions"><button id="saveButton" type="button">Save preferences</button><button id="resetButton" class="secondary" type="button">Restore default preferences</button></div>
 </section>
@@ -31,22 +37,23 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const SETTINGS_ID="app-preferences";
-const DEFAULTS={id:SETTINGS_ID,businessName:"Garment Production & Costing",backupReminderDays:7};
+const DEFAULTS={id:SETTINGS_ID,businessName:"Garment Production & Costing",backupReminderDays:7,automaticBackupDays:1};
 function message(text,type="ok"){$("message").textContent=text;$("message").className="message show "+type;}
 async function loadPreferences(){
-try{const saved=await GarmentDB.get("settings",SETTINGS_ID);const data={...DEFAULTS,...(saved||{})};$("businessName").value=data.businessName;$("backupReminderDays").value=String([7,14,30].includes(Number(data.backupReminderDays))?Number(data.backupReminderDays):7);}
+try{const saved=await GarmentDB.get("settings",SETTINGS_ID);const data={...DEFAULTS,...(saved||{})};$("businessName").value=data.businessName;$("backupReminderDays").value=String([7,14,30].includes(Number(data.backupReminderDays))?Number(data.backupReminderDays):7);$("automaticBackupDays").value=String([1,7,14,30].includes(Number(data.automaticBackupDays))?Number(data.automaticBackupDays):1);}
 catch(error){message("Could not load preferences: "+error.message,"error");}
 }
 async function savePreferences(useDefaults=false){
 const button=$("saveButton");button.disabled=true;
 try{
 const existing=await GarmentDB.get("settings",SETTINGS_ID);
-const record={...DEFAULTS,...(existing||{}),businessName:useDefaults?DEFAULTS.businessName:$("businessName").value.trim(),backupReminderDays:useDefaults?7:Number($("backupReminderDays").value),updatedAt:new Date().toISOString()};
+const record={...DEFAULTS,...(existing||{}),businessName:useDefaults?DEFAULTS.businessName:$("businessName").value.trim(),backupReminderDays:useDefaults?7:Number($("backupReminderDays").value),automaticBackupDays:useDefaults?1:Number($("automaticBackupDays").value),updatedAt:new Date().toISOString()};
 if(!record.businessName)throw new Error("Please enter a business display name.");
 if(record.businessName.length>60)throw new Error("The display name must be 60 characters or fewer.");
 if(![7,14,30].includes(record.backupReminderDays))throw new Error("Choose 7, 14 or 30 days for the reminder.");
+if(![1,7,14,30].includes(record.automaticBackupDays))throw new Error("Choose a valid automatic backup interval.");
 await GarmentDB.save("settings",record);
-$("businessName").value=record.businessName;$("backupReminderDays").value=String(record.backupReminderDays);
+$("businessName").value=record.businessName;$("backupReminderDays").value=String(record.backupReminderDays);$("automaticBackupDays").value=String(record.automaticBackupDays);
 message("Your preferences have been saved on this device.","ok");
 }catch(error){message("Could not save preferences: "+error.message,"error");}
 finally{button.disabled=false;}
