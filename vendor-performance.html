@@ -23,6 +23,7 @@
 <div class="filters">
 <div class="field"><label for="vendorFilter">Vendor</label><select id="vendorFilter"><option value="">All vendors</option></select></div>
 <div class="field"><label for="processFilter">Work process</label><select id="processFilter"><option value="">All processes</option></select></div>
+<div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div><div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
 </div>
 <div class="actions"><button id="exportButton" type="button" class="secondary">Download vendor report (CSV)</button><button id="refreshButton" type="button">Refresh records</button></div>
 <p class="hint">Acceptance rate uses only receipts marked Approved or Needs rework. Pending quality reviews are excluded from the reviewed-piece calculation.</p>
@@ -65,7 +66,7 @@ return {vendor,items,sent,got,accepted,rejected,reviewedQty,outstanding,rate:per
 }
 function currentRows(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
-const filtered=works.filter(w=>(!vendorId||String(w.vendorId)===vendorId)&&(!process||w.process===process));
+const filtered=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return (!vendorId||String(w.vendorId)===vendorId)&&(!process||w.process===process)&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);});
 const selectedVendors=vendorId?vendors.filter(v=>String(v.id)===vendorId):vendors;
 return selectedVendors.map(v=>summary(v,filtered.filter(w=>String(w.vendorId)===String(v.id)))).sort((a,b)=>b.sent-a.sent);
 }
@@ -87,7 +88,7 @@ function renderHistory(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
 const box=$("history");box.replaceChildren();
 if(!vendorId){box.append(node("div","empty","Choose a vendor above to view its dispatch and receipt history."));return;}
-const items=works.filter(w=>String(w.vendorId)===vendorId&&(!process||w.process===process)).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
+const items=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return String(w.vendorId)===vendorId&&(!process||w.process===process)&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
 if(!items.length){box.append(node("div","empty","No dispatch records found for this vendor and process."));return;}
 items.forEach(w=>{
 const card=node("article","work");card.append(node("strong","",(w.jobCardNumber||"Job Card")+" · "+(w.componentName||"Component")+" · CN "+(w.challanNumber||"—")));
@@ -113,6 +114,6 @@ const processes=[...new Set(works.map(w=>w.process).filter(Boolean))].sort();$("
 render();
 }catch(error){$("message").textContent="Could not load vendor history: "+error.message;$("message").className="message show error";}
 }
-$("vendorFilter").addEventListener("change",render);$("processFilter").addEventListener("change",render);$("refreshButton").addEventListener("click",load);$("exportButton").addEventListener("click",exportCsv);
+["vendorFilter","processFilter","fromDate","toDate"].forEach(id=>$(id).addEventListener("change",render));$("refreshButton").addEventListener("click",load);$("exportButton").addEventListener("click",exportCsv);
 load();
 </script></body></html>

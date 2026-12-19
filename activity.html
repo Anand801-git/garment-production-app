@@ -17,7 +17,7 @@
 <section class="intro"><h2>Who changed what and when?</h2><p>See when records were created, updated or deleted. This history starts from the moment this feature is installed; older changes cannot be recreated.</p></section>
 <div id="message" class="message"></div>
 <div class="stats"><div class="stat"><strong id="total">0</strong><span>Recorded changes</span></div><div class="stat"><strong id="today">0</strong><span>Changes today</span></div></div>
-<section class="panel"><div class="filters"><input id="search" type="search" placeholder="Search design, Job Card, material, vendor…"><select id="section"><option value="">All sections</option></select></div></section>
+<section class="panel"><div class="filters"><input id="search" type="search" placeholder="Search design, Job Card, material, vendor…"><select id="section"><option value="">All sections</option></select><select id="action"><option value="">All actions</option><option value="created">Created</option><option value="updated">Updated</option><option value="deleted">Deleted</option></select><label>From <input id="fromDate" type="date"></label><label>To <input id="toDate" type="date"></label><button id="clearFilters" class="secondary" type="button">Clear filters</button></div></section>
 <section id="list"><div class="empty">Loading activity history…</div></section>
 </main>
 <script src="./db.js"></script><script>
@@ -26,12 +26,12 @@ const $=id=>document.getElementById(id);let all=[];
 const names={production:"Production",materials:"Materials",purchases:"Purchases",expenses:"Expenses",costing:"Costing",approvals:"Approvals",attachments:"Attachments",settings:"Settings",designs:"Design Library",vendors:"Vendors",jobCards:"Job Cards",workOrders:"Component Dispatches"};
 const actionNames={created:"Created",updated:"Updated",deleted:"Deleted"};
 function render(){
-const term=$("search").value.trim().toLowerCase(),section=$("section").value;
-const filtered=all.filter(item=>(!section||item.section===section)&&(!term||[item.recordLabel,item.recordId,item.section,item.action].join(" ").toLowerCase().includes(term)));
+const term=$("search").value.trim().toLowerCase(),section=$("section").value,action=$("action").value,from=$("fromDate").value,to=$("toDate").value;
+const filtered=all.filter(item=>{const date=String(item.timestamp||"").slice(0,10);return (!section||item.section===section)&&(!action||item.action===action)&&(!from||date>=from)&&(!to||date<=to)&&(!term||[item.recordLabel,item.recordId,item.section,item.action].join(" ").toLowerCase().includes(term));});
 $("total").textContent=String(all.length);const today=new Date().toDateString();$("today").textContent=String(all.filter(x=>new Date(x.timestamp).toDateString()===today).length);
 const list=$("list");list.replaceChildren();if(!filtered.length){const empty=document.createElement("div");empty.className="empty";empty.textContent=all.length?"No matching changes found.":"No changes recorded yet. New saved changes will appear here.";list.append(empty);return;}
 filtered.forEach(item=>{const card=document.createElement("article");card.className="entry";const top=document.createElement("div");top.className="top";const title=document.createElement("strong");title.textContent=(actionNames[item.action]||item.action)+" · "+(item.recordLabel||item.recordId);const badge=document.createElement("span");badge.className="pill";badge.textContent=names[item.section]||item.section;top.append(title,badge);const meta=document.createElement("div");meta.className="meta";meta.textContent=new Date(item.timestamp).toLocaleString()+" · Record ID: "+item.recordId;card.append(top,meta);list.append(card);});
 }
 GarmentDB.getAll("activityLog").then(items=>{all=items.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));const select=$("section");Object.entries(names).forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);});render();}).catch(error=>{$("message").textContent="Could not load activity history: "+error.message;$("message").className="message show";});
-$("search").addEventListener("input",render);$("section").addEventListener("change",render);
+["search","section","action","fromDate","toDate"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));$("clearFilters").addEventListener("click",()=>{["search","section","action","fromDate","toDate"].forEach(id=>$(id).value="");render();});
 </script></body></html>
