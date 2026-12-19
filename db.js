@@ -337,7 +337,7 @@
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations"],"readwrite");
+      const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations","purchases"],"readwrite");
       const workOrders=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog"),allocations=tx.objectStore("purchaseAllocations");
       const additions=Array.isArray(newAllocations)?newAllocations:[];
       const existing=workOrders.get(record.id);
