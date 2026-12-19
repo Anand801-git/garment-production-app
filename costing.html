@@ -47,6 +47,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:10px 7px;
 <h3 style="margin-top:18px">Additional cost heads</h3><p class="hint">Enter only charges not already included in linked purchases or vendor dispatch rates, to avoid counting the same expense twice.</p><div class="head-grid"><div class="head-field"><label for="dupJobCost">Dup Job (₹)</label><input id="dupJobCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="dupLaceCost">Dup Lace (₹)</label><input id="dupLaceCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="dupDmdCost">Dup DMD (₹)</label><input id="dupDmdCost" type="number" min="0" step="0.01" value="0"></div><div class="head-field"><label for="otherCost">Other additional cost (₹)</label><input id="otherCost" type="number" min="0" step="0.01" value="0"></div></div>
 <table style="margin-top:16px"><thead><tr><th>Cost head</th><th>Calculation</th><th>Amount</th></tr></thead><tbody id="costRows"></tbody></table>
 <div class="notice" id="rejectionNote"></div>
+<div class="item" id="purchaseVerification" style="margin-top:12px"><strong>Purchase verification</strong><div class="meta">Checking linked purchases…</div></div>
 <div class="grid">
 <div class="item"><strong>Historical cost for this design</strong><div class="meta" id="historySummary">No saved costing snapshots yet.</div></div>
 <div class="item"><strong>Rejection loss (material share)</strong><div class="meta" id="rejectionLoss">—</div></div>
@@ -72,6 +73,15 @@ function calculate(job){
 const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
 const materialCost=sum(linkedPurchases,p=>p.totalAmount);
+const purchaseIssues=(job.components||[]).map((component,index)=>{
+if(component.optional)return null;
+const linked=linkedPurchases.filter(p=>Number(p.componentIndex)===index);
+const purchasedMetres=sum(linked,p=>p.totalMaterialMetres??(Number(p.quantity||0)*Number(p.cutPerPiece||0)));
+const requiredMetres=Number(job.plannedPieces||0)*Number(component.cut||0);
+const shortage=Math.max(0,requiredMetres-purchasedMetres);
+const exception=job.purchaseExceptions?.[String(index)];
+return {componentIndex:index,componentName:component.name,materialName:component.materialName,requiredMetres,purchasedMetres,shortage,excess:Math.max(0,purchasedMetres-requiredMetres),missing:shortage>0,exceptionConfirmed:!!(exception&&exception.confirmed&&exception.explanation),exceptionExplanation:exception?.explanation||""};
+}).filter(Boolean);
 let embroidery=0,zircon=0,handwork=0,extras=0,jobWorkRejectionLoss=0;
 linkedWork.filter(work=>!work.isRework&&!work.cancelled).forEach(work=>{
 const reviewed=(work.receipts||[]).filter(r=>r.qualityStatus==="Approved"||r.qualityStatus==="Needs rework");
@@ -101,7 +111,7 @@ const additionalHeadsTotal=extraHeads.dupJob+extraHeads.dupLace+extraHeads.dupDm
 const totalJobWork=embroidery+zircon+handwork+extras+additionalHeadsTotal;
 const totalCost=materialCost+totalJobWork;
 const costPerAccepted=acceptedPieces>0?totalCost/acceptedPieces:0;
-return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,calculatedAt:new Date().toISOString()};
+return {jobCardId:job.id,jobCardNumber:job.jobCardNumber,designId:job.designId,designName:job.designName,plannedPieces:Number(job.plannedPieces||0),acceptedPieces,rejectedPieces,materialCost,embroidery,zircon,handwork,extras,extraHeads,additionalHeadsTotal,totalJobWork,totalCost,costPerAccepted,materialRejectionLoss,jobWorkRejectionLoss,rejectionLoss:materialRejectionLoss+jobWorkRejectionLoss,linkedPurchaseCount:linkedPurchases.length,linkedDispatchCount:linkedWork.length,purchaseIssues,hasUnresolvedPurchaseIssues:purchaseIssues.some(issue=>issue.missing&&!issue.exceptionConfirmed),calculatedAt:new Date().toISOString()};
 }
 function renderSaved(){
 const box=$("savedList");box.replaceChildren();
@@ -109,7 +119,7 @@ if(!snapshots.length){box.textContent="No costing snapshots saved yet.";return;}
 snapshots.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(s=>{
 const item=document.createElement("div");item.className="item";
 const title=document.createElement("strong");title.textContent=s.jobCardNumber+" · "+s.designName;item.append(title);
-const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: "+(s.status==="approved"?"Approved":"Pending review")+" · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);const actions=document.createElement("div");actions.className="actions";if(s.status!=="approved"){const approve=document.createElement("button");approve.type="button";approve.textContent="Approve costing";approve.addEventListener("click",()=>approveSnapshot(s.jobCardId));actions.append(approve);}else{const approved=document.createElement("span");approved.className="meta";approved.textContent="Approved on "+new Date(s.approvedAt||s.updatedAt).toLocaleDateString();actions.append(approved);}item.append(actions);box.append(item);
+const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: "+(s.status==="approved"?"Approved":"Pending review")+" · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);const status=document.createElement("div");status.className="meta";status.textContent=s.status==="approved"?"Approved on "+new Date(s.approvedAt||s.updatedAt).toLocaleDateString():s.status==="needs_changes"?"Returned for correction — editable": "Draft — awaiting review";item.append(status);box.append(item);
 });
 }
 function renderHistory(job){
@@ -118,8 +128,32 @@ if(!prior.length){$("historySummary").textContent="No earlier saved costing snap
 const values=prior.map(s=>Number(s.costPerAccepted));
 $("historySummary").textContent="Average: "+money(values.reduce((a,b)=>a+b,0)/values.length)+" · Lowest: "+money(Math.min(...values))+" · Highest: "+money(Math.max(...values))+" ("+values.length+" earlier lots)";
 }
+async function confirmPurchaseException(job,issue){
+const explanation=prompt("No sufficient linked purchase is recorded for "+issue.componentName+" ("+issue.materialName+"). Enter why you are confirming this missing-purchase exception:");
+if(explanation===null)return;
+if(!explanation.trim()){showMessage("An explanation is required for this exception.","error");return;}
+if(!confirm("Confirm the missing-purchase exception for "+issue.componentName+"? This will be recorded in Activity History and allow costing to proceed."))return;
+const exceptions={...(job.purchaseExceptions||{}),[String(issue.componentIndex)]:{confirmed:true,explanation:explanation.trim(),confirmedAt:new Date().toISOString()}};
+try{await GarmentDB.save("jobCards",{...job,purchaseExceptions:exceptions,updatedAt:new Date().toISOString()});jobs=await GarmentDB.getAll("jobCards");const refreshed=jobs.find(item=>item.id===job.id);renderResult(refreshed);showMessage("Purchase exception saved with explanation.","ok");}
+catch(error){showMessage("Could not save purchase exception: "+error.message,"error");}
+}
+function renderPurchaseVerification(job,calculation){
+const box=$("purchaseVerification");box.replaceChildren();
+const heading=document.createElement("strong");heading.textContent="Purchase verification";box.append(heading);
+if(!calculation.purchaseIssues.length){box.append(node("div","meta","No required components need material purchases."));return;}
+calculation.purchaseIssues.forEach(issue=>{
+const row=document.createElement("div");row.className="meta";row.style.marginTop="8px";
+row.textContent=issue.componentName+" · "+issue.materialName+" — Required "+issue.requiredMetres.toFixed(3)+" m; linked purchase "+issue.purchasedMetres.toFixed(3)+" m.";
+if(issue.missing){
+const status=document.createElement("div");status.className="meta";status.textContent=issue.exceptionConfirmed?"Exception confirmed: "+issue.exceptionExplanation:"Missing purchase / insufficient quantity. Costing cannot be submitted until purchase is linked or an exception is confirmed.";
+row.append(status);
+if(!issue.exceptionConfirmed){const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Confirm missing-purchase exception";button.style.marginTop="6px";button.addEventListener("click",()=>confirmPurchaseException(job,issue));row.append(button);}
+}else if(issue.excess>0){row.append(document.createTextNode(" Excess purchase: "+issue.excess.toFixed(3)+" m (allowed; please review)."));}
+box.append(row);
+});
+}
 function renderResult(job){
-const c=calculate(job);current=c;$("resultPanel").hidden=false;
+const c=calculate(job);current=c;$("resultPanel").hidden=false;renderPurchaseVerification(job,c);
 $("acceptedCount").textContent=String(c.acceptedPieces);
 $("totalCost").textContent=money(c.totalCost);
 $("unitCost").textContent=c.acceptedPieces?money(c.costPerAccepted):"Not available — no accepted quantity";
@@ -140,7 +174,7 @@ $("rejectionNote").textContent="Final rejected suit quantity: "+c.rejectedPieces
 $("rejectionLoss").textContent="Material loss: "+money(c.materialRejectionLoss)+" (absorbed into accepted suits) · Job-work rejection loss: "+money(c.jobWorkRejectionLoss)+" (separate). Rework returns do not create an extra job-work charge.";
 renderHistory(job);
 const existing=snapshots.find(s=>s.jobCardId===job.id);
-$("saveCosting").disabled=!(c.acceptedPieces>0)||existing?.status==="approved";
+$("saveCosting").disabled=!(c.acceptedPieces>0)||c.hasUnresolvedPurchaseIssues||existing?.status==="approved";
 if(existing?.status==="approved")showMessage("This costing is approved and locked. Contact the reviewer before changing it.","ok");
 }
 async function load(){
@@ -157,10 +191,10 @@ $("jobSummary").textContent=job.designName+" · "+job.plannedPieces+" planned ·
 populateExtraHeads(job.id);
 renderResult(job);
 });
-async function approveSnapshot(jobCardId){const record=snapshots.find(s=>s.jobCardId===jobCardId);if(!record||record.status==="approved")return;if(!confirm("Approve the saved costing for Job Card "+record.jobCardNumber+"? This will lock this costing snapshot."))return;try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now});snapshots=await GarmentDB.getAll("costing");renderSaved();if($("jobSelect").value===jobCardId){$("saveCosting").disabled=true;}showMessage("Costing approved and locked successfully.","ok");}catch(error){showMessage("Could not approve costing: "+error.message,"error");}}
 ["dupJobCost","dupLaceCost","dupDmdCost","otherCost"].forEach(id=>$(id).addEventListener("input",()=>{const job=jobs.find(j=>j.id===$("jobSelect").value);if(job)renderResult(job);}));
 $("saveCosting").addEventListener("click",async()=>{
 if(!current||current.acceptedPieces<1)return;
+if(current.hasUnresolvedPurchaseIssues){showMessage("Resolve missing or insufficient component purchases before saving costing for review.","error");return;}
 const now=new Date().toISOString();
 const existing=snapshots.find(s=>s.jobCardId===current.jobCardId);
 if(existing?.status==="approved"){showMessage("Approved costing is locked and cannot be overwritten.","error");return;}
