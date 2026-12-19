@@ -335,44 +335,32 @@
 
   async function addWorkOrderWithStock(record, movement) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
-      const workOrders = transaction.objectStore("workOrders");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const existingRequest = workOrders.get(record.id);
-      existingRequest.onsuccess = () => {
-        if (existingRequest.result) { transaction.abort(); reject(new Error("This dispatch already exists.")); return; }
-        workOrders.add(record);
-        if (movement) movements.add(movement);
-        logs.add({
-          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-          action: "created",
-          section: "workOrders",
-          recordId: String(record.id),
-          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
-          timestamp: new Date().toISOString()
-        });
-        if (movement) logs.add({
-          id: "activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2, 9),
-          action: "created",
-          section: "stockMovements",
-          recordId: String(movement.id),
-          recordLabel: String(movement.materialName || movement.id),
-          timestamp: new Date().toISOString()
-        });
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations"],"readwrite");
+      const workOrders=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog"),allocations=tx.objectStore("purchaseAllocations");
+      const existing=workOrders.get(record.id);
+      existing.onsuccess=()=>{
+        if(existing.result){tx.abort();reject(new Error("This dispatch already exists."));return;}
+        const request=allocations.getAll();
+        request.onsuccess=()=>{
+          const rows=(request.result||[]).filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
+          let remaining=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+          rows.sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+          for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0));allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+take/Math.max(0.000001,metresPerPiece)).toFixed(3)),updatedAt:new Date().toISOString()});remaining-=take;}}
+          if(remaining>0.001&&rows.length){tx.abort();reject(new Error("The first dispatch uses more material than allocated. Increase the purchase allocation before dispatching."));return;}
+          workOrders.add(record);if(movement)movements.add(movement);
+          const stamp=new Date().toISOString();logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber||record.challanNumber||record.id),timestamp:stamp});
+          if(movement)logs.add({id:"activity-"+Date.now()+"-stock-"+Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName||movement.id),timestamp:stamp});
+        };
+        request.onerror=()=>{tx.abort();reject(request.error||new Error("Could not check material allocations."));};
       };
-      existingRequest.onerror = () => reject(existingRequest.error || new Error("Could not check the dispatch."));
-      transaction.oncomplete = () => {
-        resolve(record);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Dispatch and material deduction could not be saved together."));
-      transaction.onabort = () => reject(transaction.error || new Error("Dispatch and material deduction were cancelled."));
+      existing.onerror=()=>reject(existing.error||new Error("Could not check the dispatch."));
+      tx.oncomplete=()=>{resolve(record);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("Dispatch and material deduction could not be saved together."));
+      tx.onabort=()=>reject(tx.error||new Error("Dispatch and material deduction were cancelled."));
     });
   }
-
 
   async function createJobCardWithFirstDispatch(jobCard, workOrder, movement, allocations) {
     if (!jobCard?.id || !workOrder?.id || workOrder.jobCardId !== jobCard.id) throw new Error("Job Card and first challan details are required.");
@@ -399,7 +387,12 @@
           const already = allocationRows.filter(a => a.purchaseId === purchaseId).reduce((s,a) => s + Number(a.allocatedQuantity || 0), 0);
           if (already + quantity > Number(p.quantity || 0)) { fail("The allocation exceeds the available quantity for " + (p.materialName || "a purchase") + "."); return; }
         }
-        jobs.add(jobCard); works.add(workOrder); rows.forEach(a => allocationStore.add(a));
+        jobs.add(jobCard); works.add(workOrder);
+        const requiredMetres=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+        const ordered=[...rows].sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+        let remaining=requiredMetres;
+        for(const a of ordered){const total=Number(a.allocatedMetres||0),take=Math.min(total,remaining);allocationStore.add({...a,consumedMetres:Number(take.toFixed(3)),consumedQuantity:total>0?Number((Number(a.allocatedQuantity||0)*take/total).toFixed(3)):0});remaining-=take;}
+        if(remaining>0.001){fail("The first dispatch needs more material than the selected purchase allocations cover.");return;}
         if (movement) movements.add(movement);
         const stamp = new Date().toISOString();
         logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:stamp,notes:"Job Card created with its first Job Challan and purchase allocations."});
