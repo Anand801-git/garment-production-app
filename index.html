@@ -304,5 +304,53 @@
       });
     }
   </script>
-<script src="./labels.js"></script>\n</body>
+
+  <script>
+    (async function(){
+      const grid=document.querySelector(".management-dashboard");
+      if(!grid||!window.GarmentDB)return;
+      const cards=()=>Array.from(grid.querySelectorAll(":scope > .card"));
+      const defaultOrder=cards().map(card=>card.querySelector("a")?.getAttribute("href")||"");
+      const key=card=>card.querySelector("a")?.getAttribute("href")||"";
+      function refresh(){
+        const list=cards();
+        list.forEach((card,index)=>{
+          let controls=card.querySelector(".card-order-controls");
+          if(!controls){
+            controls=document.createElement("div");controls.className="card-order-controls";
+            const up=document.createElement("button"),down=document.createElement("button");
+            up.type=down.type="button";up.textContent="↑";down.textContent="↓";
+            up.title="Move module up";down.title="Move module down";
+            controls.append(up,down);card.appendChild(controls);
+            up.addEventListener("click",()=>move(card,-1));down.addEventListener("click",()=>move(card,1));
+          }
+          controls.children[0].disabled=index===0;controls.children[1].disabled=index===list.length-1;
+        });
+      }
+      function move(card,step){
+        const list=cards(),index=list.indexOf(card),target=list[index+step];if(!target)return;
+        if(step<0)grid.insertBefore(card,target);else grid.insertBefore(target,card);
+        refresh();
+      }
+      function apply(order){
+        const map=new Map(cards().map(card=>[key(card),card]));
+        order.forEach(href=>{if(map.has(href))grid.appendChild(map.get(href));});
+        cards().forEach(card=>grid.appendChild(card));refresh();
+      }
+      const prefs=await GarmentDB.get("settings","app-preferences");
+      if(prefs&&Array.isArray(prefs.dashboardModuleOrder))apply(prefs.dashboardModuleOrder);else refresh();
+      document.getElementById("saveModuleOrder")?.addEventListener("click",async()=>{
+        const current=await GarmentDB.get("settings","app-preferences")||{id:"app-preferences"};
+        current.dashboardModuleOrder=cards().map(key);await GarmentDB.save("settings",current);
+        document.getElementById("moduleOrderStatus").textContent="Your module order has been saved.";
+      });
+      document.getElementById("resetModuleOrder")?.addEventListener("click",async()=>{
+        const current=await GarmentDB.get("settings","app-preferences")||{id:"app-preferences"};
+        current.dashboardModuleOrder=defaultOrder.slice();await GarmentDB.save("settings",current);apply(defaultOrder);
+        document.getElementById("moduleOrderStatus").textContent="Default order restored.";
+      });
+    })().catch(error=>console.error("Module arrangement could not load:",error));
+  </script>
+
+  <script src="./labels.js"></script>\n</body>
 </html>
