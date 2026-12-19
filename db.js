@@ -483,6 +483,47 @@
     });
   }
 
+  async function createJobCardWithInitialDispatches(jobCard, workOrders, movements, allocations) {
+    if (!jobCard?.id) throw new Error("A Job Card is required.");
+    const works = Array.isArray(workOrders) ? workOrders : [];
+    const stockRows = Array.isArray(movements) ? movements : [];
+    const rows = Array.isArray(allocations) ? allocations : [];
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const names = ["jobCards","workOrders","purchases","purchaseAllocations","stockMovements","activityLog"];
+      const tx = db.transaction(names,"readwrite");
+      const jobs=tx.objectStore("jobCards"), workStore=tx.objectStore("workOrders"), purchases=tx.objectStore("purchases");
+      const allocationStore=tx.objectStore("purchaseAllocations"), movementStore=tx.objectStore("stockMovements"), logs=tx.objectStore("activityLog");
+      let pending=3,purchaseRows=[],existingAllocations=[],existingJobs=[],existingWorks=[];
+      let failed=false;
+      const fail=msg=>{if(failed)return;failed=true;try{tx.abort();}catch(_){}reject(new Error(msg));};
+      const finish=()=>{if(--pending!==0||failed)return;
+        if(existingJobs.some(j=>String(j.jobCardNumber||"").trim().toLowerCase()===String(jobCard.jobCardNumber||"").trim().toLowerCase())){fail("That Job Card number is already in use.");return;}
+        const challans=new Set(existingWorks.map(w=>String(w.challanNumber||"").trim().toLowerCase()));
+        for(const work of works){const key=String(work.challanNumber||"").trim().toLowerCase();if(!key||challans.has(key)){fail("A challan number is missing or already in use.");return;}challans.add(key);if(work.jobCardId!==jobCard.id){fail("An initial dispatch is linked to the wrong Job Card.");return;}}
+        const byPurchase=new Map();
+        for(const a of rows){if(!a.id||!a.purchaseId||a.jobCardId!==jobCard.id||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){fail("Every material allocation must have one purchase and a positive whole-piece quantity.");return;}if(byPurchase.has(a.purchaseId)){fail("Only one allocation row per purchase is allowed for this Job Card.");return;}byPurchase.set(a.purchaseId,a);}
+        for(const [purchaseId,a] of byPurchase){const purchase=purchaseRows.find(p=>p.id===purchaseId);if(!purchase||String(purchase.materialId)!==String(a.materialId)){fail("A selected purchase does not match the component material.");return;}const used=existingAllocations.filter(x=>x.purchaseId===purchaseId).reduce((s,x)=>s+Number(x.allocatedQuantity||0),0);if(used+Number(a.allocatedQuantity)>Number(purchase.quantity||0)){fail("The allocation exceeds available pieces in "+(purchase.materialName||"the selected purchase")+".");return;}}
+        const dispatchTotals={};works.forEach(w=>dispatchTotals[w.componentIndex]=(dispatchTotals[w.componentIndex]||0)+Number(w.sentPieces||0));
+        for(const [index,qty] of Object.entries(dispatchTotals)){const allocated=rows.filter(a=>Number(a.componentIndex)===Number(index)).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);if(qty>allocated){fail("Initial dispatch quantity exceeds the allocated purchase pieces for "+(jobCard.components?.[Number(index)]?.name||"a component")+".");return;}}
+        jobs.add(jobCard);
+        rows.forEach(a=>{allocationStore.add(a);logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:new Date().toISOString(),notes:"Allocated "+a.allocatedQuantity+" PCS to "+jobCard.jobCardNumber+"."});});
+        works.forEach(w=>{workStore.add(w);logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"created",section:"workOrders",recordId:String(w.id),recordLabel:String(w.challanNumber),timestamp:new Date().toISOString()});});
+        stockRows.forEach(m=>movementStore.add(m));
+        logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:new Date().toISOString(),notes:"Job Card created with material purchase allocations and initial processing dispatches."});
+      };
+      const jReq=jobs.getAll(),wReq=workStore.getAll(),pReq=purchases.getAll(),aReq=allocationStore.getAll();
+      jReq.onsuccess=()=>{existingJobs=jReq.result||[];finish();};wReq.onsuccess=()=>{existingWorks=wReq.result||[];finish();};
+      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{existingAllocations=aReq.result||[];finish();};
+      // Four reads are required before validation.
+      pending=4;
+      jReq.onerror=()=>fail("Could not check existing Job Cards.");wReq.onerror=()=>fail("Could not check existing challans.");pReq.onerror=()=>fail("Could not read purchases.");aReq.onerror=()=>fail("Could not read existing purchase allocations.");
+      tx.oncomplete=()=>{resolve({jobCard,workOrders:works,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>reject(tx.error||new Error("Job Card, allocations and initial dispatches could not be saved."));
+      tx.onabort=()=>{if(!failed)reject(tx.error||new Error("Job Card creation was cancelled."));};
+    });
+  }
+
   async function replaceJobCardComponentAllocations(jobCardId, componentIndex, desiredRows) {
     const rows=Array.isArray(desiredRows)?desiredRows:[];const db=await openDatabase();
     return new Promise((resolve,reject)=>{
@@ -690,7 +731,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
