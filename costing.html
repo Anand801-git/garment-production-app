@@ -113,6 +113,20 @@ componentRejections.set(key,amount);
 });
 const grossRejected=Math.min(Number(job.plannedPieces||0),Math.max(0,...componentRejections.values()));
 const reworkAccepted=sum(linkedWork.filter(w=>w.isRework&&finalProcessWorkIds.has(w.parentWorkOrderId)),w=>sum(w.receipts||[],r=>r.reworkAutoAccepted?r.acceptedPieces:(r.qualityStatus==="Approved"?r.acceptedPieces:0)));
+const successfulReworkByParent=new Map();
+linkedWork.filter(w=>w.isRework&&finalProcessWorkIds.has(w.parentWorkOrderId)).forEach(w=>{
+const returned=sum(w.receipts||[],r=>r.reworkAutoAccepted?r.acceptedPieces:(r.qualityStatus==="Approved"?r.acceptedPieces:0));
+if(returned>0)successfulReworkByParent.set(w.parentWorkOrderId,(successfulReworkByParent.get(w.parentWorkOrderId)||0)+returned);
+});
+successfulReworkByParent.forEach((returned,parentId)=>{
+const parent=linkedWork.find(work=>work.id===parentId&&!work.isRework&&!work.cancelled);
+if(!parent)return;
+const embroideryRate=safeNumber(parent.embroideryRatePerAcceptedPiece);
+const handworkRate=safeNumber(parent.handworkRatePerAcceptedPiece);
+embroidery+=returned*embroideryRate;
+handwork+=returned*handworkRate;
+jobWorkRejectionLoss=Math.max(0,jobWorkRejectionLoss-returned*(embroideryRate+handworkRate));
+});
 const processRejectedPieces=Math.max(0,grossRejected-reworkAccepted);
 const manualFinalRejectedPieces=Math.max(0,Number(job.completion?.manualFinalRejectedPieces||0));
 const rejectedPieces=Math.min(Number(job.plannedPieces||0),processRejectedPieces+manualFinalRejectedPieces);
