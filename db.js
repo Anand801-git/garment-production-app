@@ -158,6 +158,10 @@
             transaction.abort(); reject(new Error("This purchase is already allocated. Keep its material and quantity at or above the allocated amount, and do not reduce CUT below the material already consumed.")); return;
           }
           purchases.put(record);
+          linked.forEach(allocation=>{
+            const metres=Number((Number(allocation.allocatedQuantity||0)*Number(record.cutPerPiece||0)).toFixed(3));
+            allocations.put({...allocation,materialId:record.materialId,materialName:record.materialName,allocatedMetres:metres,allocatedAmount:Number((metres*Number(record.ratePerMetre??record.unitRate??0)).toFixed(2)),updatedAt:new Date().toISOString()});
+          });
           const movement = {id:"purchase-"+record.id,movementType:"purchase",materialId:record.materialId,materialName:record.materialName||"",quantityMetres:Number(record.totalMaterialMetres||0),sourceId:record.id,sourceType:"purchase",movementDate:record.purchaseDate||new Date().toISOString().slice(0,10),notes:"Purchase from "+(record.supplierName||"supplier"),createdAt:previous?(previous.createdAt||new Date().toISOString()):new Date().toISOString(),updatedAt:new Date().toISOString()};
           movements.put(movement);
           logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:previous?"updated":"created",section:"purchases",recordId:String(record.id),recordLabel:String(record.materialName||record.id),timestamp:new Date().toISOString()});
