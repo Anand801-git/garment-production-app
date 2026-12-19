@@ -295,7 +295,17 @@ const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumbe
 if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
 const costingValues=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
 if(costingValues.some(value=>!Number.isFinite(value)||value<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values and a whole-number stone count.","error");return;}
-try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
+const earlierStages=state.workOrders.filter(w=>!w.isRework&&w.jobCardId===job.id&&Number(w.componentIndex)===componentIndex).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+const isFirstMaterialStage=!earlierStages.length||String(earlierStages[0].process||"").trim().toLowerCase()===record.process.toLowerCase();
+let movement=null;
+if(isFirstMaterialStage){
+const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
+if(!material){message("Please add the material '"+component.materialName+"' to the Material Register before dispatching this component, so its stock can be deducted correctly.","error");return;}
+const cut=Number(component.cut);
+if(!Number.isFinite(cut)||cut<=0){message("This component needs a valid CUT value greater than zero before material can be deducted.","error");return;}
+movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:-(qty*cut),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for "+record.componentName+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+}
+try{await GarmentDB.addWorkOrderWithStock(record,movement);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully."+(movement?" Material deducted: "+Math.abs(movement.quantityMetres).toFixed(3)+" metres.":" No extra material deduction for this later stage."),"ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
 });
 async function createReworkDispatch(workOrderId,receiptId){
