@@ -129,7 +129,7 @@ async function loadPackagingMaterialOptions(selectedId=""){const list=await wind
 function updatePurchaseUnit(){ $("purchaseUnit").value="piece"; const item=materials.find(m=>m.id===$("purchaseMaterial").value);if(item?.purchaseCategory)$("purchaseCategory").value=item.purchaseCategory}
 $("purchaseMaterial").addEventListener("change",()=>{updatePurchaseUnit();const m=materials.find(x=>x.id===$("purchaseMaterial").value);if(m?.purchaseCategory)$("purchaseCategory").value=m.purchaseCategory});
 $("showAddMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=false;$("quickMaterialName").focus()});
-$("cancelQuickMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="Fabric";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";$("quickMaterialOpening").value="0"});
+$("cancelQuickMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="Fabric";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";});
 $("saveQuickMaterial").addEventListener("click",async()=>{
 const name=$("quickMaterialName").value.trim(),category=$("quickMaterialCategory").value,purchaseCategory=$("quickPurchaseCategory").value,unit=$("quickMaterialUnit").value;
 if(!name||!category||!purchaseCategory||!unit){message("purchaseMessage","Enter the material name, garment category and unit.","error");return}
