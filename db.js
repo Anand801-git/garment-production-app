@@ -217,6 +217,80 @@
   }
 
 
+  async function updateJobCardWithLinkedNumber(jobCard) {
+    if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) {
+      throw new Error("A Job Card and its number are required.");
+    }
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "activityLog"], "readwrite");
+      const jobs = transaction.objectStore("jobCards");
+      const purchases = transaction.objectStore("purchases");
+      const workOrders = transaction.objectStore("workOrders");
+      const costings = transaction.objectStore("costing");
+      const logs = transaction.objectStore("activityLog");
+      const jobRequest = jobs.getAll();
+      const purchaseRequest = purchases.getAll();
+      const workRequest = workOrders.getAll();
+      const costingRequest = costings.getAll();
+      let pending = 4;
+      let jobRows, purchaseRows, workRows, costingRows;
+      const fail = error => {
+        try { transaction.abort(); } catch (_) {}
+        reject(error || new Error("The Job Card correction could not be saved."));
+      };
+      const finish = () => {
+        pending -= 1;
+        if (pending !== 0) return;
+        const current = jobRows.find(item => item.id === jobCard.id);
+        if (!current) { fail(new Error("Job Card not found.")); return; }
+        const number = String(jobCard.jobCardNumber).trim().toLowerCase();
+        if (jobRows.some(item => item.id !== jobCard.id && String(item.jobCardNumber || "").trim().toLowerCase() === number)) {
+          fail(new Error("That Job Card number is already in use."));
+          return;
+        }
+        jobs.put(jobCard);
+        const linked = [
+          ...purchaseRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: purchases, record: item, section: "purchases" })),
+          ...workRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: workOrders, record: item, section: "workOrders" })),
+          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" }))
+        ];
+        linked.forEach(item => {
+          if (String(item.record.jobCardNumber || "") === String(jobCard.jobCardNumber || "")) return;
+          item.store.put({ ...item.record, jobCardNumber: jobCard.jobCardNumber, updatedAt: jobCard.updatedAt || new Date().toISOString() });
+          logs.add({
+            id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+            action: "updated",
+            section: item.section,
+            recordId: String(item.record.id),
+            recordLabel: String(jobCard.jobCardNumber),
+            timestamp: new Date().toISOString(),
+            notes: "Linked Job Card number updated to match the corrected Job Card."
+          });
+        });
+        logs.add({
+          id: "activity-" + Date.now() + "-job-number-" + Math.random().toString(36).slice(2, 9),
+          action: "updated",
+          section: "jobCards",
+          recordId: String(jobCard.id),
+          recordLabel: String(jobCard.jobCardNumber),
+          timestamp: new Date().toISOString(),
+          notes: "Job Card details corrected; linked purchases, dispatches and costing references were synchronized."
+        });
+      };
+      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }]].forEach(([request, assign]) => {
+        request.onsuccess = () => { assign(request.result); finish(); };
+        request.onerror = () => fail(request.error);
+      });
+      transaction.oncomplete = () => {
+        resolve(jobCard);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
+      transaction.onerror = () => reject(transaction.error || new Error("The Job Card correction could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("The Job Card correction was cancelled."));
+    });
+  }
+
   async function removeMaterialWithHistory(materialId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -509,7 +583,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
