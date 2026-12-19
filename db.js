@@ -253,6 +253,66 @@
     });
   }
 
+  async function cancelWorkOrderWithStock(workOrderId, reason) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
+      const workOrders = transaction.objectStore("workOrders");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const request = workOrders.get(workOrderId);
+      request.onsuccess = () => {
+        const record = request.result;
+        if (!record) { transaction.abort(); reject(new Error("Dispatch not found.")); return; }
+        if (record.cancelled) { transaction.abort(); reject(new Error("This dispatch is already cancelled.")); return; }
+        if ((record.receipts || []).length) { transaction.abort(); reject(new Error("A dispatch with receipts cannot be cancelled here. Please use a controlled correction.")); return; }
+        if (record.isRework) { transaction.abort(); reject(new Error("Rework dispatches must be handled through the rework workflow.")); return; }
+        record.cancelled = true;
+        record.cancelReason = String(reason || "").trim();
+        record.cancelledAt = new Date().toISOString();
+        record.updatedAt = record.cancelledAt;
+        workOrders.put(record);
+        const movementId = "consumption-" + record.id;
+        const movementRequest = movements.get(movementId);
+        movementRequest.onsuccess = () => {
+          const originalMovement = movementRequest.result;
+          if (originalMovement && !originalMovement.reversedAt) {
+            const reversal = {
+              id: "reversal-" + movementId,
+              movementType: "adjustment",
+              materialId: originalMovement.materialId,
+              materialName: originalMovement.materialName,
+              quantityMetres: Math.abs(Number(originalMovement.quantityMetres || 0)),
+              sourceId: record.id,
+              sourceType: "workOrderCancellation",
+              movementDate: new Date().toISOString().slice(0, 10),
+              notes: "Reversal of cancelled dispatch " + (record.challanNumber || record.id) + (reason ? " · " + String(reason).trim() : ""),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            };
+            movements.add(reversal);
+            originalMovement.reversedAt = new Date().toISOString();
+            movements.put(originalMovement);
+          }
+        };
+        movementRequest.onerror = () => reject(movementRequest.error || new Error("Could not check the material deduction."));
+        logs.add({
+          id: "activity-" + Date.now() + "-cancel-" + Math.random().toString(36).slice(2, 9),
+          action: "cancelled",
+          section: "workOrders",
+          recordId: String(record.id),
+          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
+          timestamp: new Date().toISOString(),
+          notes: String(reason || "").trim()
+        });
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find the dispatch."));
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error("Dispatch cancellation and stock reversal failed."));
+      transaction.onabort = () => reject(transaction.error || new Error("Dispatch cancellation was stopped."));
+    });
+  }
+
   async function requestPersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
     return { supported: true, granted: await navigator.storage.persist() };
@@ -321,7 +381,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, exportAll, restoreAll,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
