@@ -75,7 +75,7 @@ const approve=node("button","","Approve costing");approve.type="button";approve.
 const returnButton=node("button","secondary","Return for correction");returnButton.type="button";returnButton.addEventListener("click",()=>returnRecord(record.id));
 actions.append(approve,returnButton);card.append(actions);
 }
-if(record.status==="approved")card.append(node("p","meta","Approved on "+new Date(record.approvedAt||record.updatedAt).toLocaleString()));
+if(record.status==="approved"){card.append(node("p","meta","Approved on "+new Date(record.approvedAt||record.updatedAt).toLocaleString()));const reopen=node("button","secondary","Reopen for correction");reopen.type="button";reopen.addEventListener("click",()=>reopenApprovedRecord(record.id));card.append(reopen);}
 return card;
 }
 function fillList(id,list,emptyText){const box=$(id);box.replaceChildren();if(!list.length){box.append(node("p","empty",emptyText));return;}list.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(record=>box.append(renderCard(record)));}
@@ -88,8 +88,20 @@ fillList("pendingList",pending,"No costing drafts are waiting for review.");
 fillList("returnedList",returned,"No costings have been returned for correction.");
 fillList("approvedList",approved,"No costings approved yet.");
 }
+async function reopenApprovedRecord(id){
+const record=records.find(item=>item.id===id);if(!record||record.status!=="approved")return;
+const reason=prompt("Why does this approved costing need correction? Please enter a reason:");
+if(reason===null)return;
+if(!reason.trim()){message("A correction reason is required.","error");return;}
+if(!confirm("Reopen this approved costing? It will leave approved historical totals until it is corrected and approved again."))return;
+try{
+const now=new Date().toISOString();
+await GarmentDB.save("costing",{...record,status:"needs_changes",returnReason:reason.trim(),reopenedReason:reason.trim(),reopenedAt:now,approvedAt:null,updatedAt:now});
+records=await GarmentDB.getAll("costing");render();message("Costing reopened for correction. It can now be edited and resubmitted.","ok");
+}catch(error){message("Could not reopen costing: "+error.message,"error");}
+}
 async function approveRecord(id){
-const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;
+const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;if(record.hasUnresolvedPurchaseIssues){message("This costing has missing or insufficient linked purchases. Resolve them or confirm an exception before approval.","error");return;}
 if(!confirm("Approve the costing for "+record.jobCardNumber+"? This will lock the saved costing snapshot."))return;
 try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now,returnReason:""});records=await GarmentDB.getAll("costing");render();message("Costing approved. It is now included in historical cost reports.","ok");}
 catch(error){message("Could not approve costing: "+error.message,"error");}
