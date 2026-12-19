@@ -195,7 +195,7 @@ $("designForm").addEventListener("submit",async e=>{e.preventDefault();const nam
 function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+" m per piece)").join(" | "):"Choose a design to preview its component recipe.";renderJobMaterialAllocations();renderJobDispatches();}
 function purchaseOptionsFor(component){return state.purchases.filter(p=>String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase()&&p.purchaseCategory!=="Unallocated");}
 function renderJobMaterialAllocations(){
-const root=$("jobMaterialAllocations");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value),planned=Number($("plannedPieces").value)||0;
+const previousDraft=[...jobAllocationDraft];const root=$("jobMaterialAllocations");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value),planned=Number($("plannedPieces").value)||0;
 if(!design){root.append(node("p","small","Choose a design and planned quantity first."));return;}
 (design.components||[]).forEach((component,index)=>{
 const card=node("div","job-allocation-row"),head=node("strong","",component.name+" · "+component.materialName+(component.optional?" · Optional":""));
@@ -204,12 +204,12 @@ const grid=node("div","grid"),purchaseWrap=node("div","field"),qtyWrap=node("div
 purchaseWrap.append(node("label","","Purchase (choose one)"));const select=node("select");select.dataset.componentIndex=String(index);select.append(new Option("Select one purchase",""));
 const candidates=purchaseOptionsFor(component);
 candidates.forEach(p=>{const used=state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);const available=Math.max(0,Number(p.quantity||0)-used);select.add(new Option((p.supplierName||"Supplier")+" · "+(p.purchaseDate||"")+" · "+p.quantity+" pcs · "+available+" available",p.id));});
-const qty=node("input");qty.type="number";qty.min="0";qty.step="1";qty.placeholder="Allocated pieces";qty.dataset.componentIndex=String(index);
+const qty=node("input");qty.type="number";qty.min="0";qty.step="1";qty.placeholder="Allocated pieces";qty.dataset.componentIndex=String(index);const previous=previousDraft[index]||{};select.value=previous.purchaseId||"";qty.value=previous.quantity??"";
 const balance=node("div","job-balance","Pending: "+planned+" pcs");
 purchaseWrap.append(select);qtyWrap.append(node("label","","Allocate from this purchase (PCS)"),qty,balance);grid.append(purchaseWrap,qtyWrap);card.append(grid);
 const info=node("div","meta","");card.append(info);
 function update(){const p=state.purchases.find(x=>x.id===select.value),used=p?state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0):0,available=p?Math.max(0,Number(p.quantity||0)-used):0;qty.max=String(available);if(Number(qty.value)>available)qty.value=String(available);const allocated=Number(qty.value)||0;balance.textContent="Pending: "+Math.max(0,planned-allocated)+" pcs";info.textContent=p?"Purchase available: "+available+" pcs · Allocated: "+allocated+" pcs · Estimated material: "+(allocated*Number(component.cut||0)).toFixed(3)+" metres (CUT calculation).":"Choose one purchase for this component. You can leave it unallocated if no purchase is ready.";jobAllocationDraft[index]={componentIndex:index,purchaseId:select.value,quantity:allocated};}
-select.addEventListener("change",()=>{qty.value="";update()});qty.addEventListener("input",update);root.append(card);jobAllocationDraft[index]={componentIndex:index,purchaseId:"",quantity:0};update();
+select.addEventListener("change",()=>{qty.value="";update()});qty.addEventListener("input",update);root.append(card);jobAllocationDraft[index]={componentIndex:index,purchaseId:select.value,quantity:Number(qty.value)||0};update();
 if(!candidates.length)info.textContent="No recorded purchase found for "+component.materialName+".";
 });
 }
