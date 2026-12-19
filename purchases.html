@@ -13,7 +13,7 @@
 <body>
 <header><div class="inner"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Purchase & Expenses</h1><p>Record material purchases and other business expenses.</p></div></header>
 <main>
-<a class="back" href="./">← Back to dashboard</a>
+<a class="back" href="./materials-purchases.html">← Back to Materials & Purchases</a>
 <section class="intro"><h2>Purchase and expense register</h2><p>Keep material purchase bills and operating expenses as separate records.</p></section>
 <div class="tabs" role="tablist" aria-label="Purchase and expense sections">
 <button class="tab active" id="purchaseTab" type="button" role="tab" aria-selected="true">Material purchases</button>
@@ -50,7 +50,7 @@
 <div class="field"><label for="quickPurchaseCategory">Garment category *</label><select id="quickPurchaseCategory"><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option><option>Inner</option></select></div>
 <div class="field"><label for="quickMaterialUnit">Default unit *</label><select id="quickMaterialUnit"><option value="">Select unit</option><option value="metre">Metre</option><option value="kilogram">Kilogram</option><option value="piece">Piece</option><option value="dozen">Dozen</option><option value="roll">Roll</option><option value="packet">Packet</option><option value="box">Box</option><option value="set">Set</option><option value="other">Other</option></select></div>
 </div>
-<div class="field"><label for="quickMaterialOpening">Opening quantity</label><input id="quickMaterialOpening" type="number" min="0" step="0.001" value="0"></div>
+
 <button id="saveQuickMaterial" type="button">Save new material</button>
 <button id="cancelQuickMaterial" type="button" class="edit">Cancel</button>
 </div>
@@ -107,9 +107,9 @@ const today=()=>new Date().toLocaleDateString("en-CA");
 let materials=[],purchaseJobs=[],editingPurchaseId=null,editingExpenseId=null;
 function text(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;el.textContent=value;return el}
 function message(id,value,type){$(id).textContent=value;$(id).className="message show "+type}
-function switchTab(which){const purchase=which==="purchase";$("purchaseSection").hidden=!purchase;$("expenseSection").hidden=purchase;$("purchaseTab").classList.toggle("active",purchase);$("expenseTab").classList.toggle("active",!purchase);$("purchaseTab").setAttribute("aria-selected",String(purchase));$("expenseTab").setAttribute("aria-selected",String(!purchase))}
+function switchTab(which){const purchase=which==="purchase";$("purchaseSection").hidden=!purchase;$("expenseSection").hidden=purchase;$("purchaseTab").classList.toggle("active",purchase);$("expenseTab").classList.toggle("active",!purchase);$("purchaseTab").setAttribute("aria-selected",String(purchase));$("expenseTab").setAttribute("aria-selected",String(!purchase));if(location.hash!==(purchase?"#purchase":"#expense"))history.replaceState(null,"",purchase?"#purchase":"#expense")}
 $("purchaseTab").addEventListener("click",()=>switchTab("purchase"));
-$("expenseTab").addEventListener("click",()=>switchTab("expense"));
+$("expenseTab").addEventListener("click",()=>switchTab("expense"));\nif(location.hash==="#expense")switchTab("expense");else if(location.hash==="#purchase")switchTab("purchase");
 const DEFAULT_PURCHASE_CATEGORIES=["Kurta","Salwaar","Dupatta","Lace"],EXPENSE_CATEGORIES=["Packing"];let PURCHASE_CATEGORIES=[...DEFAULT_PURCHASE_CATEGORIES];
 function fillCategorySelect(id,values,selected=""){const el=$(id),old=selected||el.value;el.replaceChildren();const first=document.createElement("option");first.value="";first.textContent="Select category";el.append(first);values.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;el.append(o)});if(values.includes(old))el.value=old}
 function loadSavedCategoryLists(){PURCHASE_CATEGORIES=[...DEFAULT_PURCHASE_CATEGORIES];fillCategorySelect("quickPurchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("purchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("expenseCategory",EXPENSE_CATEGORIES)}
@@ -130,13 +130,13 @@ $("purchaseMaterial").addEventListener("change",()=>{updatePurchaseUnit();const 
 $("showAddMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=false;$("quickMaterialName").focus()});
 $("cancelQuickMaterial").addEventListener("click",()=>{$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="Fabric";$("quickPurchaseCategory").value="";$("quickMaterialUnit").value="";$("quickMaterialOpening").value="0"});
 $("saveQuickMaterial").addEventListener("click",async()=>{
-const name=$("quickMaterialName").value.trim(),category=$("quickMaterialCategory").value,purchaseCategory=$("quickPurchaseCategory").value,unit=$("quickMaterialUnit").value,opening=Number($("quickMaterialOpening").value||0);
+const name=$("quickMaterialName").value.trim(),category=$("quickMaterialCategory").value,purchaseCategory=$("quickPurchaseCategory").value,unit=$("quickMaterialUnit").value;
 if(!name||!category||!purchaseCategory||!unit){message("purchaseMessage","Enter the material name, garment category and unit.","error");return}
 if(!Number.isFinite(opening)||opening<0){message("purchaseMessage","Opening quantity must be zero or more.","error");return}
 if(materials.some(item=>item.materialName.trim().toLowerCase()===name.toLowerCase())){message("purchaseMessage","A material with this name already exists.","error");return}
-const now=new Date().toISOString(),record={id:crypto.randomUUID?crypto.randomUUID():"mat-"+Date.now()+"-"+Math.random().toString(16).slice(2),materialName:name,category,purchaseCategory,unit,openingQuantity:opening,minimumQuantity:0,notes:"",createdAt:now,updatedAt:now};
+const now=new Date().toISOString(),record={id:crypto.randomUUID?crypto.randomUUID():"mat-"+Date.now()+"-"+Math.random().toString(16).slice(2),materialName:name,category,purchaseCategory,unit,openingQuantity:0,minimumQuantity:0,notes:"",createdAt:now,updatedAt:now};
 const button=$("saveQuickMaterial");button.disabled=true;
-try{await window.GarmentDB.add("materials",record);await loadMaterialOptions(record.id);$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="";$("quickMaterialUnit").value="";$("quickMaterialOpening").value="0";message("purchaseMessage","Material added and selected. You can now record its purchase.","ok")}
+try{await window.GarmentDB.add("materials",record);await loadMaterialOptions(record.id);$("quickMaterialPanel").hidden=true;$("quickMaterialName").value="";$("quickMaterialCategory").value="";$("quickMaterialUnit").value="";message("purchaseMessage","Material added and selected. You can now record its purchase.","ok")}
 catch(error){message("purchaseMessage","Could not add material: "+error.message,"error")}
 finally{button.disabled=false}
 });
