@@ -109,7 +109,8 @@ function text(tag,cls,value){const el=document.createElement(tag);if(cls)el.clas
 function message(id,value,type){$(id).textContent=value;$(id).className="message show "+type}
 function switchTab(which){const purchase=which==="purchase";$("purchaseSection").hidden=!purchase;$("expenseSection").hidden=purchase;$("purchaseTab").classList.toggle("active",purchase);$("expenseTab").classList.toggle("active",!purchase);$("purchaseTab").setAttribute("aria-selected",String(purchase));$("expenseTab").setAttribute("aria-selected",String(!purchase));if(location.hash!==(purchase?"#purchase":"#expense"))history.replaceState(null,"",purchase?"#purchase":"#expense")}
 $("purchaseTab").addEventListener("click",()=>switchTab("purchase"));
-$("expenseTab").addEventListener("click",()=>switchTab("expense"));\nif(location.hash==="#expense")switchTab("expense");else if(location.hash==="#purchase")switchTab("purchase");
+$("expenseTab").addEventListener("click",()=>switchTab("expense"));
+if(location.hash==="#expense")switchTab("expense");else if(location.hash==="#purchase")switchTab("purchase");
 const DEFAULT_PURCHASE_CATEGORIES=["Kurta","Salwaar","Dupatta","Lace","Inner"],EXPENSE_CATEGORIES=["Packing"];let PURCHASE_CATEGORIES=[...DEFAULT_PURCHASE_CATEGORIES];
 function fillCategorySelect(id,values,selected=""){const el=$(id),old=selected||el.value;el.replaceChildren();const first=document.createElement("option");first.value="";first.textContent="Select category";el.append(first);values.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;el.append(o)});if(values.includes(old))el.value=old}
 function loadSavedCategoryLists(){PURCHASE_CATEGORIES=[...DEFAULT_PURCHASE_CATEGORIES];fillCategorySelect("quickPurchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("purchaseCategory",PURCHASE_CATEGORIES);fillCategorySelect("expenseCategory",EXPENSE_CATEGORIES)}
