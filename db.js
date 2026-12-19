@@ -216,6 +216,43 @@
   function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
   function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
 
+  async function addWorkOrderWithStock(record, movement) {
+    if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
+      const workOrders = transaction.objectStore("workOrders");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const existingRequest = workOrders.get(record.id);
+      existingRequest.onsuccess = () => {
+        if (existingRequest.result) { transaction.abort(); reject(new Error("This dispatch already exists.")); return; }
+        workOrders.add(record);
+        if (movement) movements.add(movement);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: "created",
+          section: "workOrders",
+          recordId: String(record.id),
+          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
+          timestamp: new Date().toISOString()
+        });
+        if (movement) logs.add({
+          id: "activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2, 9),
+          action: "created",
+          section: "stockMovements",
+          recordId: String(movement.id),
+          recordLabel: String(movement.materialName || movement.id),
+          timestamp: new Date().toISOString()
+        });
+      };
+      existingRequest.onerror = () => reject(existingRequest.error || new Error("Could not check the dispatch."));
+      transaction.oncomplete = () => resolve(record);
+      transaction.onerror = () => reject(transaction.error || new Error("Dispatch and material deduction could not be saved together."));
+      transaction.onabort = () => reject(transaction.error || new Error("Dispatch and material deduction were cancelled."));
+    });
+  }
+
   async function requestPersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
     return { supported: true, granted: await navigator.storage.persist() };
@@ -284,7 +321,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, exportAll, restoreAll,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, exportAll, restoreAll,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
