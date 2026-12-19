@@ -295,7 +295,17 @@ const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumbe
 if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
 const costingValues=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
 if(costingValues.some(value=>!Number.isFinite(value)||value<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values and a whole-number stone count.","error");return;}
-try{await GarmentDB.add("workOrders",record);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
+const earlierStages=state.workOrders.filter(w=>!w.isRework&&!w.cancelled&&w.jobCardId===job.id&&Number(w.componentIndex)===componentIndex).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+const isFirstMaterialStage=!earlierStages.length||String(earlierStages[0].process||"").trim().toLowerCase()===record.process.toLowerCase();
+let movement=null;
+if(isFirstMaterialStage){
+const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
+if(!material){message("Please add the material '"+component.materialName+"' to the Material Register before dispatching this component, so its stock can be deducted correctly.","error");return;}
+const cut=Number(component.cut);
+if(!Number.isFinite(cut)||cut<=0){message("This component needs a valid CUT value greater than zero before material can be deducted.","error");return;}
+movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:-(qty*cut),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for "+record.componentName+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+}
+try{await GarmentDB.addWorkOrderWithStock(record,movement);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully."+(movement?" Material deducted: "+Math.abs(movement.quantityMetres).toFixed(3)+" metres.":" No extra material deduction for this later stage."),"ok");}
 catch(err){message("Could not save dispatch: "+err.message,"error");}
 });
 async function createReworkDispatch(workOrderId,receiptId){
@@ -375,7 +385,7 @@ list.forEach(w=>{
 const received=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const accepted=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0);
 const rejected=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
-const pending=Math.max(0,Number(w.sentPieces||0)-received);
+const pending=w.cancelled?0:Math.max(0,Number(w.sentPieces||0)-received);
 const card=node("article","item");
 const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+w.process+" · "+w.vendorName));
@@ -391,6 +401,19 @@ if(Number(w.additionalFixedCharge||0)>0)costBits.push("Additional fixed ₹"+w.a
 card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")));
 }
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
+if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!(w.receipts||[]).length){
+const cancelButton=node("button","danger","Cancel dispatch and reverse stock");cancelButton.type="button";cancelButton.style.marginTop="10px";
+cancelButton.addEventListener("click",async()=>{
+const reason=window.prompt("Why are you cancelling this dispatch? This reason will be saved in Activity History.");
+if(reason===null)return;
+if(!reason.trim()){message("Please enter a cancellation reason.","error");return;}
+if(!confirm("Cancel this dispatch? Its material deduction will be reversed and the dispatch will remain in history."))return;
+try{await GarmentDB.cancelWorkOrderWithStock(w.id,reason.trim());await refresh();message("Dispatch cancelled and material deduction reversed.","ok");}
+catch(err){message("Could not cancel dispatch: "+err.message,"error");}
+});
+card.append(cancelButton);
+}
+
 if(w.isRework){
 const parent=state.workOrders.find(item=>item.id===w.parentWorkOrderId);
 const parentReceipt=parent?.receipts?.find(item=>item.id===w.parentReceiptId);

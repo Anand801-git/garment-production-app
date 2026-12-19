@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
 
   const STORE_NAMES = [
     "production",
@@ -17,7 +17,8 @@
     "vendors",
     "jobCards",
     "workOrders",
-    "activityLog"
+    "activityLog",
+    "stockMovements"
   ];
 
   let databasePromise;
@@ -130,6 +131,79 @@
     }));
   }
 
+  async function savePurchaseWithStock(record, isNew) {
+    if (!record || !record.id || !record.materialId) throw new Error("A purchase must have an ID and material.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const previousRequest = purchases.get(record.id);
+      let result = record;
+      previousRequest.onsuccess = () => {
+        const previous = previousRequest.result || null;
+        if (isNew && previous) { transaction.abort(); reject(new Error("This purchase already exists.")); return; }
+        purchases.put(record);
+        const movement = {
+          id: "purchase-" + record.id,
+          movementType: "purchase",
+          materialId: record.materialId,
+          materialName: record.materialName || "",
+          quantityMetres: Number(record.totalMaterialMetres || 0),
+          sourceId: record.id,
+          sourceType: "purchase",
+          movementDate: record.purchaseDate || new Date().toISOString().slice(0, 10),
+          notes: "Purchase from " + (record.supplierName || "supplier"),
+          createdAt: previous ? (previous.createdAt || new Date().toISOString()) : new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        movements.put(movement);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: previous ? "updated" : "created",
+          section: "purchases",
+          recordId: String(record.id),
+          recordLabel: String(record.materialName || record.id),
+          timestamp: new Date().toISOString()
+        });
+      };
+      previousRequest.onerror = () => reject(previousRequest.error || new Error("Could not check the existing purchase."));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("Purchase and stock update was cancelled."));
+    });
+  }
+
+  async function removePurchaseWithStock(purchaseId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["purchases", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const request = purchases.get(purchaseId);
+      request.onsuccess = () => {
+        const previous = request.result;
+        if (!previous) { transaction.abort(); reject(new Error("Purchase not found.")); return; }
+        purchases.delete(purchaseId);
+        movements.delete("purchase-" + purchaseId);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: "deleted",
+          section: "purchases",
+          recordId: String(purchaseId),
+          recordLabel: String(previous.materialName || purchaseId),
+          timestamp: new Date().toISOString()
+        });
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find the purchase."));
+      transaction.oncomplete = () => resolve(purchaseId);
+      transaction.onerror = () => reject(transaction.error || new Error("Purchase and stock could not be deleted."));
+      transaction.onabort = () => reject(transaction.error || new Error("Purchase deletion was cancelled."));
+    });
+  }
+
   function add(storeName, record) {
     if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
     return writeWithAudit(storeName, "add", record);
@@ -141,6 +215,103 @@
   function get(storeName, id) { return runRequest(storeName, "readonly", store => store.get(id)); }
   function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
   function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
+
+  async function addWorkOrderWithStock(record, movement) {
+    if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
+      const workOrders = transaction.objectStore("workOrders");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const existingRequest = workOrders.get(record.id);
+      existingRequest.onsuccess = () => {
+        if (existingRequest.result) { transaction.abort(); reject(new Error("This dispatch already exists.")); return; }
+        workOrders.add(record);
+        if (movement) movements.add(movement);
+        logs.add({
+          id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+          action: "created",
+          section: "workOrders",
+          recordId: String(record.id),
+          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
+          timestamp: new Date().toISOString()
+        });
+        if (movement) logs.add({
+          id: "activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2, 9),
+          action: "created",
+          section: "stockMovements",
+          recordId: String(movement.id),
+          recordLabel: String(movement.materialName || movement.id),
+          timestamp: new Date().toISOString()
+        });
+      };
+      existingRequest.onerror = () => reject(existingRequest.error || new Error("Could not check the dispatch."));
+      transaction.oncomplete = () => resolve(record);
+      transaction.onerror = () => reject(transaction.error || new Error("Dispatch and material deduction could not be saved together."));
+      transaction.onabort = () => reject(transaction.error || new Error("Dispatch and material deduction were cancelled."));
+    });
+  }
+
+  async function cancelWorkOrderWithStock(workOrderId, reason) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
+      const workOrders = transaction.objectStore("workOrders");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const request = workOrders.get(workOrderId);
+      request.onsuccess = () => {
+        const record = request.result;
+        if (!record) { transaction.abort(); reject(new Error("Dispatch not found.")); return; }
+        if (record.cancelled) { transaction.abort(); reject(new Error("This dispatch is already cancelled.")); return; }
+        if ((record.receipts || []).length) { transaction.abort(); reject(new Error("A dispatch with receipts cannot be cancelled here. Please use a controlled correction.")); return; }
+        if (record.isRework) { transaction.abort(); reject(new Error("Rework dispatches must be handled through the rework workflow.")); return; }
+        record.cancelled = true;
+        record.cancelReason = String(reason || "").trim();
+        record.cancelledAt = new Date().toISOString();
+        record.updatedAt = record.cancelledAt;
+        workOrders.put(record);
+        const movementId = "consumption-" + record.id;
+        const movementRequest = movements.get(movementId);
+        movementRequest.onsuccess = () => {
+          const originalMovement = movementRequest.result;
+          if (originalMovement && !originalMovement.reversedAt) {
+            const reversal = {
+              id: "reversal-" + movementId,
+              movementType: "adjustment",
+              materialId: originalMovement.materialId,
+              materialName: originalMovement.materialName,
+              quantityMetres: Math.abs(Number(originalMovement.quantityMetres || 0)),
+              sourceId: record.id,
+              sourceType: "workOrderCancellation",
+              movementDate: new Date().toISOString().slice(0, 10),
+              notes: "Reversal of cancelled dispatch " + (record.challanNumber || record.id) + (reason ? " · " + String(reason).trim() : ""),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            };
+            movements.add(reversal);
+            originalMovement.reversedAt = new Date().toISOString();
+            movements.put(originalMovement);
+          }
+        };
+        movementRequest.onerror = () => reject(movementRequest.error || new Error("Could not check the material deduction."));
+        logs.add({
+          id: "activity-" + Date.now() + "-cancel-" + Math.random().toString(36).slice(2, 9),
+          action: "cancelled",
+          section: "workOrders",
+          recordId: String(record.id),
+          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
+          timestamp: new Date().toISOString(),
+          notes: String(reason || "").trim()
+        });
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find the dispatch."));
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error("Dispatch cancellation and stock reversal failed."));
+      transaction.onabort = () => reject(transaction.error || new Error("Dispatch cancellation was stopped."));
+    });
+  }
 
   async function requestPersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
@@ -174,13 +345,16 @@
     }
     const supplied = Object.keys(backup.stores).sort();
     const expected = STORE_NAMES.slice().sort();
-    const olderCompatible = expected.filter(name => name !== "activityLog");
+    const version4Compatible = expected.filter(name => name !== "stockMovements").sort();
+    const version3Compatible = expected.filter(name => name !== "stockMovements" && name !== "activityLog").sort();
     const matchesCurrent = supplied.length === expected.length && supplied.every((name, index) => name === expected[index]);
-    const matchesPrevious = supplied.length === olderCompatible.length && supplied.every((name, index) => name === olderCompatible[index]);
-    if (!matchesCurrent && !matchesPrevious) {
+    const matchesVersion4 = supplied.length === version4Compatible.length && supplied.every((name, index) => name === version4Compatible[index]);
+    const matchesVersion3 = supplied.length === version3Compatible.length && supplied.every((name, index) => name === version3Compatible[index]);
+    if (!matchesCurrent && !matchesVersion4 && !matchesVersion3) {
       throw new Error("The backup does not contain the data sections required by this app version. No data was changed.");
     }
-    if (matchesPrevious) backup.stores.activityLog = [];
+    if (!backup.stores.activityLog) backup.stores.activityLog = [];
+    if (!backup.stores.stockMovements) backup.stores.stockMovements = [];
     for (const name of STORE_NAMES) {
       const records = backup.stores[name];
       if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
@@ -207,7 +381,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, exportAll, restoreAll,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
