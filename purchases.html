@@ -47,7 +47,6 @@
 </div>
 <div class="amount"><span>Calculated purchase value (allocated pieces only)</span><strong id="purchasePreview">₹0.00</strong></div>
 <p class="hint">Metres and value are calculated from each allocation's CUT × pieces × rate. Unallocated pieces remain visible but are not added to metre stock until their category and CUT are entered.</p>
-<button id="saveQuickVendor" type="button">Save vendor</button><button id="cancelQuickVendor" type="button" class="edit">Cancel</button></div>
 <div class="field"><label for="purchaseNotes">Notes</label><textarea id="purchaseNotes" maxlength="1000"></textarea></div>
 <button class="submit" id="savePurchase" type="submit">Save material purchase</button><button class="cancel" id="cancelPurchase" type="button">Cancel editing</button>
 </form>
@@ -106,7 +105,7 @@ const job=document.createElement("select");job.add(new Option("Not linked to a J
 const grid=document.createElement("div");grid.className="field-grid";grid.append(field("Garment category *",cat),field("Garment pieces *",qty),field("CUT (metres per garment) *",cut),field("Intended vendor",vendor),field("Job Card (optional)",job));const total=text("div","row-total","");item.totalEl=total;wrap.append(grid,total);[cat,qty,cut,vendor,job].forEach(el=>el.addEventListener("input",()=>{item.category=cat.value;item.quantity=qty.value;item.cut=cut.value;item.vendorId=vendor.value;item.jobCardId=job.value;updatePurchasePreview()}));$("purchaseItems").append(wrap);purchaseItems.push(item);updatePurchasePreview()}
 $("addPurchaseItem").addEventListener("click",()=>addPurchaseItem());$("purchasePieces").addEventListener("input",updatePurchasePreview);$("purchaseRate").addEventListener("input",updatePurchasePreview);
 $("cancelPurchase").addEventListener("click",()=>resetPurchase());
-function resetPurchase(){editingPurchaseId=null;$("purchaseForm").reset();$("purchaseDate").value=today();$("purchaseItems").replaceChildren();purchaseItems=[];addPurchaseItem();$("purchaseFormTitle").textContent="Record material purchase";$("savePurchase").textContent="Save material purchase";$("cancelPurchase").classList.remove("visible");$("quickVendorPanel").hidden=true;updatePurchasePreview()}
+function resetPurchase(){editingPurchaseId=null;$("purchaseForm").reset();$("purchaseDate").value=today();$("purchaseItems").replaceChildren();purchaseItems=[];addPurchaseItem();$("purchaseFormTitle").textContent="Record material purchase";$("savePurchase").textContent="Save material purchase";$("cancelPurchase").classList.remove("visible");updatePurchasePreview()}
 function resetExpense(){editingExpenseId=null;$("expenseForm").reset();$("expenseDate").value=today();$("expenseQuantity").value="";$("expenseRate").value="";$("expenseVendor").value="";updateExpenseAmount();$("expenseFormTitle").textContent="Record other expense";$("saveExpense").textContent="Save expense";$("cancelExpense").classList.remove("visible")}$("cancelExpense").addEventListener("click",()=>{resetExpense();$("expenseMessage").className="message"});
 async function refreshDraftCosting(references){
 const refs=[...new Set((references||[]).filter(Boolean))];if(!refs.length)return;
