@@ -124,26 +124,12 @@
 
 
 
-    .workflow-intro{margin-bottom:18px}.workflow-intro>p{font-size:13px;color:#70818e;margin-top:-7px;line-height:1.5}
     .workflow-section{margin:0 0 28px}.workflow-heading{display:flex;align-items:center;gap:13px;margin-bottom:14px}.workflow-heading>span{display:flex;align-items:center;justify-content:center;flex:0 0 38px;height:38px;border-radius:11px;background:#e5eef1;color:#24566b;font-size:13px;font-weight:800}.workflow-heading h2{font-size:17px;color:#193748;margin-bottom:4px}.workflow-heading p{font-size:12px;color:#788894;line-height:1.45}
-    .workflow-section .dashboard{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 
     .overview{margin:22px 0 30px}.overview-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:13px}.overview-head h2{font-size:19px;margin-bottom:5px}.overview-head p{font-size:12px;color:#70818e;line-height:1.5}.refresh-button{border:1px solid #dbe4e9;background:white;color:#31566b;padding:9px 12px;border-radius:8px;font-weight:bold;cursor:pointer}.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.metric{background:white;border:1px solid #e5ebef;border-radius:12px;padding:16px;box-shadow:0 3px 12px rgba(20,43,59,.035);min-width:0}.metric-label{font-size:11px;color:#71818c;line-height:1.4}.metric-value{font-size:25px;font-weight:700;color:#142b3b;margin:8px 0 5px;overflow-wrap:anywhere}.metric-note{font-size:10px;color:#87949d;line-height:1.45}.metric-link{display:inline-block;margin-top:10px;color:#24617e;text-decoration:none;font-size:11px;font-weight:bold}.overview-status{font-size:11px;color:#71818c;margin-top:10px}.overview-status.error{color:#a43c32}
     @media(max-width:650px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-head{align-items:flex-start}.metric{padding:13px}.metric-value{font-size:22px}}
 
 
-    .module-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 18px}
-    .module-tools button{border:1px solid #d7e1e7;background:#fff;color:#24485b;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
-    .module-tools button.primary{background:#17394b;color:#fff;border-color:#17394b}
-    .module-tools p{font-size:12px;color:#71818c;flex-basis:100%;margin-top:-3px}
-    .workflow-section{position:relative;transition:opacity .15s}
-    .workflow-section.dragging{opacity:.45}
-    .workflow-section.drop-target{outline:2px dashed #5c91a4;outline-offset:7px;border-radius:12px}
-    .workflow-heading{cursor:grab;touch-action:pan-y}
-    .module-move-controls{display:flex;gap:6px;margin-left:auto;flex-shrink:0}
-    .module-move-controls button{width:34px;height:34px;border:1px solid #d7e1e7;border-radius:8px;background:#fff;color:#24485b;font-size:17px;font-weight:bold;cursor:pointer}
-    .module-move-controls button:disabled{opacity:.3;cursor:not-allowed}
-    .workflow-heading:active{cursor:grabbing}
     @media (max-width: 500px) {
       header h1 {
         font-size: 21px;
@@ -188,72 +174,26 @@
 
     <div class="workflow-intro">
       <h3 class="section-title">Management Modules</h3>
-      <p>Follow the sections in the same order as your garment production workflow.</p>
     </div>
 
-    <div class="module-tools">
-      <button type="button" class="primary" id="saveModuleOrder">Save my module order</button>
-      <button type="button" id="resetModuleOrder">Restore default order</button>
-      <p>Drag a section by its heading to move it. Save your arrangement when you are happy with it.</p>
+    <div class="dashboard management-dashboard">
+      <div class="card"><a href="./production.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🏭</div><h3>Production Management</h3><p>Manage the Design Library, Vendor Register, Job Cards, component dispatches, receipts and production records.</p></a></div>
+      <div class="card"><a href="./materials.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🧵</div><h3>Material Management</h3><p>Manage fabrics, accessories and opening quantities.</p></a></div>
+      <div class="card"><a href="./stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📦</div><h3>Material Stock Register</h3><p>View material balances, estimated suit capacity and stock movements.</p></a></div>
+      <div class="card"><a href="./settings.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">⚙️</div><h3>Settings & Preferences</h3><p>Set your business display name and backup reminder frequency.</p></a></div>
+      <div class="card"><a href="./purchases.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">💰</div><h3>Purchase & Expenses</h3><p>Record material purchases and track expenses.</p></a></div>
+      <div class="card"><a href="./pending.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🚦</div><h3>Pending Work & Alerts</h3><p>See vendor balances, pending quality checks and approvals.</p></a></div>
+      <div class="card"><a href="./vendor-performance.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🤝</div><h3>Vendor Performance & Work History</h3><p>Review vendor dispatches, outstanding pieces, quality results and work history.</p></a></div>
+      <div class="card"><a href="./finished-stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">👔</div><h3>Finished Goods Stock Register</h3><p>View accepted suits from approved production batches.</p></a></div>
+      <div class="card"><a href="./costing.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📊</div><h3>Garment Costing</h3><p>Calculate Job Card material costs, job-work charges and cost per accepted suit.</p></a></div>
+      <div class="card"><a href="./approvals.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">✅</div><h3>Review & Approval</h3><p>Review costing drafts, return for correction and approve final costings.</p></a></div>
+      <div class="card"><a href="./reports.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📈</div><h3>Reports & Analysis</h3><p>Compare Job Cards, historical costs and rejection summaries.</p></a></div>
+      <div class="card"><a href="./data-health.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🛡️</div><h3>Data Health Check</h3><p>Find duplicate numbers, missing links and possible quantity or costing errors.</p></a></div>
+      <div class="card"><a href="./search.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🔎</div><h3>Global Search</h3><p>Find Job Cards, designs, vendors, materials, purchases and challans quickly.</p></a></div>
+      <div class="card"><a href="./backup.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">💾</div><h3>Backup & Restore</h3><p>Download a complete copy of your records or restore from a backup file.</p></a></div>
+      <div class="card"><a href="./exports.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📊</div><h3>Export Center</h3><p>Download Excel-friendly CSV reports or print records as PDF.</p></a></div>
+      <div class="card"><a href="./activity.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🕘</div><h3>Activity History</h3><p>See when business records were created, changed or deleted.</p></a></div>
     </div>
-
-    <section class="workflow-section" aria-labelledby="workflow-setup">
-      <div class="workflow-heading" draggable="true"><span>01</span><div><h2 id="workflow-setup">Master Setup & Materials</h2><p>Set up designs, vendors, materials and business preferences.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./production.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🏭</div><h3>Production Management</h3><p>Manage the Design Library, Vendor Register, Job Cards, component dispatches, receipts and production records.</p></a></div>
-        <div class="card"><a href="./materials.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🧵</div><h3>Material Management</h3><p>Manage fabrics, accessories and opening quantities.</p></a></div>
-        <div class="card"><a href="./stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📦</div><h3>Material Stock Register</h3><p>View material balances, estimated suit capacity and stock movements.</p></a></div>
-        <div class="card"><a href="./settings.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">⚙️</div><h3>Settings & Preferences</h3><p>Set your business display name and backup reminder frequency.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-preparation">
-      <div class="workflow-heading" draggable="true"><span>02</span><div><h2 id="workflow-preparation">Production Preparation & Purchases</h2><p>Prepare materials and record purchases linked to each Job Card.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./purchases.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">💰</div><h3>Purchase & Expenses</h3><p>Record material purchases and track expenses.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-execution">
-      <div class="workflow-heading" draggable="true"><span>03</span><div><h2 id="workflow-execution">Production Execution & Follow-up</h2><p>Monitor vendor work, dispatch balances, receipts, quality checks and rework.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./pending.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🚦</div><h3>Pending Work & Alerts</h3><p>See vendor balances, pending quality checks and approvals.</p></a></div>
-        <div class="card"><a href="./vendor-performance.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🤝</div><h3>Vendor Performance & Work History</h3><p>Review vendor dispatches, outstanding pieces, quality results and work history.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-completion">
-      <div class="workflow-heading" draggable="true"><span>04</span><div><h2 id="workflow-completion">Production Completion & Finished Stock</h2><p>Review completed quantities and accepted finished suits.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./finished-stock.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">👔</div><h3>Finished Goods Stock Register</h3><p>View accepted suits from approved production batches.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-costing">
-      <div class="workflow-heading" draggable="true"><span>05</span><div><h2 id="workflow-costing">Costing & Approval</h2><p>Calculate actual Job Card costs, review them and approve final costing.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./costing.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📊</div><h3>Garment Costing</h3><p>Calculate Job Card material costs, job-work charges and cost per accepted suit.</p></a></div>
-        <div class="card"><a href="./approvals.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">✅</div><h3>Review & Approval</h3><p>Review costing drafts, return for correction and approve final costings.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-analysis">
-      <div class="workflow-heading" draggable="true"><span>06</span><div><h2 id="workflow-analysis">Reports & Business Analysis</h2><p>Understand historical costs, vendor performance and data quality.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./reports.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📈</div><h3>Reports & Analysis</h3><p>Compare Job Cards, historical costs and rejection summaries.</p></a></div>
-        <div class="card"><a href="./data-health.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🛡️</div><h3>Data Health Check</h3><p>Find duplicate numbers, missing links and possible quantity or costing errors.</p></a></div>
-        <div class="card"><a href="./search.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🔎</div><h3>Global Search</h3><p>Find Job Cards, designs, vendors, materials, purchases and challans quickly.</p></a></div>
-      </div>
-    </section>
-
-    <section class="workflow-section" aria-labelledby="workflow-protection">
-      <div class="workflow-heading" draggable="true"><span>07</span><div><h2 id="workflow-protection">Data Protection & Utilities</h2><p>Export records, review changes and protect your business data.</p></div></div>
-      <div class="dashboard">
-        <div class="card"><a href="./backup.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">💾</div><h3>Backup & Restore</h3><p>Download a complete copy of your records or restore from a backup file.</p></a></div>
-        <div class="card"><a href="./exports.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">📊</div><h3>Export Center</h3><p>Download Excel-friendly CSV reports or print records as PDF.</p></a></div>
-        <div class="card"><a href="./activity.html" style="display:block;color:inherit;text-decoration:none;"><div class="card-icon">🕘</div><h3>Activity History</h3><p>See when business records were created, changed or deleted.</p></a></div>
-      </div>
-    </section>
 
     <div class="status">
       ✓ Application foundation created successfully.
