@@ -449,7 +449,66 @@ if(Number(w.handworkRatePerAcceptedPiece||0)>0)costBits.push("Other handwork ₹
 if(Number(w.additionalFixedCharge||0)>0)costBits.push("Additional fixed ₹"+w.additionalFixedCharge);
 card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")));
 }
+
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
+if(!w.isRework&&!w.cancelled){
+const editButton=node("button","secondary","Edit dispatch details");editButton.type="button";editButton.style.marginTop="10px";
+editButton.addEventListener("click",()=>{
+if(card.querySelector(".dispatch-edit-form"))return;
+const editForm=node("form","dispatch-edit-form");editForm.style.marginTop="10px";editForm.style.padding="12px";editForm.style.background="#f8fafb";editForm.style.border="1px solid #e4ebef";editForm.style.borderRadius="9px";
+const grid=node("div","grid");
+function editField(label,type,name,value){
+const wrap=node("div","field");wrap.append(node("label","",label));const input=node("input");input.type=type;input.name=name;input.value=value??"";input.required=true;wrap.append(input);grid.append(wrap);return input;
+}
+const vendorWrap=node("div","field");vendorWrap.append(node("label","","Vendor / worker *"));
+const vendorSelect=node("select");vendorSelect.name="vendorId";vendorSelect.required=true;
+vendorSelect.append(new Option("Select vendor",""));
+[...state.vendors].sort((a,b)=>(a.name||"").localeCompare(b.name||"")).forEach(v=>vendorSelect.add(new Option((v.name||"Unnamed vendor")+(v.active===false?" (inactive — historical)":""),v.id)));
+vendorSelect.value=w.vendorId||"";vendorWrap.append(vendorSelect);grid.append(vendorWrap);
+editField("Dispatch date *","date","dispatchDate",w.dispatchDate||today());
+const challanInput=editField("Challan number (CN) *","text","challanNumber",w.challanNumber||"");challanInput.maxLength=50;
+editForm.append(grid);
+const notesWrap=node("div","field");notesWrap.append(node("label","","Dispatch notes"));const notesInput=node("textarea");notesInput.name="notes";notesInput.maxLength=1000;notesInput.value=w.notes||"";notesWrap.append(notesInput);editForm.append(notesWrap);
+const hint=node("p","small","Sent quantity, process, receipts and material-stock movements are kept unchanged to protect the existing production history.");editForm.append(hint);
+const actions=node("div","actions");const save=node("button","","Save dispatch changes");save.type="submit";const cancel=node("button","secondary","Cancel");cancel.type="button";cancel.addEventListener("click",()=>editForm.remove());actions.append(save,cancel);editForm.append(actions);
+editForm.addEventListener("submit",async event=>{
+event.preventDefault();
+const selectedVendor=state.vendors.find(v=>v.id===vendorSelect.value);
+const dispatchDate=editForm.elements.dispatchDate.value;
+const challanNumber=editForm.elements.challanNumber.value.trim();
+const notesValue=editForm.elements.notes.value.trim();
+if(!selectedVendor||!dispatchDate||!challanNumber){message("Choose a registered vendor and enter the dispatch date and challan number.","error");return;}
+const duplicate=state.workOrders.find(other=>other.id!==w.id&&!other.isRework&&!other.cancelled&&(other.challanNumber||"").trim().toLowerCase()===challanNumber.toLowerCase());
+if(duplicate){message("That challan number is already used by "+duplicate.jobCardNumber+". Please enter a unique challan number.","error");return;}
+const vendorChanged=(w.vendorId||"")!==selectedVendor.id;
+const changes=[];
+if(vendorChanged)changes.push("vendor");
+if((w.dispatchDate||"")!==dispatchDate)changes.push("dispatch date");
+if((w.challanNumber||"").trim()!==challanNumber)changes.push("challan number");
+if((w.notes||"")!==notesValue)changes.push("notes");
+if(!changes.length){editForm.remove();return;}
+if(!confirm("Save these dispatch corrections? The original dispatch and receipt history will be preserved, and the correction will be recorded in Activity History."))return;
+const now=new Date().toISOString();
+const editHistory=[...(w.dispatchEditHistory||[]),{at:now,changedFields:changes,previousVendorId:w.vendorId||null,previousVendorName:w.vendorName||"",newVendorId:selectedVendor.id,newVendorName:selectedVendor.name||"",previousDispatchDate:w.dispatchDate||"",newDispatchDate:dispatchDate,previousChallanNumber:w.challanNumber||"",newChallanNumber:challanNumber}];
+try{
+await GarmentDB.save("workOrders",{...w,vendorId:selectedVendor.id,vendorName:selectedVendor.name||"",dispatchDate,challanNumber,notes:notesValue,dispatchEditHistory:editHistory,updatedAt:now});
+if((w.challanNumber||"")!==challanNumber){
+const linkedReworks=state.workOrders.filter(other=>other.isRework&&other.parentWorkOrderId===w.id);
+for(const linked of linkedReworks)await GarmentDB.save("workOrders",{...linked,challanNumber,updatedAt:now});
+}
+await refresh();message("Dispatch details corrected. Existing quantities, receipts and stock movements were preserved.","ok");
+}catch(err){message("Could not save dispatch correction: "+err.message,"error");}
+});
+card.append(editForm);
+});
+card.append(editButton);
+if((w.dispatchEditHistory||[]).length){
+const history=node("div","meta","Dispatch correction history");
+w.dispatchEditHistory.forEach(entry=>history.append(node("div","meta",new Date(entry.at).toLocaleString()+" · "+(entry.changedFields||[]).join(", ")+(entry.previousVendorName&&entry.previousVendorName!==entry.newVendorName?" · Vendor: "+entry.previousVendorName+" → "+entry.newVendorName:"")+(entry.previousChallanNumber&&entry.previousChallanNumber!==entry.newChallanNumber?" · CN: "+entry.previousChallanNumber+" → "+entry.newChallanNumber:""))));
+card.append(history);
+}
+}
+
 if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!(w.receipts||[]).length){
 const cancelButton=node("button","danger","Cancel dispatch and reverse stock");cancelButton.type="button";cancelButton.style.marginTop="10px";
 cancelButton.addEventListener("click",async()=>{
