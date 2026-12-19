@@ -163,11 +163,12 @@ const materialNames=uniqueNames([...state.materials.map(m=>m.materialName),...st
 row.append(makeRecipeSelect("Component name","componentName",componentNames,data.name||"","Other / add component"));
 row.append(makeRecipeSelect("Material name","materialName",materialNames,data.materialName||"","Other / add material"));
 const cutWrap=node("div","field");cutWrap.append(node("label","","CUT per garment"));const cut=node("input");cut.name="cut";cut.type="number";cut.min="0";cut.step="0.001";cut.placeholder="e.g. 2.5";cut.value=data.cut??"";cutWrap.append(cut);row.append(cutWrap);
+const optionalWrap=node("label","field","");const optional=node("input");optional.type="checkbox";optional.name="optional";optional.checked=!!data.optional;optional.style.marginRight="7px";optionalWrap.append(optional,document.createTextNode("Optional component (does not reduce accepted suit quantity)"));row.append(optionalWrap);
 const remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>row.remove());row.append(remove);
 $("componentRows").append(row);
 }
 $("addComponent").addEventListener("click",()=>addComponentRow());
-function readComponents(){return [...$("componentRows").querySelectorAll(".component-row")].map(row=>{const fields=row.querySelectorAll(".field");const componentSelect=row.querySelector('[name="componentName"]');const materialSelect=row.querySelector('[name="materialName"]');const componentCustom=fields[0].querySelector(".custom-entry");const materialCustom=fields[1].querySelector(".custom-entry");return{name:(componentSelect.value==="__custom__"?componentCustom.value:componentSelect.value).trim(),materialName:(materialSelect.value==="__custom__"?materialCustom.value:materialSelect.value).trim(),cut:Number(row.querySelector('[name="cut"]').value)};}).filter(x=>x.name||x.materialName||x.cut);}
+function readComponents(){return [...$("componentRows").querySelectorAll(".component-row")].map(row=>{const fields=row.querySelectorAll(".field");const componentSelect=row.querySelector('[name="componentName"]');const materialSelect=row.querySelector('[name="materialName"]');const componentCustom=fields[0].querySelector(".custom-entry");const materialCustom=fields[1].querySelector(".custom-entry");return{name:(componentSelect.value==="__custom__"?componentCustom.value:componentSelect.value).trim(),materialName:(materialSelect.value==="__custom__"?materialCustom.value:materialSelect.value).trim(),cut:Number(row.querySelector('[name="cut"]').value),optional:!!row.querySelector('[name="optional"]')?.checked};}).filter(x=>x.name||x.materialName||x.cut);}
 function renderDesigns(){
 $("designCount").textContent=state.designs.length;$("designList").replaceChildren();
 const sorted=[...state.designs].sort((a,b)=>a.name.localeCompare(b.name));
@@ -183,6 +184,27 @@ $("designForm").addEventListener("submit",async e=>{e.preventDefault();const nam
 function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+")").join(" | "):"Choose a design to preview its component recipe.";}
 $("jobDesign").addEventListener("change",renderJobRecipe);
 $("jobForm").addEventListener("submit",async e=>{e.preventDefault();const design=state.designs.find(d=>d.id===$("jobDesign").value);const planned=Number($("plannedPieces").value);const ref=$("jobRef").value.trim();if(!design){message("Please choose a saved design.","error");return;}if(!Number.isSafeInteger(planned)||planned<1){message("Planned quantity must be a whole number greater than zero.","error");return;}if(state.jobs.some(j=>j.jobCardNumber.toLowerCase()===ref.toLowerCase())){message("This Job Card number is already in use. Enter a unique number.","error");return;}const now=new Date().toISOString();const record={id:uid("job"),jobCardNumber:ref,jobDate:$("jobDate").value,designId:design.id,designName:design.name,designCategory:design.category,plannedPieces:planned,components:JSON.parse(JSON.stringify(design.components||[])),notes:$("jobNotes").value.trim(),status:"open",createdAt:now,updatedAt:now};try{await GarmentDB.add("jobCards",record);$("jobForm").reset();$("jobDate").value=today();$("jobRecipe").textContent="Choose a design to preview its component recipe.";$("jobDesign").value="";await refresh();message("Job Card "+ref+" created. Its design recipe has been saved with the lot.","ok");}catch(err){message("Could not create Job Card: "+err.message,"error");}});
+function acceptedForComponent(job,componentIndex){
+const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===componentIndex);
+if(!works.length)return 0;
+const ordered=[...works].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+const finalProcess=String(ordered[ordered.length-1].process||"").trim().toLowerCase();
+const finalWorks=works.filter(w=>String(w.process||"").trim().toLowerCase()===finalProcess);
+let accepted=0;
+finalWorks.forEach(work=>(work.receipts||[]).forEach(receipt=>{
+if(receipt.qualityStatus==="Approved")accepted+=Number(receipt.acceptedPieces||0);
+else if(receipt.qualityStatus==="Needs rework"){
+accepted+=Number(receipt.acceptedPieces||0);
+if(receipt.reworkStatus==="Approved")accepted+=Number(receipt.reworkAcceptedPieces||0);
+}
+}));
+return Math.max(0,Math.floor(accepted));
+}
+function calculateJobAccepted(job){
+const required=(job.components||[]).map((component,index)=>({component,index,accepted:acceptedForComponent(job,index)})).filter(x=>!x.component.optional);
+if(!required.length)return 0;
+return Math.min(Number(job.plannedPieces)||0,...required.map(x=>x.accepted));
+}
 function renderJobs(){
 $("jobCount").textContent=state.jobs.length;$("jobList").replaceChildren();
 const list=[...state.jobs].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
@@ -190,73 +212,44 @@ if(!list.length)$("jobList").append(node("p","empty","No Job Cards created yet."
 list.forEach(j=>{
 const card=node("article","item");const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",j.jobCardNumber+" · "+j.designName),node("div","meta",safeDate(j.jobDate)+" · "+j.designCategory));
-top.append(info,node("span","chip",j.status==="completed"?"Completed":"Open"));card.append(top);
+const statusText=j.status==="completed"?"Completed":j.status==="cancelled"?"Cancelled":"Open";
+top.append(info,node("span","chip",statusText));card.append(top);
 card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.components||[]).length+" components"));
 if(j.notes)card.append(node("div","meta",j.notes));
-const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut)));card.append(chips);
+const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut+(c.optional?" · Optional":""))));card.append(chips);
 if(j.status==="completed"){
-card.append(node("div","meta","Completed quantity: "+(j.completion?.acceptedPieces||0)+" pieces"));
+card.append(node("div","meta","Automatically calculated accepted quantity: "+(j.completion?.acceptedPieces||0)+" pieces"));
 if(j.completion?.shortageReason)card.append(node("div","meta","Shortage reason: "+j.completion.shortageReason));
-$("jobList").append(card);return;
-}
-const section=node("div","item");section.style.marginTop="12px";section.style.background="#f8fafb";
-section.append(node("strong","","Component accountability"));
-section.append(node("div","meta","Confirm every component is received or otherwise accounted for before completing this Job Card."));
+const reopen=node("button","secondary","Reopen for correction");reopen.type="button";reopen.addEventListener("click",async()=>{
+if(!confirm("Reopen Job Card "+j.jobCardNumber+"? Its finished stock quantity will be recalculated and removed until it is completed again."))return;
+const history=[...(j.completionHistory||[])];if(j.completion)history.push(j.completion);
+try{await GarmentDB.save("jobCards",{...j,status:"open",completion:null,completionHistory:history,reopenedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});await refresh();message("Job Card reopened. Finished stock will no longer include it until completion.","ok");}catch(err){message("Could not reopen Job Card: "+err.message,"error");}
+});card.append(reopen);
+}else if(j.status==="cancelled"){
+card.append(node("div","meta","Cancelled: "+(j.cancelReason||"No reason recorded")));
+}else{
+const preview=(j.components||[]).map((c,i)=>({c,i,qty:acceptedForComponent(j,i)}));
+preview.forEach(x=>card.append(node("div","meta",x.c.name+": "+x.qty+" accepted"+(x.c.optional?" · optional":""))));
+const predicted=calculateJobAccepted(j);
+card.append(node("div","meta","Calculated accepted suits: "+predicted+" / "+j.plannedPieces));
 const form=node("form","");form.style.marginTop="10px";
-const saved=j.componentAccountability||[];
-(j.components||[]).forEach((component,index)=>{
-const prior=saved.find(x=>x.componentIndex===index)||{};
-const row=node("div","item");row.style.marginBottom="8px";
-const label=node("label","","");const check=node("input");check.type="checkbox";check.name="accounted_"+index;check.checked=!!prior.accounted;check.style.marginRight="8px";
-label.append(check,document.createTextNode(component.name+" · "+component.materialName));
-row.append(label);
-const qtyWrap=node("div","field");qtyWrap.append(node("label","","Pieces accounted for"));
-const qty=node("input");qty.type="number";qty.min="0";qty.step="1";qty.name="qty_"+index;qty.value=prior.accountedPieces??j.plannedPieces;qtyWrap.append(qty);row.append(qtyWrap);
-const noteWrap=node("div","field");noteWrap.append(node("label","","Notes (optional)"));const note=node("input");note.type="text";note.maxLength=250;note.name="note_"+index;note.value=prior.note||"";noteWrap.append(note);row.append(noteWrap);
-form.append(row);
-});
-const actualWrap=node("div","field");actualWrap.append(node("label","","Final accepted completed suits *"));
-const actual=node("input");actual.type="number";actual.min="0";actual.step="1";actual.required=true;actual.name="acceptedPieces";actual.value=j.completion?.acceptedPieces??"";actualWrap.append(actual);form.append(actualWrap);
-const shortageWrap=node("div","field");shortageWrap.append(node("label","","Shortage reason (required if below planned quantity)"));
-const reason=node("textarea");reason.name="shortageReason";reason.maxLength=1000;reason.value=j.completion?.shortageReason||"";reason.placeholder="e.g. Vendor confirmed remaining pieces will not be returned.";shortageWrap.append(reason);form.append(shortageWrap);
-const confirmLabel=node("label","","");const confirmed=node("input");confirmed.type="checkbox";confirmed.name="vendorConfirmed";confirmed.checked=!!j.completion?.vendorConfirmed;confirmed.style.marginRight="8px";confirmLabel.append(confirmed,document.createTextNode("Vendor has confirmed that no more pieces will arrive (required for a shortage)."));form.append(confirmLabel);
-const complete=node("button","","Review and complete Job Card");complete.type="button";complete.style.marginLeft="8px";
-complete.addEventListener("click",async()=>{
-const event=new Event("submit",{cancelable:true});form.dispatchEvent(event);
-if(event.defaultPrevented)return;
-});
+const reasonWrap=node("div","field");reasonWrap.append(node("label","","Shortage reason (required if below planned quantity)"));const reason=node("textarea");reason.name="shortageReason";reason.maxLength=1000;reason.value=j.completion?.shortageReason||"";reason.placeholder="Explain why fewer than planned pieces are being completed.";reasonWrap.append(reason);form.append(reasonWrap);
+const confirmLabel=node("label","","");const confirmed=node("input");confirmed.type="checkbox";confirmed.name="vendorConfirmed";confirmed.checked=!!j.completion?.vendorConfirmed;confirmed.style.marginRight="8px";confirmLabel.append(confirmed,document.createTextNode("I confirm no further pieces are expected from the vendors."));form.append(confirmLabel);
+const complete=node("button","","Complete Job Card");complete.type="submit";complete.style.marginTop="10px";form.append(complete);
 form.addEventListener("submit",async e=>{
-e.preventDefault();
-const accountability=(j.components||[]).map((component,index)=>({componentIndex:index,componentName:component.name,accounted:form.elements["accounted_"+index].checked,accountedPieces:Number(form.elements["qty_"+index].value),note:form.elements["note_"+index].value.trim()}));
-if(accountability.some(x=>!x.accounted)){message("Please confirm that every component is received or otherwise accounted for.","error");return;}
-if(accountability.some(x=>!Number.isSafeInteger(x.accountedPieces)||x.accountedPieces<0)){message("Enter a valid whole number for every component quantity.","error");return;}
-const acceptedPieces=Number(form.elements.acceptedPieces.value);
-if(!Number.isSafeInteger(acceptedPieces)||acceptedPieces<0||acceptedPieces>Number(j.plannedPieces)){message("Final accepted completed quantity must be a whole number between zero and the planned quantity.","error");return;}
-const shortage=acceptedPieces<Number(j.plannedPieces);
-const shortageReason=form.elements.shortageReason.value.trim();
-const vendorConfirmed=form.elements.vendorConfirmed.checked;
-if(shortage&&(!shortageReason||!vendorConfirmed)){message("For a shortage, enter the reason and confirm that the vendor says no more pieces will arrive.","error");return;}
-const related=state.workOrders.filter(w=>w.jobCardId===j.id);
-for(const work of related){
-const received=(work.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
-if(received<Number(work.sentPieces||0)){message("Cannot complete: CN "+work.challanNumber+" still has "+(Number(work.sentPieces)-received)+" pieces outstanding.","error");return;}
-for(const receipt of (work.receipts||[])){
-const reviewed=receipt.qualityStatus==="Approved"||(receipt.qualityStatus==="Needs rework"&&receipt.reworkDispatchId&&receipt.reworkStatus==="Approved");
-if(!reviewed){message("Cannot complete: a receipt on CN "+work.challanNumber+" still needs quality approval or completed rework.","error");return;}
-}
-}
-const completion={componentAccountability:accountability,acceptedPieces,shortageReason:shortage?shortageReason:"",vendorConfirmed:shortage?vendorConfirmed:false,completedAt:new Date().toISOString()};
-const updated={...j,componentAccountability:accountability,completion,status:"completed",updatedAt:new Date().toISOString()};
-try{await GarmentDB.save("jobCards",updated);await refresh();message("Job Card "+j.jobCardNumber+" completed with "+acceptedPieces+" accepted suits.","ok");}
+e.preventDefault();const acceptedPieces=calculateJobAccepted(j);const shortage=acceptedPieces<Number(j.plannedPieces);const shortageReason=reason.value.trim();
+if(shortage&&(!shortageReason||!confirmed.checked)){message("For a shortage, enter a reason and confirm no further pieces are expected.","error");return;}
+const completion={acceptedPieces,shortageReason:shortage?shortageReason:"",vendorConfirmed:shortage?true:false,componentQuantities:preview.map(x=>({componentIndex:x.i,componentName:x.c.name,optional:!!x.c.optional,acceptedPieces:x.qty})),completedAt:new Date().toISOString()};
+try{await GarmentDB.save("jobCards",{...j,completion,status:"completed",updatedAt:new Date().toISOString()});await refresh();message("Job Card "+j.jobCardNumber+" completed with "+acceptedPieces+" accepted suits.","ok");}
 catch(err){message("Could not complete Job Card: "+err.message,"error");}
-});
-const saveDraft=node("button","secondary","Save checklist only");saveDraft.type="button";
-saveDraft.addEventListener("click",async()=>{
-const accountability=(j.components||[]).map((component,index)=>({componentIndex:index,componentName:component.name,accounted:form.elements["accounted_"+index].checked,accountedPieces:Number(form.elements["qty_"+index].value||0),note:form.elements["note_"+index].value.trim()}));
-try{await GarmentDB.save("jobCards",{...j,componentAccountability:accountability,completion:{...(j.completion||{}),acceptedPieces:form.elements.acceptedPieces.value===""?null:Number(form.elements.acceptedPieces.value),shortageReason:form.elements.shortageReason.value.trim(),vendorConfirmed:form.elements.vendorConfirmed.checked},updatedAt:new Date().toISOString()});await refresh();message("Component checklist saved. Job Card remains open.","ok");}
-catch(err){message("Could not save checklist: "+err.message,"error");}
-});
-form.append(saveDraft,complete);section.append(form);card.append(section);$("jobList").append(card);
+});card.append(form);
+const cancel=node("button","danger","Cancel Job Card");cancel.type="button";cancel.style.marginTop="10px";cancel.addEventListener("click",async()=>{
+const why=window.prompt("Why are you cancelling this Job Card?");if(why===null)return;if(!why.trim()){message("Enter a cancellation reason.","error");return;}
+if(!confirm("Cancel this Job Card? It will remain in history and will not count in finished stock."))return;
+try{await GarmentDB.save("jobCards",{...j,status:"cancelled",cancelReason:why.trim(),cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString()});await refresh();message("Job Card cancelled and retained in history.","ok");}catch(err){message("Could not cancel Job Card: "+err.message,"error");}
+});card.append(cancel);
+}
+$("jobList").append(card);
 });
 }
 function renderVendors(){$("vendorCount").textContent=state.vendors.length;$("vendorList").replaceChildren();const list=[...state.vendors].sort((a,b)=>a.name.localeCompare(b.name));if(!list.length)$("vendorList").append(node("p","empty","No vendors registered yet."));list.forEach(v=>{const card=node("article","item");const top=node("div","item-top");const info=node("div");info.append(node("strong","",v.name),node("div","meta",v.phone||"No phone number saved"));top.append(info);const actions=node("div","actions");const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editVendor(v));const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{if(confirm("Delete vendor "+v.name+"?")){await GarmentDB.remove("vendors",v.id);await refresh();message("Vendor deleted.","ok");}});actions.append(edit,del);top.append(actions);card.append(top,node("div","meta",v.workTypes));if(v.notes)card.append(node("div","meta",v.notes));$("vendorList").append(card);});}
