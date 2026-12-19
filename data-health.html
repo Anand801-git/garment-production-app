@@ -30,7 +30,7 @@ function duplicateCheck(list,getKey,section,label){const seen=new Map();list.for
 function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity){
 duplicateCheck(jobs,j=>j.jobCardNumber,"Job Cards","Job Card number");
 duplicateCheck(designs,d=>d.name,"Design Library","design name");
-duplicateCheck(works,w=>w.challanNumber,"Vendor dispatches","challan number");
+duplicateCheck(works.filter(w=>!w.isRework),w=>w.challanNumber,"Vendor dispatches","challan number");
 jobs.forEach(j=>{
 if(!j.jobCardNumber||!j.jobDate||!j.designName)add("error","Job Cards",j.jobCardNumber||j.id,"Incomplete Job Card details","Job Card number, date or design name is missing.");
 if(!Array.isArray(j.components)||!j.components.length)add("warning","Job Cards",j.jobCardNumber,"No component recipe","This Job Card has no saved component rows.");
