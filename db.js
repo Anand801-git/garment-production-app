@@ -333,19 +333,25 @@
   function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
   function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
 
-  async function addWorkOrderWithStock(record, movement) {
+  async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
       const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations"],"readwrite");
       const workOrders=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog"),allocations=tx.objectStore("purchaseAllocations");
+      const additions=Array.isArray(newAllocations)?newAllocations:[];
       const existing=workOrders.get(record.id);
       existing.onsuccess=()=>{
         if(existing.result){tx.abort();reject(new Error("This dispatch already exists."));return;}
         const request=allocations.getAll();
         request.onsuccess=()=>{
-          const rows=(request.result||[]).filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
+          const allRows=request.result||[];
+          const rows=allRows.filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
+          const purchaseTotals=new Map();for(const a of additions){if(!a.id||!a.purchaseId||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){tx.abort();reject(new Error("Each new allocation must have a purchase and positive whole-piece quantity."));return;}purchaseTotals.set(a.purchaseId,(purchaseTotals.get(a.purchaseId)||0)+Number(a.allocatedQuantity));}
+          if(additions.some(a=>a.jobCardId!==record.jobCardId||Number(a.componentIndex)!==Number(record.componentIndex))){tx.abort();reject(new Error("Purchase allocation must match this Job Card component."));return;}
+          if(additions.length){const pReq=tx.objectStore("purchases").getAll();pReq.onsuccess=()=>{for(const [id,q] of purchaseTotals){const purchase=(pReq.result||[]).find(p=>p.id===id),used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(!purchase||used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}}};pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};}
           let remaining=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+          additions.forEach(a=>{allocations.add(a);rows.push(a);});
           rows.sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
           for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0));allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+take/Math.max(0.000001,metresPerPiece)).toFixed(3)),updatedAt:new Date().toISOString()});remaining-=take;}}
           if(remaining>0.001&&rows.length){tx.abort();reject(new Error("The first dispatch uses more material than allocated. Increase the purchase allocation before dispatching."));return;}
