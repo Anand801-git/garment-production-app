@@ -452,5 +452,6 @@
     requestPersistentStorage().then(result => {
       if (result.supported && !result.granted) console.warn("Persistent storage was not granted. Please keep separate backups.");
     }).catch(error => console.warn("Could not request persistent storage:", error));
+    maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup check failed:", error));
   });
 })();
