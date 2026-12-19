@@ -432,7 +432,7 @@ card.append(node("div","meta","REWORK ROUND "+w.reworkRound+" · Original dispat
 if(parentReceipt)card.append(node("div","meta","Linked original receipt · "+parentReceipt.receivedPieces+" received · "+parentReceipt.rejectedPieces+" rejected"));
 if((w.receipts||[]).some(receipt=>receipt.qualityStatus==="Approved"))card.append(node("div","meta","Rework quality approved — accepted and rejected quantities are recorded above."));
 }
-if(w.workflowPath==="separate_zircon"){
+if(w.workflowPath==="separate_zircon"&&!w.isRework){
 const approvals=node("div","item");approvals.style.marginTop="10px";approvals.style.background="#f8fafb";
 approvals.append(node("strong","","Zircon / handwork approvals"));
 function addApprovalPhoto(label,field){
