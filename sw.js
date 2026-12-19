@@ -1,6 +1,6 @@
-const CACHE_NAME = "garment-production-v53";
+const CACHE_NAME = "garment-production-v54";
 const APP_FILES = [
-  "./", "./index.html", "./manifest.json", "./icon.svg", "./db.js",
+  "./", "./index.html", "./manifest.json", "./icon.svg", "./db.js", "./labels.js",
   "./settings.html", "./vendor-performance.html", "./production.html", "./materials.html", "./purchases.html", "./stock.html", "./finished-stock.html", "./costing.html", "./reports.html", "./approvals.html", "./backup.html", "./activity.html", "./pending.html", "./exports.html", "./search.html", "./data-health.html"
 ];
 self.addEventListener("install", event => {
