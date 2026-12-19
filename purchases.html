@@ -34,6 +34,16 @@
 <div class="field"><label for="purchaseJobCard">Default Job Card (optional)</label><select id="purchaseJobCard"><option value="">General purchase — not linked to a Job Card</option></select></div>
 <p class="hint">The default Job Card is applied to every item. You can choose a different Job Card for any individual item. Leave it blank if the purchase is not linked yet; you can link it later by editing the purchase item.</p>
 <div class="field"><label>Purchase items *</label><div id="purchaseItems"></div><button id="addPurchaseItem" type="button" class="edit" style="margin-top:8px">+ Add another material</button></div>
+<button id="showAddMaterial" type="button" class="edit" style="margin:8px 0">+ Add a new material</button>
+<div id="quickMaterialPanel" class="quick-material" hidden>
+<strong>Add a material without leaving this page</strong>
+<div class="field"><label for="quickMaterialName">Material name *</label><input id="quickMaterialName" maxlength="100" placeholder="e.g. Cotton fabric"></div>
+<div class="field-grid">
+<div class="field"><label for="quickPurchaseCategory">Garment category *</label><select id="quickPurchaseCategory"><option value="">Select category</option><option>Kurta</option><option>Salwaar</option><option>Dupatta</option><option>Lace</option><option>Inner</option></select></div>
+<div class="field"><label for="quickMaterialUnit">Default unit *</label><select id="quickMaterialUnit"><option value="">Select unit</option><option value="metre">Metre</option><option value="kilogram">Kilogram</option><option value="piece">Piece</option><option value="dozen">Dozen</option><option value="roll">Roll</option><option value="packet">Packet</option><option value="box">Box</option><option value="set">Set</option><option value="other">Other</option></select></div>
+</div>
+<button id="saveQuickMaterial" type="button">Save new material</button><button id="cancelQuickMaterial" type="button" class="edit">Cancel</button>
+</div>
 <div id="quickVendorPanel" class="quick-material" hidden>
 <strong>Quickly add a vendor to your Vendor Register</strong>
 <div class="field"><label for="quickVendorName">Vendor / worker name *</label><input id="quickVendorName" maxlength="100" placeholder="Enter vendor name"></div>
