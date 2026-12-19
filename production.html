@@ -250,6 +250,15 @@ card.append(deleteJobButton);
 card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.components||[]).length+" components"));
 if(j.notes)card.append(node("div","meta",j.notes));
 const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut+(c.optional?" · Optional":""))));card.append(chips);
+const linkedPurchaseRows=state.purchases.filter(p=>p.jobCardId===j.id).sort((a,b)=>(a.purchaseDate||"").localeCompare(b.purchaseDate||""));
+const purchaseHistory=node("div","item");purchaseHistory.style.marginTop="12px";purchaseHistory.style.background="#f8fafb";
+purchaseHistory.append(node("strong","","Material Purchase History"));
+if(!linkedPurchaseRows.length)purchaseHistory.append(node("div","meta","No material purchases linked to this Job Card yet."));
+else linkedPurchaseRows.forEach(p=>{
+const vendor=state.vendors.find(v=>v.id===p.vendorId);
+purchaseHistory.append(node("div","meta",(p.purchaseDate||"")+" · "+p.materialName+" · "+(p.purchaseCategory||"")+" · "+p.quantity+" pieces · CUT "+(p.cutPerPiece||0)+" · "+"₹"+Number(p.totalAmount||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})+" · Intended vendor: "+(vendor?.name||p.vendorName||"Not selected")));
+});
+card.append(purchaseHistory);
 const allocationEdit=node("button","secondary","Edit purchase allocations");allocationEdit.type="button";allocationEdit.style.marginTop="10px";
 allocationEdit.addEventListener("click",async()=>{
 if(!(j.components||[]).length){message("This Job Card has no saved component recipe.","error");return;}
