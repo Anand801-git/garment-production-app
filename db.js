@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 4;
+  const DB_VERSION = 5;
 
   const STORE_NAMES = [
     "production",
@@ -17,7 +17,8 @@
     "vendors",
     "jobCards",
     "workOrders",
-    "activityLog"
+    "activityLog",
+    "stockMovements"
   ];
 
   let databasePromise;
@@ -174,13 +175,16 @@
     }
     const supplied = Object.keys(backup.stores).sort();
     const expected = STORE_NAMES.slice().sort();
-    const olderCompatible = expected.filter(name => name !== "activityLog");
+    const version4Compatible = expected.filter(name => name !== "stockMovements").sort();
+    const version3Compatible = expected.filter(name => name !== "stockMovements" && name !== "activityLog").sort();
     const matchesCurrent = supplied.length === expected.length && supplied.every((name, index) => name === expected[index]);
-    const matchesPrevious = supplied.length === olderCompatible.length && supplied.every((name, index) => name === olderCompatible[index]);
-    if (!matchesCurrent && !matchesPrevious) {
+    const matchesVersion4 = supplied.length === version4Compatible.length && supplied.every((name, index) => name === version4Compatible[index]);
+    const matchesVersion3 = supplied.length === version3Compatible.length && supplied.every((name, index) => name === version3Compatible[index]);
+    if (!matchesCurrent && !matchesVersion4 && !matchesVersion3) {
       throw new Error("The backup does not contain the data sections required by this app version. No data was changed.");
     }
-    if (matchesPrevious) backup.stores.activityLog = [];
+    if (!backup.stores.activityLog) backup.stores.activityLog = [];
+    if (!backup.stores.stockMovements) backup.stores.stockMovements = [];
     for (const name of STORE_NAMES) {
       const records = backup.stores[name];
       if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
