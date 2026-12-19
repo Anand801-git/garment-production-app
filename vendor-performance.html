@@ -108,6 +108,7 @@ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));c
 async function load(){
 try{
 [vendors,works,jobs]=await Promise.all([GarmentDB.getAll("vendors"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("jobCards")]);
+works=works.filter(work=>!work.cancelled);
 $("vendorFilter").replaceChildren(new Option("All vendors",""));
 vendors.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).forEach(v=>$("vendorFilter").add(new Option(v.name||"Unnamed vendor",String(v.id))));
 const processes=[...new Set(works.map(w=>w.process).filter(Boolean))].sort();$("processFilter").replaceChildren(new Option("All processes",""));processes.forEach(p=>$("processFilter").add(new Option(p,p)));
