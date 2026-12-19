@@ -93,4 +93,4 @@ function render(){$("checked").textContent=recordCount;$("issueCount").textConte
 $("runAgain").addEventListener("click",run);
 $("exportIssues").addEventListener("click",()=>{const rows=[["Severity","Section","Record","Issue","Details"],...issues.map(i=>[i.level,i.section,i.record,i.title,i.detail])];const csv="\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="garment-data-health-check.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 run();
-</script></body></html>
+</script><script src="./labels.js"></script>\n</body></html>
