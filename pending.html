@@ -52,7 +52,7 @@ const quality=[];
 const zircon=[];
 works.forEach(w=>{
 (w.receipts||[]).forEach(r=>{if(!r.qualityStatus||r.qualityStatus==="Pending review"||(r.qualityStatus==="Needs rework"&&!r.reworkDispatchId))quality.push({work:w,receipt:r});});
-if(!w.isRework&&w.workflowPath==="separate_zircon"&&w.scanApproval!=="Approved"){
+if(!w.isRework&&!w.cancelled&&w.workflowPath==="separate_zircon"&&w.scanApproval!=="Approved"){
 zircon.push(w);
 }
 });
