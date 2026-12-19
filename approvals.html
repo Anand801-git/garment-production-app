@@ -102,6 +102,7 @@ records=await GarmentDB.getAll("costing");render();message("Costing reopened for
 }
 async function approveRecord(id){
 const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;if(record.hasUnresolvedPurchaseIssues){message("This costing has missing or insufficient linked purchases. Resolve them or confirm an exception before approval.","error");return;}
+if(record.hasPendingZirconApproval){message("The compulsory separate-vendor Zircon design-scan approval is still pending. Return this costing for correction.","error");return;}
 if(!confirm("Approve the costing for "+record.jobCardNumber+"? This will lock the saved costing snapshot."))return;
 try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now,returnReason:""});records=await GarmentDB.getAll("costing");render();message("Costing approved. It is now included in historical cost reports.","ok");}
 catch(error){message("Could not approve costing: "+error.message,"error");}
