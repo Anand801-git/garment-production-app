@@ -27,7 +27,7 @@ const norm=v=>String(v??"").trim().toLocaleLowerCase();
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 function add(level,section,record,title,detail){issues.push({level,section,record:String(record||"Record"),title,detail});}
 function duplicateCheck(list,getKey,section,label){const seen=new Map();list.forEach(r=>{const key=norm(getKey(r));if(!key)return;if(seen.has(key))add("error",section,getKey(r),"Duplicate "+label,"This value also appears in another record. Keep one unique value per record.");else seen.set(key,r.id);});}
-function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity,stockMovements){
+function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity,stockMovements,allocations){
 duplicateCheck(jobs,j=>j.jobCardNumber,"Job Cards","Job Card number");
 duplicateCheck(designs,d=>d.name,"Design Library","design name");
 duplicateCheck(works.filter(w=>!w.isRework),w=>w.challanNumber,"Vendor dispatches","challan number");
@@ -49,6 +49,7 @@ if(p.jobCardId&&jobs.some(j=>j.id===p.jobCardId)&&p.componentIndex!==null&&p.com
 const q=Number(p.quantity),cut=Number(p.cutPerPiece),rate=Number(p.ratePerMetre),amount=Number(p.totalAmount);
 if([q,cut,rate,amount].every(Number.isFinite)&&q>=0&&cut>=0&&rate>=0){const expected=Number((q*cut*rate).toFixed(2));if(Math.abs(expected-amount)>0.02)add("error","Purchases",p.materialName||p.id,"Purchase amount does not match saved calculation","Saved amount is ₹"+amount.toFixed(2)+"; using the recorded quantity × CUT × rate gives ₹"+expected.toFixed(2)+". Review the source record.");}
 });
+const allocated=new Map();allocations.forEach(a=>{const p=purchases.find(x=>x.id===a.purchaseId),j=jobs.find(x=>x.id===a.jobCardId);if(!p)add("error","Purchase allocations",a.id,"Purchase link missing","Allocation refers to a missing purchase.");if(!j)add("error","Purchase allocations",a.id,"Job Card link missing","Allocation refers to a missing Job Card.");if(p){allocated.set(p.id,(allocated.get(p.id)||0)+num(a.allocatedQuantity));if(String(p.materialId)!==String(a.materialId))add("error","Purchase allocations",a.id,"Material mismatch","Allocation material differs from source purchase.");}});allocated.forEach((q,id)=>{const p=purchases.find(x=>x.id===id);if(p&&q>num(p.quantity))add("error","Purchase allocations",id,"Purchase over-allocated","Allocated "+q+" pieces from a purchase of "+p.quantity+".");});
 works.forEach(w=>{
 const job=jobs.find(j=>j.id===w.jobCardId);if(!job)add("error","Vendor dispatches",w.challanNumber||w.id,"Job Card link not found","This dispatch refers to a missing Job Card.");
 if(!w.challanNumber||!w.vendorName||!w.dispatchDate||!w.process)add("warning","Vendor dispatches",w.challanNumber||w.id,"Dispatch details incomplete","Challan number, vendor, date or process is missing.");
@@ -80,10 +81,10 @@ stockMovements.forEach(m=>{if(m.materialId&&!materials.some(x=>x.id===m.material
 async function run(){
 $("runAgain").disabled=true;$("runAgain").textContent="Checking…";
 try{
-const stores=["jobCards","designs","vendors","materials","purchases","workOrders","costing","production","expenses","activityLog","stockMovements"];
+const stores=["jobCards","designs","vendors","materials","purchases","purchaseAllocations","workOrders","costing","production","expenses","activityLog","stockMovements"];
 const data=await Promise.all(stores.map(name=>GarmentDB.getAll(name)));const by=Object.fromEntries(stores.map((name,i)=>[name,data[i]]));
 recordCount=data.reduce((n,list)=>n+list.length,0);coverage=stores.map((name,i)=>name+": "+data[i].length).join(" · ");issues=[];
-inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog,by.stockMovements);
+inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog,by.stockMovements,by.purchaseAllocations);
 render();
 }catch(error){$("coverage").textContent="Could not complete the check: "+error.message;}finally{$("runAgain").disabled=false;$("runAgain").textContent="Run check again";}
 }
