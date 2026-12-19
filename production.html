@@ -223,6 +223,23 @@ const card=node("article","item");const top=node("div","item-top");const info=no
 info.append(node("strong","",j.jobCardNumber+" · "+j.designName),node("div","meta",safeDate(j.jobDate)+" · "+j.designCategory));
 const statusText=j.status==="completed"?"Completed":j.status==="cancelled"?"Cancelled":"Open";
 top.append(info,node("span","chip",statusText));card.append(top);
+const editJobButton=node("button","secondary","Edit Job Card details");editJobButton.type="button";editJobButton.style.marginTop="10px";
+editJobButton.addEventListener("click",async()=>{
+const number=window.prompt("Job Card number:",j.jobCardNumber);if(number===null)return;
+const date=window.prompt("Production start date (YYYY-MM-DD):",j.jobDate);if(date===null)return;
+const plannedText=window.prompt("Planned quantity in whole pieces:",String(j.plannedPieces));if(plannedText===null)return;
+const notes=window.prompt("Job Card notes:",j.notes||"");if(notes===null)return;
+const jobCardNumber=number.trim(),plannedPieces=Number(plannedText);
+const parsedDate=new Date(date+"T00:00:00");if(!jobCardNumber||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date||!Number.isSafeInteger(plannedPieces)||plannedPieces<1){message("Enter a Job Card number, valid date and positive whole-number planned quantity.","error");return;}
+if(state.jobs.some(other=>other.id!==j.id&&(other.jobCardNumber||"").trim().toLowerCase()===jobCardNumber.toLowerCase())){message("That Job Card number is already in use.","error");return;}
+const accepted=Number(j.completion?.acceptedPieces||0);
+const completedProcessQuantity=Number(j.completion?.processAcceptedPieces??(accepted+Number(j.completion?.manualFinalRejectedPieces||0)));if(plannedPieces<completedProcessQuantity){message("Planned quantity cannot be lower than the quantity already accounted for in this completed Job Card.","error");return;}
+if(!confirm("Save these Job Card corrections? The design and saved component recipe will remain unchanged, and the correction will be recorded in Activity History."))return;
+const now=new Date().toISOString(),history=[...(j.detailsEditHistory||[]),{at:now,previous:{jobCardNumber:j.jobCardNumber,jobDate:j.jobDate,plannedPieces:j.plannedPieces,notes:j.notes||""},updated:{jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim()}}];
+try{await GarmentDB.save("jobCards",{...j,jobCardNumber,jobDate:date,plannedPieces,notes:notes.trim(),detailsEditHistory:history,updatedAt:now});await refresh();message("Job Card details updated. Existing dispatch and receipt records were preserved.","ok");}
+catch(error){message("Could not update Job Card details: "+error.message,"error");}
+});
+card.append(editJobButton);
 card.append(node("div","meta","Planned: "+j.plannedPieces+" pieces · "+(j.components||[]).length+" components"));
 if(j.notes)card.append(node("div","meta",j.notes));
 const chips=node("div","chips");(j.components||[]).forEach(c=>chips.append(node("span","chip",c.name+" / "+c.materialName+" / CUT "+c.cut+(c.optional?" · Optional":""))));card.append(chips);

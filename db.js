@@ -490,7 +490,19 @@
         store.clear();
         backup.stores[name].forEach(record => store.put(record));
       });
-      transaction.oncomplete = () => resolve(true);
+      transaction.objectStore("activityLog").add({
+        id: "activity-" + Date.now() + "-restore-" + Math.random().toString(36).slice(2, 9),
+        action: "restored",
+        section: "backup",
+        recordId: "backup-restore",
+        recordLabel: "Complete backup restore",
+        timestamp: new Date().toISOString(),
+        notes: "All application records were replaced from a validated backup file."
+      });
+      transaction.oncomplete = () => {
+        resolve(true);
+        maybeCreateAutomaticBackup(true).catch(error => console.warn("Post-restore automatic snapshot could not be created:", error));
+      };
       transaction.onerror = () => reject(transaction.error || new Error("Restore failed. Your existing records were not replaced."));
       transaction.onabort = () => reject(transaction.error || new Error("Restore was cancelled. Your existing records were not replaced."));
     });
