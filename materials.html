@@ -164,8 +164,8 @@
 
     async function loadMaterials() {
       try {
-        const materials = await window.GarmentDB.getAll("materials");
-        materials.sort((a, b) => (a.materialName || "").localeCompare(b.materialName || ""));
+        const allMaterials = await window.GarmentDB.getAll("materials");
+        const materials = allMaterials.filter(item => !item.archived).sort((a, b) => (a.materialName || "").localeCompare(b.materialName || ""));
         document.getElementById("itemCount").textContent = materials.length;
         const total = materials.reduce((sum, item) => sum + (Number(item.openingQuantity) || 0), 0);
         document.getElementById("quantityTotal").textContent = Number(total.toFixed(3));
@@ -204,11 +204,11 @@
           const remove = makeText("button", "delete", "Delete");
           remove.type = "button";
           remove.addEventListener("click", async () => {
-            if (!window.confirm("Delete " + item.materialName + " from the material register? This cannot be undone without a backup.")) return;
+            if (!window.confirm("Delete " + item.materialName + " from active materials? If it has purchase or stock history, it will be archived so historical records and costing remain intact.")) return;
             try {
-              await window.GarmentDB.remove("materials", item.id);
+              await window.GarmentDB.removeMaterialWithHistory(item.id);
               await loadMaterials();
-              showMessage("Material deleted.", "ok");
+              showMessage("Material removed from the active register. Any linked purchase and stock history has been preserved.", "ok");
             } catch (error) {
               showMessage("Could not delete material: " + error.message, "error");
             }
@@ -219,7 +219,7 @@
           const tags = makeText("div", "tags", "");
           tags.append(
             makeText("span", "tag stock", "Opening quantity: " + item.openingQuantity + " " + item.unit),
-            makeText("span", "tag", "Minimum alert: " + item.minimumQuantity + " " + item.unit)
+            makeText("span", "tag", "Minimum level: " + item.minimumQuantity + " " + item.unit)
           );
           card.append(head, tags);
           if (item.notes) card.append(makeText("small", "", item.notes));

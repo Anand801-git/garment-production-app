@@ -216,6 +216,59 @@
     });
   }
 
+
+  async function removeMaterialWithHistory(materialId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["materials", "purchases", "stockMovements", "activityLog"], "readwrite");
+      const materials = transaction.objectStore("materials");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      const request = materials.get(materialId);
+      request.onsuccess = () => {
+        const material = request.result;
+        if (!material) { transaction.abort(); reject(new Error("Material not found.")); return; }
+        const purchaseRequest = purchases.getAll();
+        const movementRequest = movements.getAll();
+        let linkedPurchases = null, linkedMovements = null;
+        const finish = () => {
+          if (!linkedPurchases || !linkedMovements) return;
+          const referenced = linkedPurchases.some(row => String(row.materialId) === String(materialId)) ||
+            linkedMovements.some(row => String(row.materialId) === String(materialId));
+          if (referenced) {
+            material.archived = true;
+            material.archivedAt = new Date().toISOString();
+            material.updatedAt = material.archivedAt;
+            materials.put(material);
+          } else {
+            materials.delete(materialId);
+          }
+          logs.add({
+            id: "activity-" + Date.now() + "-material-" + Math.random().toString(36).slice(2, 9),
+            action: referenced ? "archived" : "deleted",
+            section: "materials",
+            recordId: String(materialId),
+            recordLabel: String(material.materialName || materialId),
+            timestamp: new Date().toISOString(),
+            notes: referenced ? "Material hidden from new use; historical purchases and stock movements retained." : "Unused material permanently deleted."
+          });
+        };
+        purchaseRequest.onsuccess = () => { linkedPurchases = purchaseRequest.result || []; finish(); };
+        movementRequest.onsuccess = () => { linkedMovements = movementRequest.result || []; finish(); };
+        purchaseRequest.onerror = () => reject(purchaseRequest.error || new Error("Could not check linked purchases."));
+        movementRequest.onerror = () => reject(movementRequest.error || new Error("Could not check stock history."));
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find material."));
+      transaction.oncomplete = () => {
+        resolve(true);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
+      transaction.onerror = () => reject(transaction.error || new Error("Material could not be deleted safely."));
+      transaction.onabort = () => reject(transaction.error || new Error("Material deletion was cancelled."));
+    });
+  }
+
   function add(storeName, record) {
     if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
     return writeWithAudit(storeName, "add", record);
@@ -444,7 +497,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, cancelWorkOrderWithStock, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
