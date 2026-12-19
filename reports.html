@@ -44,6 +44,7 @@ select,input{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius
 <div class="field"><label for="designFilter">Design</label><select id="designFilter"><option value="">All designs</option></select></div>
 <div class="field"><label for="statusFilter">Job Card status</label><select id="statusFilter"><option value="">All statuses</option><option value="completed">Completed</option><option value="open">Open</option></select></div>
 <div class="field"><label for="approvalFilter">Costing review</label><select id="approvalFilter"><option value="">All costing statuses</option><option value="approved">Approved</option><option value="draft">Draft / not approved</option><option value="missing">No saved costing</option></select></div>
+<div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div><div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
 </div>
 <div class="actions"><button id="resetFilters" class="secondary">Clear filters</button><button id="exportCsv">Download CSV report</button><button id="printReport" class="secondary">Print report</button></div>
 </section>
@@ -78,21 +79,23 @@ const $=id=>document.getElementById(id);
 const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 let jobs=[],costings=[],legacy=[];
 function reviewStatus(job){const record=costings.find(c=>c.jobCardId===job.id);return record?.status==="approved"?"approved":record?"draft":"missing";}
-function visibleJobs(){return jobs.filter(job=>(!$("designFilter").value||job.designId===$("designFilter").value||job.designName===$("designFilter").selectedOptions[0]?.textContent)&&(!$("statusFilter").value||job.status===$("statusFilter").value)&&(!$("approvalFilter").value||reviewStatus(job)===$("approvalFilter").value));}
+function inDateRange(job){const date=String(job.jobDate||job.createdAt||"").slice(0,10);return (!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}
+function visibleJobs(){return jobs.filter(job=>(!$("designFilter").value||job.designId===$("designFilter").value||job.designName===$("designFilter").selectedOptions[0]?.textContent)&&(!$("statusFilter").value||job.status===$("statusFilter").value)&&(!$("approvalFilter").value||reviewStatus(job)===$("approvalFilter").value)&&inDateRange(job));}
+function visibleCostings(){const ids=new Set(visibleJobs().map(j=>j.id));return costings.filter(c=>ids.has(c.jobCardId));}
 function makeCell(row,value,className=""){const cell=document.createElement(row?"th":"td");cell.textContent=String(value);if(className)cell.className=className;return cell;}
 function render(){
-const filtered=visibleJobs();const approved=costings.filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0);
+const filtered=visibleJobs();const approved=visibleCostings().filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0);
 $("jobCount").textContent=String(jobs.length);$("completedCount").textContent=String(jobs.filter(j=>j.status==="completed").length);$("approvedCount").textContent=String(approved.length);
 $("averageCost").textContent=approved.length?money(approved.reduce((s,c)=>s+Number(c.costPerAccepted),0)/approved.length):"—";
 const jobBody=$("jobRows");jobBody.replaceChildren();
 filtered.forEach(job=>{const c=costings.find(x=>x.jobCardId===job.id);const tr=document.createElement("tr");tr.append(makeCell(false,job.jobCardNumber||"—"),makeCell(false,job.designName||"—"),makeCell(false,job.status||"open"),makeCell(false,reviewStatus(job)),makeCell(false,c?.acceptedPieces??job.completion?.acceptedPieces??"—","num"),makeCell(false,c?money(c.totalCost):"—","num"),makeCell(false,c&&Number(c.costPerAccepted)>0?money(c.costPerAccepted):"—","num"));jobBody.append(tr);});
 $("jobEmpty").hidden=filtered.length>0;
 const designGroups=new Map();
-costings.filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0).forEach(c=>{if($("designFilter").value&&c.designId!==$("designFilter").value)return;const key=c.designId||c.designName;const list=designGroups.get(key)||[];list.push(c);designGroups.set(key,list);});
+visibleCostings().filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0).forEach(c=>{if($("designFilter").value&&c.designId!==$("designFilter").value)return;const key=c.designId||c.designName;const list=designGroups.get(key)||[];list.push(c);designGroups.set(key,list);});
 const designBody=$("designRows");designBody.replaceChildren();
 [...designGroups.values()].forEach(list=>{const values=list.map(c=>Number(c.costPerAccepted));const tr=document.createElement("tr");tr.append(makeCell(false,list[0].designName||"Unnamed design"),makeCell(false,values.length,"num"),makeCell(false,money(values.reduce((a,b)=>a+b,0)/values.length),"num"),makeCell(false,money(Math.min(...values)),"num"),makeCell(false,money(Math.max(...values)),"num"));designBody.append(tr);});
 $("designEmpty").hidden=designGroups.size>0;
-const rejectBody=$("rejectionRows");rejectBody.replaceChildren();const rejectList=costings.filter(c=>(c.status==="approved")&&Number(c.rejectedPieces||0)>0&&(!$("designFilter").value||c.designId===$("designFilter").value));
+const rejectBody=$("rejectionRows");rejectBody.replaceChildren();const rejectList=visibleCostings().filter(c=>(c.status==="approved")&&Number(c.rejectedPieces||0)>0&&(!$("designFilter").value||c.designId===$("designFilter").value));
 rejectList.forEach(c=>{const tr=document.createElement("tr");tr.append(makeCell(false,c.jobCardNumber),makeCell(false,c.designName),makeCell(false,c.rejectedPieces,"num"),makeCell(false,money(c.rejectionLoss),"num"));rejectBody.append(tr);});
 $("rejectionEmpty").hidden=rejectList.length>0;
 $("legacySummary").textContent=legacy.length+" older production record(s) found. Accepted pieces: "+legacy.reduce((s,r)=>s+Number(r.acceptedPieces||0),0)+" · Rejected pieces: "+legacy.reduce((s,r)=>s+Number(r.rejectedPieces||0),0)+".";
@@ -111,7 +114,7 @@ const designs=new Map();jobs.forEach(j=>designs.set(j.designId||j.designName,j.d
 const select=$("designFilter");[...designs.entries()].forEach(([id,name])=>select.add(new Option(name,id)));
 render();
 }
-["designFilter","statusFilter","approvalFilter"].forEach(id=>$(id).addEventListener("change",render));
+["designFilter","statusFilter","approvalFilter","fromDate","toDate"].forEach(id=>$(id).addEventListener("change",render));
 $("resetFilters").addEventListener("click",()=>{$("designFilter").value="";$("statusFilter").value="";$("approvalFilter").value="";render();});
 $("exportCsv").addEventListener("click",downloadCsv);
 $("printReport").addEventListener("click",()=>window.print());
