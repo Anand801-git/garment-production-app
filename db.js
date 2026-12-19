@@ -408,6 +408,22 @@
     });
   }
 
+  async function replaceJobCardComponentAllocations(jobCardId, componentIndex, desiredRows) {
+    const rows=Array.isArray(desiredRows)?desiredRows:[];const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["purchaseAllocations","purchases","activityLog"],"readwrite"),store=tx.objectStore("purchaseAllocations"),purchases=tx.objectStore("purchases"),logs=tx.objectStore("activityLog");
+      const aReq=store.getAll(),pReq=purchases.getAll();let oldRows=null,purchaseRows=null,pending=2;
+      const fail=msg=>{try{tx.abort();}catch(_){}reject(new Error(msg));};
+      const finish=()=>{if(--pending)return;const existing=oldRows.filter(a=>a.jobCardId===jobCardId&&Number(a.componentIndex)===Number(componentIndex));const byId=new Map(existing.map(a=>[a.id,a]));const desiredIds=new Set();
+        for(const row of rows){const purchase=purchaseRows.find(p=>p.id===row.purchaseId);if(!purchase){fail("A selected purchase could not be found.");return;}const old=byId.get(row.id);const quantity=Number(row.allocatedQuantity);if(!Number.isSafeInteger(quantity)||quantity<0){fail("Allocation quantities must be whole numbers, zero or higher.");return;}const consumed=Number(old?.consumedQuantity||0);if(quantity<consumed-0.000001){fail("You cannot reduce an allocation below the quantity already consumed.");return;}if(String(purchase.materialId)!==String(row.materialId)){fail("The selected purchase material does not match this allocation.");return;}const otherAllocated=oldRows.filter(a=>a.purchaseId===purchase.id&&a.id!==row.id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(otherAllocated+quantity>Number(purchase.quantity||0)){fail("This change would allocate more pieces than were purchased.");return;}if(quantity===0){if(old)store.delete(old.id);continue;}const metres=Number((quantity*Number(purchase.cutPerPiece||0)).toFixed(3)),amount=Number((metres*Number(purchase.ratePerMetre??purchase.unitRate??0)).toFixed(2));if(Number(old?.consumedMetres||0)>metres+0.001){fail("The new allocation is smaller than material already consumed.");return;}const next={...(old||row),id:old?.id||row.id||("allocation-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)),purchaseId:purchase.id,jobCardId,componentIndex:Number(componentIndex),componentName:row.componentName,jobCardNumber:row.jobCardNumber,materialId:purchase.materialId,materialName:purchase.materialName,allocatedQuantity:quantity,allocatedMetres:metres,allocatedAmount:amount,consumedMetres:Number(old?.consumedMetres||0),consumedQuantity:Number(old?.consumedQuantity||0),purchaseDate:purchase.purchaseDate||"",updatedAt:new Date().toISOString(),createdAt:old?.createdAt||new Date().toISOString()};store.put(next);desiredIds.add(next.id);}
+        existing.forEach(old=>{if(!desiredIds.has(old.id)&&!rows.some(row=>row.id===old.id)){if(Number(old.consumedMetres||0)>0.001)fail("An allocation with consumed material cannot be removed.");else store.delete(old.id);}});
+        logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"updated",section:"purchaseAllocations",recordId:String(jobCardId),recordLabel:String(jobCardId),timestamp:new Date().toISOString(),notes:"Purchase allocations for component "+componentIndex+" were reviewed and updated."});
+      };
+      aReq.onsuccess=()=>{oldRows=aReq.result||[];finish();};pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};
+      aReq.onerror=()=>fail("Could not read current allocations.");pReq.onerror=()=>fail("Could not read purchases.");
+      tx.oncomplete=()=>{resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};tx.onerror=()=>reject(tx.error||new Error("Could not update purchase allocations."));tx.onabort=()=>reject(tx.error||new Error("Allocation update was cancelled."));
+    });
+  }
   async function cancelWorkOrderWithStock(workOrderId, reason) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -599,7 +615,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
