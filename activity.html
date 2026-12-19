@@ -34,4 +34,4 @@ filtered.forEach(item=>{const card=document.createElement("article");card.classN
 }
 GarmentDB.getAll("activityLog").then(items=>{all=items.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));const select=$("section");Object.entries(names).forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option);});render();}).catch(error=>{$("message").textContent="Could not load activity history: "+error.message;$("message").className="message show";});
 ["search","section","action","fromDate","toDate"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));$("clearFilters").addEventListener("click",()=>{["search","section","action","fromDate","toDate"].forEach(id=>$(id).value="");render();});
-</script></body></html>
+</script><script src="./labels.js"></script>\n</body></html>
