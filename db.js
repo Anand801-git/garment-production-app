@@ -87,6 +87,36 @@
     return record.jobCardNumber || record.designName || record.materialName || record.vendorName || record.supplierName || record.name || record.title || record.id;
   }
 
+  function auditValue(value) {
+    if (value === null || value === undefined || value === "") return "(blank)";
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (typeof value === "object") return null;
+    return String(value);
+  }
+
+  function auditFieldLabel(key) {
+    return String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, ch => ch.toUpperCase());
+  }
+
+  function auditChanges(previous, next, excluded = []) {
+    if (!previous || !next) return [];
+    const ignored = new Set(["id", "createdAt", "updatedAt", "timestamp", ...excluded]);
+    const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+    const changes = [];
+    keys.forEach(key => {
+      if (ignored.has(key)) return;
+      const before = auditValue(previous[key]), after = auditValue(next[key]);
+      if (before === null || after === null || before === after) return;
+      changes.push(auditFieldLabel(key) + ": " + before + " → " + after);
+    });
+    return changes;
+  }
+
+  function auditChangeNotes(previous, next, prefix) {
+    const changes = auditChanges(previous, next);
+    return changes.length ? (prefix ? prefix + " " : "") + "Changed values: " + changes.join("; ") + "." : (prefix || "");
+  }
+
   function writeWithAudit(storeName, action, recordOrId) {
     if (!STORE_NAMES.includes(storeName)) return Promise.reject(new Error("Unknown data section: " + storeName));
     if (storeName === "activityLog") return Promise.reject(new Error("Activity history is maintained automatically."));
@@ -124,7 +154,8 @@
           section: storeName,
           recordId: String(id),
           recordLabel: String(label),
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          ...(action === "update" && previous ? { notes: auditChangeNotes(previous, recordOrId, "Record updated.") } : {})
         };
         logs.add(log);
       };
@@ -618,7 +649,7 @@
           });
           const movement = {id:"purchase-"+record.id,movementType:"purchase",materialId:record.materialId,materialName:record.materialName||"",quantityMetres:Number(record.totalMaterialMetres||0),sourceId:record.id,sourceType:"purchase",movementDate:record.purchaseDate||new Date().toISOString().slice(0,10),notes:"Purchase from "+(record.supplierName||"supplier"),createdAt:previous?(previous.createdAt||new Date().toISOString()):new Date().toISOString(),updatedAt:new Date().toISOString()};
           movements.put(movement);
-          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:previous?"updated":"created",section:"purchases",recordId:String(record.id),recordLabel:String(record.materialName||record.id),timestamp:new Date().toISOString()});
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:previous?"updated":"created",section:"purchases",recordId:String(record.id),recordLabel:String(record.materialName||record.id),timestamp:new Date().toISOString(),...(previous?{notes:auditChangeNotes(previous,record,"Purchase updated.")}:{notes:"Purchase recorded."})});
         };
         allocationRequest.onerror=()=>{transaction.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
       };
@@ -929,7 +960,7 @@
           recordId: String(jobCard.id),
           recordLabel: String(jobCard.jobCardNumber),
           timestamp: new Date().toISOString(),
-          notes: "Job Card details corrected; linked purchases, dispatches, costing, purchase allocations and stock movement references were synchronized."
+          notes: auditChangeNotes(current,jobCard,"Job Card details corrected; linked purchases, dispatches, costing, purchase allocations and stock movement references were synchronized.")
         });
       };
       [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }], [movementRequest, value => { movementRows = value || []; }]].forEach(([request, assign]) => {
@@ -1243,7 +1274,10 @@
       const finish=()=>{if(--pending)return;const existing=oldRows.filter(a=>a.jobCardId===jobCardId&&Number(a.componentIndex)===Number(componentIndex));const byId=new Map(existing.map(a=>[a.id,a]));const desiredIds=new Set();
         for(const row of rows){const purchase=purchaseRows.find(p=>p.id===row.purchaseId);if(!purchase){fail("A selected purchase could not be found.");return;}const old=byId.get(row.id);const quantity=Number(row.allocatedQuantity);if(!Number.isSafeInteger(quantity)||quantity<0){fail("Allocation quantities must be whole numbers, zero or higher.");return;}const consumed=Number(old?.consumedQuantity||0);if(quantity<consumed-0.000001){fail("You cannot reduce an allocation below the quantity already consumed.");return;}if(String(purchase.materialId)!==String(row.materialId)){fail("The selected purchase material does not match this allocation.");return;}const otherAllocated=oldRows.filter(a=>a.purchaseId===purchase.id&&a.id!==row.id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);if(otherAllocated+quantity>Number(purchase.quantity||0)){fail("This change would allocate more pieces than were purchased.");return;}if(quantity===0){if(old)store.delete(old.id);continue;}const metres=Number((quantity*Number(purchase.cutPerPiece||0)).toFixed(3)),amount=Number((metres*Number(purchase.ratePerMetre??purchase.unitRate??0)).toFixed(2));if(Number(old?.consumedMetres||0)>metres+0.001){fail("The new allocation is smaller than material already consumed.");return;}const next={...(old||row),id:old?.id||row.id||("allocation-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)),purchaseId:purchase.id,jobCardId,componentIndex:Number(componentIndex),componentName:row.componentName,jobCardNumber:row.jobCardNumber,materialId:purchase.materialId,materialName:purchase.materialName,allocatedQuantity:quantity,allocatedMetres:metres,allocatedAmount:amount,consumedMetres:Number(old?.consumedMetres||0),consumedQuantity:Number(old?.consumedQuantity||0),purchaseDate:purchase.purchaseDate||"",updatedAt:new Date().toISOString(),createdAt:old?.createdAt||new Date().toISOString()};store.put(next);desiredIds.add(next.id);}
         existing.forEach(old=>{if(!desiredIds.has(old.id)&&!rows.some(row=>row.id===old.id)){if(Number(old.consumedMetres||0)>0.001)fail("An allocation with consumed material cannot be removed.");else store.delete(old.id);}});
-        logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"updated",section:"purchaseAllocations",recordId:String(jobCardId),recordLabel:String(jobCardId),timestamp:new Date().toISOString(),notes:"Purchase allocations for component "+componentIndex+" were reviewed and updated."});
+        const allocationChanges=[];
+        existing.forEach(old=>{const next=rows.find(row=>row.id===old.id);if(next){auditChanges(old,next).forEach(change=>allocationChanges.push(String(old.purchaseId||old.id)+": "+change));}else if(!desiredIds.has(old.id))allocationChanges.push(String(old.purchaseId||old.id)+": Allocation removed.");});
+        rows.filter(row=>!byId.has(row.id)).forEach(row=>allocationChanges.push(String(row.purchaseId||row.id)+": Allocation created with "+row.allocatedQuantity+" PCS."));
+        logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"updated",section:"purchaseAllocations",recordId:String(jobCardId),recordLabel:String(jobCardId),timestamp:new Date().toISOString(),notes:allocationChanges.length?"Allocation changes: "+allocationChanges.join("; ")+".":"Allocation review saved; no field values changed."});
       };
       aReq.onsuccess=()=>{oldRows=aReq.result||[];finish();};pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};
       aReq.onerror=()=>fail("Could not read current allocations.");pReq.onerror=()=>fail("Could not read purchases.");
@@ -1281,7 +1315,7 @@
           recordId: String(nextRecord.id),
           recordLabel: String(nextRecord.jobCardNumber || nextRecord.challanNumber || nextRecord.id),
           timestamp: stamp,
-          notes: "Dispatch details and linked rework references were updated together. Quantities, process, receipts and stock movements were not changed."
+          notes: auditChangeNotes(previous,nextRecord,"Dispatch details and linked rework references were updated together. Quantities, process, receipts and stock movements were not changed.")
         });
         linkedReworks.forEach(linked => logs.add({
           id: "activity-" + Date.now() + "-rework-edit-" + Math.random().toString(36).slice(2, 9),
@@ -1290,7 +1324,7 @@
           recordId: String(linked.id),
           recordLabel: String(linked.jobCardNumber || linked.challanNumber || linked.id),
           timestamp: stamp,
-          notes: "Original challan reference updated together with its parent dispatch."
+          notes: "Challan number: " + String(linked.challanNumber || "(blank)") + " → " + nextNumber + ". Original challan reference updated together with its parent dispatch."
         }));
         result = nextRecord;
       };
