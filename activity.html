@@ -23,7 +23,7 @@
 <script src="./db.js"></script><script>
 "use strict";
 const $=id=>document.getElementById(id);let all=[];
-const names={production:"Production",materials:"Materials",purchases:"Purchases",expenses:"Expenses",costing:"Costing",approvals:"Approvals",attachments:"Attachments",settings:"Settings",designs:"Design Library",vendors:"Vendors",jobCards:"Job Cards",workOrders:"Component Dispatches"};
+const names={production:"Production",materials:"Materials",purchases:"Purchases",expenses:"Expenses",costing:"Costing",approvals:"Approvals",attachments:"Attachments",settings:"Settings",designs:"Design Library",vendors:"Vendors",jobCards:"Job Cards",workOrders:"Component Dispatches",stockMovements:"Stock Movements",purchaseAllocations:"Purchase Allocations"};
 const actionNames={created:"Created",updated:"Updated",deleted:"Deleted",allocated:"Material allocated",corrected:"Corrected",approved:"Approved",cancelled:"Cancelled",archived:"Archived",restored:"Restored"};
 function render(){
 const term=$("search").value.trim().toLowerCase(),section=$("section").value,action=$("action").value,from=$("fromDate").value,to=$("toDate").value;
