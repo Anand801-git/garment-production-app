@@ -162,7 +162,16 @@ document.querySelectorAll("[data-production-view]").forEach(b=>b.addEventListene
 $("showCompletedJobs").addEventListener("click",()=>{const area=$("completedJobOverview");if(area){area.classList.toggle("hidden");$("showCompletedJobs").textContent=area.classList.contains("hidden")?"Completed Job Cards":"Hide Completed Job Cards";}});
 $("backToJobOverview").addEventListener("click",()=>{ $("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");$("jobCreationPanel").classList.remove("hidden");showProductionView("overview");});
 const STANDARD_COMPONENT_NAMES=["Kurti","Salwar","Dupatta","Inner","Lace"];
-function canonicalComponentName(value){const raw=String(value||"").trim();const aliases={"kurta":"Kurti","kurti":"Kurti","salwaar":"Salwar","salwar":"Salwar","shalwar":"Salwar","duppatta":"Dupatta","dupatta":"Dupatta","inner":"Inner","lace":"Lace"};return aliases[raw.toLowerCase()]||raw;}
+function canonicalComponentName(value){
+ const raw=String(value||"").replace(/\\s+/g," ").trim();
+ if(!raw)return "";
+ const key=raw.toLowerCase();
+ const aliases={"kurta":"Kurti","kurti":"Kurti","salwaar":"Salwar","salwar":"Salwar","shalwar":"Salwar","duppatta":"Dupatta","dupatta":"Dupatta","inner":"Inner","lace":"Lace"};
+ if(aliases[key])return aliases[key];
+ const standard=STANDARD_COMPONENT_NAMES.find(name=>name.toLowerCase()===key);
+ if(standard)return standard;
+ return raw.split(" ").map(word=>/^[A-Z0-9]{2,5}$/.test(word)?word:word.charAt(0).toUpperCase()+word.slice(1).toLowerCase()).join(" ");
+}
 function uniqueNames(values){return [...new Set(values.map(v=>(v||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function makeRecipeSelect(label,name,options,currentValue,customLabel){
 const wrap=node("div","field");wrap.append(node("label","",label));
@@ -573,7 +582,7 @@ const rejected=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),
 const pending=w.cancelled?0:Math.max(0,Number(w.sentPieces||0)-received);
 const card=node("article","item");
 const top=node("div","item-top");const info=node("div");
-info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+(canonicalWorkType(w.process)||w.process)+" · "+w.vendorName));
+info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+(canonicalWorkType(w.process)||w.process)+" · "+(canonicalComponentName(w.componentName)||w.componentName)+" · "+w.vendorName));
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 const hasCost=Number(w.embroideryRatePerAcceptedPiece||0)>0||Number(w.zirconStoneCount||0)>0||Number(w.zirconRatePerStone||0)>0||Number(w.handworkRatePerAcceptedPiece||0)>0||Number(w.additionalFixedCharge||0)>0;
