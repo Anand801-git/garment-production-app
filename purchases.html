@@ -239,11 +239,11 @@ $("purchaseForm").addEventListener("submit",async e=>{
     if(isEditing&&rows.length!==1)throw new Error("Edit one purchase allocation at a time.");
     const remaining=pieces-allocated;
     if(!isEditing&&remaining>0)rows.push({category:"Unallocated",quantity:remaining,cut:0,vendorId:"",jobCardId:""});
-    for(const item of rows){
+    const records=rows.map(item=>{
       const vendor=purchaseVendors.find(entry=>entry.id===item.vendorId);
       const job=purchaseJobs.find(entry=>entry.id===item.jobCardId);
       const metres=Number((item.quantity*item.cut).toFixed(3));
-      const record={
+      return {
         id:isEditing?oldRecord.id:"pur-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random()),
         batchId:isEditing?(oldRecord.batchId||oldRecord.id):batchId,
         purchaseDate:date,
@@ -267,12 +267,16 @@ $("purchaseForm").addEventListener("submit",async e=>{
         createdAt:oldRecord?.createdAt||now,
         updatedAt:now
       };
-      await GarmentDB.savePurchaseWithStock(record,!isEditing);
-      await refreshDraftCosting([oldRecord?.jobCardId,record.jobCardId,record.id].filter(Boolean));
+    });
+    if(isEditing){
+      await GarmentDB.savePurchaseWithStock(records[0],false);
+    }else{
+      await GarmentDB.savePurchasesWithStock(records);
     }
+    await refreshDraftCosting([oldRecord?.jobCardId,...records.map(record=>record.jobCardId),...records.map(record=>record.id)].filter(Boolean));
     resetPurchase();
     await loadPurchases();
-    message("purchaseMessage",isEditing?"Purchase updated successfully.":"Purchase saved: "+allocated+" garment pieces recorded. They remain available for allocation when you create a processing challan.","ok");
+    message("purchaseMessage",isEditing?"Purchase updated successfully.":"Purchase saved successfully. All allocation rows were saved together.","ok");
   }catch(error){
     message("purchaseMessage",(isEditing?"Could not update purchase: ":"Could not save purchase: ")+error.message,"error");
   }finally{btn.disabled=false}
