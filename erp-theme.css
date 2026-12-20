@@ -1,0 +1,56 @@
+/* Khatupati ERP — shared visual foundation. Presentation only; no production logic or stored data is changed. */
+:root{
+  color-scheme:light;
+  --erp-navy:#14283f;--erp-navy-2:#1d3855;--erp-teal:#16877d;
+  --erp-ink:#1d2938;--erp-muted:#68788a;--erp-line:#e4eaf0;
+  --erp-bg:#f4f6f9;--erp-surface:#fff;--erp-soft:#eef3f7;
+  --erp-radius:14px;--erp-shadow:0 5px 22px rgba(20,40,63,.055);
+}
+*{box-sizing:border-box}
+html{background:var(--erp-bg);scroll-behavior:smooth}
+body{background:var(--erp-bg)!important;color:var(--erp-ink)!important;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif!important;font-size:14px;line-height:1.5}
+header{background:linear-gradient(115deg,var(--erp-navy),#203f5c)!important;color:#fff!important;padding:25px 20px!important;border-bottom:3px solid var(--erp-teal);box-shadow:0 4px 18px rgba(20,40,63,.10)}
+header .wrap,header .inner,header .header-inner,header .header-content{width:min(100% - 36px,1200px)!important;max-width:1200px!important;margin:0 auto!important}
+header .eyebrow,.brand{color:#9dd8d0!important;font-size:10px!important;font-weight:800;letter-spacing:1.8px!important;margin-bottom:8px!important}
+header h1{font-size:clamp(21px,3vw,28px)!important;line-height:1.2;font-weight:750;letter-spacing:-.45px;margin:0 0 7px!important}
+header p{color:#d0dce7!important;font-size:13px!important;margin:0!important}
+main,.wrap{max-width:1200px}
+main{padding-top:26px!important;padding-bottom:48px!important}
+main.wrap{width:min(100% - 36px,1200px)!important;margin-left:auto!important;margin-right:auto!important}
+.back{display:inline-flex!important;align-items:center;gap:6px;color:#176b72!important;text-decoration:none!important;font-weight:700;font-size:12px!important;margin:0 0 18px!important;padding:8px 11px;border:1px solid #dce7e9;border-radius:9px;background:#fff;transition:.18s ease}
+.back:hover{background:#eaf4f3;border-color:#b9d6d2}
+.intro{margin:0 0 18px!important}
+.intro h2,.welcome h2{color:var(--erp-navy)!important;font-size:20px!important;font-weight:750;letter-spacing:-.25px;margin:0 0 6px!important}
+.intro p,.welcome p{color:var(--erp-muted)!important;font-size:13px!important;line-height:1.6}
+.panel,.card,.metric,.stat,.summary-card,.summary .stat,.overview-group,.job-dashboard-card,.item,.tile,.notice,.status{border-radius:var(--erp-radius)!important}
+.panel,.card,.metric,.stat,.summary-card,.job-dashboard-card,.item,.tile{background:var(--erp-surface)!important;border:1px solid var(--erp-line)!important;box-shadow:var(--erp-shadow)!important}
+.panel{padding:20px!important;margin-bottom:16px!important}
+.panel h3{color:var(--erp-navy)!important;font-weight:750}
+label{color:#405267!important;font-weight:700!important;font-size:12px!important}
+input,select,textarea{border:1px solid #d6e0e8!important;border-radius:9px!important;background:#fff!important;color:var(--erp-ink)!important;min-height:40px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:0!important;border-color:#62aaa2!important;box-shadow:0 0 0 3px rgba(22,135,125,.12)!important}
+button{border-radius:9px!important;font-weight:700!important;transition:transform .15s,box-shadow .15s,background .15s}
+button:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(20,40,63,.12)}
+button.secondary,.tab,.management-tools button{background:#edf3f6!important;color:#29475f!important;border:1px solid #dce5ec!important}
+button:not(.secondary):not(.danger),.tab.active,.management-tools .primary{background:var(--erp-navy)!important;color:#fff!important}
+button.danger{background:#fff0ee!important;color:#a13c35!important;border:1px solid #f3d7d2!important}
+.tabs{gap:8px!important}
+.tab{border-radius:9px!important}
+.notice{background:#edf6f5!important;border:1px solid #d5e9e5!important;color:#315f5b!important;padding:14px 16px!important}
+.message{border-radius:9px!important}
+.metric-value,.stat strong,.metric strong{color:var(--erp-navy)!important;font-variant-numeric:tabular-nums}
+table{border-collapse:separate!important;border-spacing:0!important;width:100%}
+th{background:#f0f4f7!important;color:#405267!important;font-size:11px!important;text-transform:uppercase;letter-spacing:.35px}
+td,th{border-color:var(--erp-line)!important;padding:11px 12px!important}
+tr:last-child td{border-bottom:0}
+.chip{background:#edf3f6!important;color:#40576b!important;border:1px solid #e0e8ee}
+.empty{color:var(--erp-muted)!important}
+footer{color:#8996a4!important}
+@media(max-width:700px){
+ header{padding:20px 14px!important}
+ header .wrap,header .inner,header .header-inner,header .header-content{width:100%!important}
+ main{padding-top:18px!important}
+ main.wrap{width:calc(100% - 24px)!important}
+ .panel{padding:15px!important}
+ .back{margin-bottom:14px!important}
+}
