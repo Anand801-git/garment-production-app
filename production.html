@@ -47,7 +47,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="tabs production-tabs" aria-label="Production sections"><button class="tab active" data-production-view="overview">Production Overview</button><button class="tab" data-production-view="jobs">Job Cards</button><button class="tab" data-production-view="movement">Component Movement</button></div>
 <section id="production-overview" class="production-view"> <div class="panel"><div class="item-top"><div><h3>Active Production</h3><p class="small">Job Cards grouped by their current production status. Select a card to open its complete history.</p></div><button type="button" class="secondary" id="showCompletedJobs">Completed Job Cards</button></div><div id="jobOverview" class="list"><p class="empty">Loading Job Cards…</p></div><div id="completedJobOverview" class="overview-groups hidden"><h4>Completed Job Cards</h4><div id="completedJobCards" class="list"></div></div><div id="cancelledJobOverview" class="list"></div></div></section>
 <section id="production-jobs" class="production-view hidden">
-<div class="panel">
+<div class="panel" id="jobCreationPanel">
 <h3>Create a new Job Card</h3>
 <form id="jobForm">
 <div class="grid">
@@ -152,10 +152,10 @@ function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.class
 function safeDate(v){return v||"Date not set";}
 function showTab(name){document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
 document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
-function showProductionView(name){document.querySelectorAll("[data-production-view]").forEach(b=>b.classList.toggle("active",b.dataset.productionView===name));document.querySelectorAll(".production-view").forEach(p=>p.classList.toggle("hidden",p.id!=="production-"+(name==="movement"?"movement":name)));if(name==="overview")renderJobs();}
+function showProductionView(name){document.querySelectorAll("[data-production-view]").forEach(b=>b.classList.toggle("active",b.dataset.productionView===name));document.querySelectorAll(".production-view").forEach(p=>p.classList.toggle("hidden",p.id!=="production-"+(name==="movement"?"movement":name)));if(name==="overview"){ $("jobCreationPanel").classList.remove("hidden");renderJobs();}}
 document.querySelectorAll("[data-production-view]").forEach(b=>b.addEventListener("click",()=>showProductionView(b.dataset.productionView)));
 $("showCompletedJobs").addEventListener("click",()=>{const area=$("completedJobOverview");if(area){area.classList.toggle("hidden");$("showCompletedJobs").textContent=area.classList.contains("hidden")?"Completed Job Cards":"Hide Completed Job Cards";}});
-$("backToJobOverview").addEventListener("click",()=>{ $("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");showProductionView("overview");});
+$("backToJobOverview").addEventListener("click",()=>{ $("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");$("jobCreationPanel").classList.remove("hidden");showProductionView("overview");});
 function uniqueNames(values){return [...new Set(values.map(v=>(v||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function makeRecipeSelect(label,name,options,currentValue,customLabel){
 const wrap=node("div","field");wrap.append(node("label","",label));
@@ -279,7 +279,7 @@ top.append(info,node("span","chip",status));card.append(top);
 const grid=node("div","job-card-metrics");
 [["Planned",metrics.planned],["At factory",metrics.atFactory],["With vendors",metrics.withVendors],["Received back",metrics.receivedBack]].forEach(([label,value])=>{const item=node("div","metric");item.append(node("strong","",String(value)),node("span","",label+" (PCS)"));grid.append(item);});
 card.append(grid);card.append(node("div","meta","Click to open complete Job Card history →"));
-card.addEventListener("click",()=>{document.querySelectorAll("[data-job-detail-id]").forEach(el=>el.classList.toggle("hidden",el.dataset.jobDetailId!==job.id));$("jobDetailPlaceholder").classList.add("hidden");$("jobDetailView").classList.remove("hidden");showProductionView("jobs");});
+card.addEventListener("click",()=>{document.querySelectorAll("[data-job-detail-id]").forEach(el=>el.classList.toggle("hidden",el.dataset.jobDetailId!==job.id));$("jobDetailPlaceholder").classList.add("hidden");$("jobDetailView").classList.remove("hidden");$("jobCreationPanel").classList.add("hidden");showProductionView("jobs");});
 return card;
 }
 function renderJobs(){
