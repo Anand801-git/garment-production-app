@@ -95,7 +95,7 @@ function renderHistory(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
 const box=$("history");box.replaceChildren();
 if(!vendorId){box.append(node("div","empty","Choose a vendor above to view its dispatch and receipt history."));return;}
-const items=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return String(w.vendorId)===vendorId&&(!process||w.process===process)&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
+const items=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return String(w.vendorId)===vendorId&&(!process||processKey(w.process)===processKey(process))&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
 if(!items.length){box.append(node("div","empty","No dispatch records found for this vendor and process."));return;}
 items.forEach(w=>{
 const card=node("article","work");card.append(node("strong","",(w.jobCardNumber||"Job Card")+" · "+(w.componentName||"Component")+" · CN "+(w.challanNumber||"—")));
