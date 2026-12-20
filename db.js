@@ -656,7 +656,7 @@
       const tx = db.transaction(names,"readwrite");
       const jobs=tx.objectStore("jobCards"), workStore=tx.objectStore("workOrders"), purchases=tx.objectStore("purchases");
       const allocationStore=tx.objectStore("purchaseAllocations"), movementStore=tx.objectStore("stockMovements"), logs=tx.objectStore("activityLog");
-      let pending=3,purchaseRows=[],existingAllocations=[],existingJobs=[],existingWorks=[];
+      let pending=4,purchaseRows=[],existingAllocations=[],existingJobs=[],existingWorks=[];
       let failed=false;
       const fail=msg=>{if(failed)return;failed=true;try{tx.abort();}catch(_){}reject(new Error(msg));};
       const finish=()=>{if(--pending!==0||failed)return;
@@ -666,10 +666,34 @@
         const byPurchase=new Map();
         for(const a of rows){if(!a.id||!a.purchaseId||a.jobCardId!==jobCard.id||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){fail("Every material allocation must have one purchase and a positive whole-piece quantity.");return;}if(byPurchase.has(a.purchaseId)){fail("Only one allocation row per purchase is allowed for this Job Card.");return;}byPurchase.set(a.purchaseId,a);}
         for(const [purchaseId,a] of byPurchase){const purchase=purchaseRows.find(p=>p.id===purchaseId);if(!purchase||String(purchase.materialId)!==String(a.materialId)){fail("A selected purchase does not match the component material.");return;}const used=existingAllocations.filter(x=>x.purchaseId===purchaseId).reduce((s,x)=>s+Number(x.allocatedQuantity||0),0);if(used+Number(a.allocatedQuantity)>Number(purchase.quantity||0)){fail("The allocation exceeds available pieces in "+(purchase.materialName||"the selected purchase")+".");return;}}
-        const dispatchTotals={};works.forEach(w=>dispatchTotals[w.componentIndex]=(dispatchTotals[w.componentIndex]||0)+Number(w.sentPieces||0));
+        const dispatchTotals={};works.forEach(w=>{const qty=Number(w.sentPieces);if(!Number.isSafeInteger(qty)||qty<1||!Number.isFinite(Number(w.cut))||Number(w.cut)<0){fail("Every initial dispatch must have a valid whole-piece quantity and component CUT.");return;}dispatchTotals[w.componentIndex]=(dispatchTotals[w.componentIndex]||0)+qty;});
+        if(failed)return;
         for(const [index,qty] of Object.entries(dispatchTotals)){const allocated=rows.filter(a=>Number(a.componentIndex)===Number(index)).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);if(allocated>0&&qty>allocated){fail("Initial dispatch quantity exceeds the allocated purchase pieces for "+(jobCard.components?.[Number(index)]?.name||"a component")+".");return;}}
+        const allocationState=new Map();
+        rows.forEach(a=>allocationState.set(a.id,{...a,consumedQuantity:Number(a.consumedQuantity||0),consumedMetres:Number(a.consumedMetres||0)}));
+        const orderedAllocations=componentIndex=>[...allocationState.values()].filter(a=>Number(a.componentIndex)===Number(componentIndex)).sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+        const orderedWorks=[...works].sort((x,y)=>(x.dispatchDate||"").localeCompare(y.dispatchDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
+        for(const work of orderedWorks){
+          let remainingPieces=Number(work.sentPieces);
+          const consumption=[];
+          for(const allocation of orderedAllocations(work.componentIndex)){
+            if(remainingPieces<=0)break;
+            const available=Math.max(0,Number(allocation.allocatedQuantity||0)-Number(allocation.consumedQuantity||0));
+            const takePieces=Math.min(available,remainingPieces);
+            if(takePieces<=0)continue;
+            const takeMetres=Number((takePieces*Number(work.cut||0)).toFixed(3));
+            allocation.consumedQuantity=Number((Number(allocation.consumedQuantity||0)+takePieces).toFixed(3));
+            allocation.consumedMetres=Number((Number(allocation.consumedMetres||0)+takeMetres).toFixed(3));
+            allocation.updatedAt=new Date().toISOString();
+            consumption.push({allocationId:allocation.id,consumedQuantity:takePieces,consumedMetres:takeMetres});
+            remainingPieces-=takePieces;
+          }
+          if(remainingPieces>0&&orderedAllocations(work.componentIndex).length){fail("Initial dispatch quantity exceeds the remaining allocated purchase PCS for "+(work.componentName||"this component")+".");return;}
+          if(consumption.length)work.allocationConsumption=consumption;
+        }
         jobs.add(jobCard);
-        rows.forEach(a=>{const dispatched=works.filter(w=>Number(w.componentIndex)===Number(a.componentIndex)).reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const consumedMetres=Number((dispatched*Number(jobCard.components?.[Number(a.componentIndex)]?.cut||0)).toFixed(3));allocationStore.add({...a,consumedQuantity:dispatched,consumedMetres});logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:new Date().toISOString(),notes:"Allocated "+a.allocatedQuantity+" PCS to "+jobCard.jobCardNumber+"; "+dispatched+" PCS dispatched initially."});});
+        allocationState.forEach(allocation=>allocationStore.add(allocation));
+        rows.forEach(a=>{const dispatched=works.filter(w=>Number(w.componentIndex)===Number(a.componentIndex)).reduce((sum,w)=>sum+Number(w.sentPieces||0),0);logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:new Date().toISOString(),notes:"Allocated "+a.allocatedQuantity+" PCS to "+jobCard.jobCardNumber+"; "+dispatched+" PCS dispatched initially."});});
         works.forEach(w=>{workStore.add(w);logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"created",section:"workOrders",recordId:String(w.id),recordLabel:String(w.challanNumber),timestamp:new Date().toISOString()});});
         stockRows.forEach(m=>movementStore.add(m));
         logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:new Date().toISOString(),notes:"Job Card created with material purchase allocations and initial processing dispatches."});
@@ -677,15 +701,12 @@
       const jReq=jobs.getAll(),wReq=workStore.getAll(),pReq=purchases.getAll(),aReq=allocationStore.getAll();
       jReq.onsuccess=()=>{existingJobs=jReq.result||[];finish();};wReq.onsuccess=()=>{existingWorks=wReq.result||[];finish();};
       pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{existingAllocations=aReq.result||[];finish();};
-      // Four reads are required before validation.
-      pending=4;
       jReq.onerror=()=>fail("Could not check existing Job Cards.");wReq.onerror=()=>fail("Could not check existing challans.");pReq.onerror=()=>fail("Could not read purchases.");aReq.onerror=()=>fail("Could not read existing purchase allocations.");
-      tx.oncomplete=()=>{resolve({jobCard,workOrders:works,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.oncomplete=()=>{resolve({jobCard,workOrders:works,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
       tx.onerror=()=>reject(tx.error||new Error("Job Card, allocations and initial dispatches could not be saved."));
       tx.onabort=()=>{if(!failed)reject(tx.error||new Error("Job Card creation was cancelled."));};
     });
   }
-
   async function replaceJobCardComponentAllocations(jobCardId, componentIndex, desiredRows) {
     const rows=Array.isArray(desiredRows)?desiredRows:[];const db=await openDatabase();
     return new Promise((resolve,reject)=>{
