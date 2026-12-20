@@ -607,12 +607,28 @@
           const already = allocationRows.filter(a => a.purchaseId === purchaseId).reduce((s,a) => s + Number(a.allocatedQuantity || 0), 0);
           if (already + quantity > Number(p.quantity || 0)) { fail("The allocation exceeds the available quantity for " + (p.materialName || "a purchase") + "."); return; }
         }
+        const isConsumption=Boolean(movement&&movement.movementType==="consumption");
+        const requestedPieces=isConsumption?Number(workOrder.sentPieces):0;
+        const componentCut=isConsumption?Number(workOrder.cut):0;
+        if(isConsumption&&(!Number.isSafeInteger(requestedPieces)||requestedPieces<1||!Number.isFinite(componentCut)||componentCut<0)){fail("The first challan must have a valid whole-piece quantity and component CUT.");return;}
         jobs.add(jobCard); works.add(workOrder);
-        const requiredMetres=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
         const ordered=[...rows].sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
-        let remaining=requiredMetres;const allocationConsumption=[];
-        for(const a of ordered){const total=Number(a.allocatedMetres||0),take=Math.min(total,remaining);if(take>0){const pieceTake=total>0?Number(a.allocatedQuantity||0)*take/total:0;allocationStore.add({...a,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});allocationConsumption.push({allocationId:a.id,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});}else allocationStore.add(a);remaining-=take;}
-        if(remaining>0.001){fail("The first challan needs more material than the selected purchase allocations cover.");return;}
+        let remainingPieces=requestedPieces;const allocationConsumption=[];
+        for(const a of ordered){
+          const allocatedPieces=Number(a.allocatedQuantity||0);
+          const alreadyConsumedPieces=Number(a.consumedQuantity||0);
+          const availablePieces=Math.max(0,allocatedPieces-alreadyConsumedPieces);
+          const takePieces=Math.min(availablePieces,remainingPieces);
+          if(takePieces>0){
+            const takeMetres=Number((takePieces*componentCut).toFixed(3));
+            const consumedMetres=Number((Number(a.consumedMetres||0)+takeMetres).toFixed(3));
+            const consumedQuantity=Number((alreadyConsumedPieces+takePieces).toFixed(3));
+            allocationStore.add({...a,consumedMetres,consumedQuantity});
+            allocationConsumption.push({allocationId:a.id,consumedMetres:takeMetres,consumedQuantity:takePieces});
+            remainingPieces-=takePieces;
+          }else allocationStore.add(a);
+        }
+        if(remainingPieces>0){fail("The first challan exceeds the remaining allocated purchase PCS. Allocate enough purchased pieces before saving it.");return;}
         if(allocationConsumption.length)workOrder.allocationConsumption=allocationConsumption;
         if (movement) movements.add(movement);
         const stamp = new Date().toISOString();
