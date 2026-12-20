@@ -44,9 +44,9 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div id="message" class="message" role="status" aria-live="polite"></div>
 
 <section id="production" class="tab-panel hidden">
-<div class="tabs production-tabs" aria-label="Production sections"><button class="tab active" data-production-view="overview">Production Overview</button><button class="tab" data-production-view="jobs">Job Cards</button><button class="tab" data-production-view="movement">Component Movement</button></div>
+
 <section id="production-overview" class="production-view"> <div class="panel"><div class="item-top"><div><h3>Active Production</h3><p class="small">Job Cards grouped by their current production status. Select a card to open its complete history.</p></div><button type="button" class="secondary" id="showCompletedJobs">Completed Job Cards</button></div><div id="jobOverview" class="list"><p class="empty">Loading Job Cards…</p></div><div id="completedJobOverview" class="overview-groups hidden"><h4>Completed Job Cards</h4><div id="completedJobCards" class="list"></div></div><div id="cancelledJobOverview" class="list"></div></div></section>
-<section id="production-jobs" class="production-view hidden">
+<section id="production-jobs" class="production-view">
 <div class="panel" id="jobCreationPanel">
 <h3>Create a new Job Card</h3>
 <form id="jobForm">
@@ -64,7 +64,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 </div>
 <div class="panel"><h3>Job Card Details</h3><div id="jobDetailView" class="hidden"><button type="button" class="secondary" id="backToJobOverview">← Back to Production Overview</button><div id="jobDetailContent" class="list"></div></div><p id="jobDetailPlaceholder" class="empty">Select a Job Card from Production Overview to view its full details.</p></div>
 </section>
-<section id="production-movement" class="production-view hidden">
+<section id="production-movement" class="production-view">
 <div class="panel">
 <h3>Component Movement &amp; Dispatch</h3>
 <p class="small">Create one dispatch record for each component sent to a vendor. Use a separate record for a later dispatch or a different work stage.</p>
@@ -157,8 +157,8 @@ function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.class
 function safeDate(v){return v||"Date not set";}
 function showTab(name){document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
 document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
-function showProductionView(name){document.querySelectorAll("[data-production-view]").forEach(b=>b.classList.toggle("active",b.dataset.productionView===name));document.querySelectorAll(".production-view").forEach(p=>p.classList.toggle("hidden",p.id!=="production-"+(name==="movement"?"movement":name)));if(name==="overview"){ $("jobCreationPanel").classList.remove("hidden");renderJobs();}}
-document.querySelectorAll("[data-production-view]").forEach(b=>b.addEventListener("click",()=>showProductionView(b.dataset.productionView)));
+function showProductionView(name){if(name==="overview"){$("jobCreationPanel").classList.remove("hidden");renderJobs();}}
+
 $("showCompletedJobs").addEventListener("click",()=>{const area=$("completedJobOverview");if(area){area.classList.toggle("hidden");$("showCompletedJobs").textContent=area.classList.contains("hidden")?"Completed Job Cards":"Hide Completed Job Cards";}});
 $("backToJobOverview").addEventListener("click",()=>{ $("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");$("jobCreationPanel").classList.remove("hidden");showProductionView("overview");});
 const STANDARD_COMPONENT_NAMES=["Kurti","Salwar","Dupatta","Inner","Lace"];
