@@ -138,6 +138,66 @@
     }));
   }
 
+  async function createCostingRevision(recordId, reason) {
+    const cleanReason = String(reason || "").trim();
+    if (!cleanReason) throw new Error("A correction reason is required.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["costing", "activityLog"], "readwrite");
+      const store = transaction.objectStore("costing");
+      const logs = transaction.objectStore("activityLog");
+      const request = store.getAll();
+      let created = null;
+      request.onsuccess = () => {
+        const rows = request.result || [];
+        const previous = rows.find(item => item.id === recordId);
+        if (!previous || previous.status !== "approved") { transaction.abort(); reject(new Error("The approved costing could not be found. Refresh and try again.")); return; }
+        if (previous.isCurrent === false) { transaction.abort(); reject(new Error("Only the latest approved version can be reopened.")); return; }
+        const versions = rows.filter(item => item.jobCardId === previous.jobCardId);
+        const version = Math.max(1, ...versions.map(item => Number(item.version) || 1)) + 1;
+        const now = new Date().toISOString();
+        const newId = "cost-" + previous.jobCardId + "-v" + version;
+        if (rows.some(item => item.id === newId)) { transaction.abort(); reject(new Error("This costing revision already exists. Refresh and try again.")); return; }
+        store.put({ ...previous, isCurrent: false, supersededBy: newId, supersededAt: now, updatedAt: now });
+        created = { ...previous, id: newId, version, revisionOf: previous.id, isCurrent: true, status: "needs_changes", returnReason: cleanReason, reopenedReason: cleanReason, reopenedAt: now, approvedAt: null, savedAt: now, updatedAt: now };
+        store.add(created);
+        logs.add({ id: "activity-" + Date.now() + "-cost-revision-" + Math.random().toString(36).slice(2, 9), action: "created", section: "costing", recordId: String(newId), recordLabel: String(previous.jobCardNumber || previous.jobCardId), timestamp: now, notes: "Costing revision " + version + " created from approved version " + (previous.version || 1) + ". Reason: " + cleanReason });
+      };
+      request.onerror = () => { try { transaction.abort(); } catch (_) {} reject(request.error || new Error("Could not load costing history.")); };
+      transaction.oncomplete = () => { resolve(created); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      transaction.onerror = () => reject(transaction.error || new Error("The costing revision could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("Costing revision was cancelled. No partial changes were saved."));
+    });
+  }
+
+  async function approveCostingVersion(recordId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["costing", "activityLog"], "readwrite");
+      const store = transaction.objectStore("costing");
+      const logs = transaction.objectStore("activityLog");
+      const request = store.getAll();
+      let approved = null;
+      request.onsuccess = () => {
+        const rows = request.result || [];
+        const record = rows.find(item => item.id === recordId);
+        if (!record || (record.status !== "draft" && record.status !== "needs_changes")) { transaction.abort(); reject(new Error("This costing is no longer waiting for approval. Refresh and try again.")); return; }
+        if (record.isCurrent === false) { transaction.abort(); reject(new Error("Only the current costing revision can be approved.")); return; }
+        const now = new Date().toISOString();
+        rows.filter(item => item.jobCardId === record.jobCardId && item.id !== record.id && item.status === "approved").forEach(item => {
+          store.put({ ...item, isCurrent: false, supersededBy: record.id, supersededAt: now });
+        });
+        approved = { ...record, version: Number(record.version) || 1, isCurrent: true, status: "approved", approvedAt: now, updatedAt: now, returnReason: "" };
+        store.put(approved);
+        logs.add({ id: "activity-" + Date.now() + "-cost-approved-" + Math.random().toString(36).slice(2, 9), action: "approved", section: "costing", recordId: String(record.id), recordLabel: String(record.jobCardNumber || record.jobCardId), timestamp: now, notes: "Costing version " + approved.version + " approved." });
+      };
+      request.onerror = () => { try { transaction.abort(); } catch (_) {} reject(request.error || new Error("Could not load costing history.")); };
+      transaction.oncomplete = () => { resolve(approved); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      transaction.onerror = () => reject(transaction.error || new Error("The costing approval could not be saved."));
+      transaction.onabort = () => reject(transaction.error || new Error("Costing approval was cancelled. No partial changes were saved."));
+    });
+  }
+
   async function savePurchaseWithStock(record, isNew) {
     if (!record || !record.id || !record.materialId) throw new Error("A purchase must have an ID and material.");
     const db = await openDatabase();
@@ -1046,7 +1106,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createCostingRevision, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
