@@ -42,15 +42,15 @@
 <div class="field"><label>Category and vendor allocations</label><div id="purchaseItems"></div><button id="addPurchaseItem" type="button" class="edit">+ Add allocation row</button></div>
 <div class="summary" style="grid-template-columns:repeat(3,1fr)">
 <div class="summary-card"><span>Total purchased pieces</span><strong id="allocatedPieces">0</strong></div>
-<div class="summary-card"><span>Awaiting challan allocation</span><strong id="unallocatedPieces">0</strong></div>
+<div class="summary-card"><span>Unallocated PCS</span><strong id="unallocatedPieces">0</strong></div>
 <div class="summary-card"><span>Calculated metres</span><strong id="purchaseMetres">0</strong></div>
 </div>
 <div class="amount"><span>Calculated purchase value (allocated pieces only)</span><strong id="purchasePreview">₹0.00</strong></div>
-<p class="hint">Metres and value are calculated from each allocation's CUT × pieces × rate. Unallocated pieces remain visible but are not added to metre stock until their category and CUT are entered.</p>
+<p class="hint">Metres and value are calculated from each allocation's CUT × pieces × rate. Unallocated pieces remain visible in the purchase record; PCS allocation to a Job Card is tracked separately.</p>
 <div class="field"><label for="purchaseNotes">Notes</label><textarea id="purchaseNotes" maxlength="1000"></textarea></div>
 <button class="submit" id="savePurchase" type="submit">Save material purchase</button><button class="cancel" id="cancelPurchase" type="button">Cancel editing</button>
 </form>
-<p class="note">Purchased material is recorded here first. It becomes linked to a Job Card component only when you create its processing challan and allocate the source purchase. Stock receipts and consumption are tracked through stock movements.</p>
+<p class="note">Purchased material is recorded here first and receives one Purchase Note Number for the complete purchase. Allocate its PCS to a component when you create a Job Card. Processing challans and material consumption are recorded separately.</p>
 </section>
 <section class="panel"><h3>Saved material purchases</h3><div id="purchaseList"><p class="empty">Loading purchases…</p></div></section>
 </div>
