@@ -170,6 +170,109 @@
     });
   }
 
+  async function reopenCompletedJobCard(jobCardId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["jobCards", "costing", "activityLog"], "readwrite");
+      const jobs = transaction.objectStore("jobCards");
+      const costing = transaction.objectStore("costing");
+      const logs = transaction.objectStore("activityLog");
+      const jobRequest = jobs.get(jobCardId);
+      const costingRequest = costing.getAll();
+      let job = null, costingRows = null, pending = 2, result = null, settled = false;
+      const fail = error => {
+        if (settled) return;
+        settled = true;
+        try { transaction.abort(); } catch (_) {}
+        reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      const finish = () => {
+        if (--pending !== 0 || settled) return;
+        if (!job) { fail(new Error("The Job Card could not be found. Refresh and try again.")); return; }
+        if (job.status !== "completed") { fail(new Error("Only a completed Job Card can be reopened. Refresh and try again.")); return; }
+        const linkedCostings = (costingRows || []).filter(item => item.jobCardId === jobCardId);
+        const currentApproved = linkedCostings
+          .filter(item => item.status === "approved" && item.isCurrent !== false)
+          .sort((a, b) => (Number(b.version) || 1) - (Number(a.version) || 1))[0] || null;
+        const now = new Date().toISOString();
+        let revision = null;
+        if (currentApproved) {
+          const version = Math.max(1, ...linkedCostings.map(item => Number(item.version) || 1)) + 1;
+          const newId = "cost-" + jobCardId + "-v" + version;
+          if (linkedCostings.some(item => item.id === newId)) {
+            fail(new Error("The next costing revision already exists. Refresh and try again."));
+            return;
+          }
+          costing.put({ ...currentApproved, isCurrent: false, supersededBy: newId, supersededAt: now });
+          const reason = "Job Card reopened for production correction.";
+          revision = {
+            ...currentApproved,
+            id: newId,
+            version,
+            revisionOf: currentApproved.id,
+            isCurrent: true,
+            status: "needs_changes",
+            returnReason: reason,
+            reopenedReason: reason,
+            reopenedAt: now,
+            approvedAt: null,
+            savedAt: now,
+            updatedAt: now
+          };
+          costing.add(revision);
+          logs.add({
+            id: "activity-" + Date.now() + "-cost-revision-" + Math.random().toString(36).slice(2, 9),
+            action: "created",
+            section: "costing",
+            recordId: String(newId),
+            recordLabel: String(currentApproved.jobCardNumber || currentApproved.jobCardId),
+            timestamp: now,
+            notes: "Costing version " + version + " automatically created because the completed Job Card was reopened. Previous approved version " + (currentApproved.version || 1) + " remains in history."
+          });
+        }
+        const history = [...(job.completionHistory || [])];
+        if (job.completion) history.push(job.completion);
+        const reopenedJob = {
+          ...job,
+          status: "open",
+          completion: null,
+          completionHistory: history,
+          reopenedAt: now,
+          updatedAt: now
+        };
+        jobs.put(reopenedJob);
+        logs.add({
+          id: "activity-" + Date.now() + "-job-reopened-" + Math.random().toString(36).slice(2, 9),
+          action: "updated",
+          section: "jobCards",
+          recordId: String(job.id),
+          recordLabel: String(job.jobCardNumber || job.id),
+          timestamp: now,
+          notes: revision
+            ? "Completed Job Card reopened for correction. A new costing revision was created; the previous approved costing remains historical."
+            : "Completed Job Card reopened for correction. No current approved costing needed a revision."
+        });
+        result = { jobCard: reopenedJob, costingRevision: revision };
+      };
+      jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
+      costingRequest.onsuccess = () => { costingRows = costingRequest.result || []; finish(); };
+      jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not load the Job Card."));
+      costingRequest.onerror = () => fail(costingRequest.error || new Error("Could not load costing history."));
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
+      };
+      transaction.onerror = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("The Job Card could not be reopened.")); }
+      };
+      transaction.onabort = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("Reopening was cancelled. No partial changes were saved.")); }
+      };
+    });
+  }
+
   async function approveCostingVersion(recordId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -1114,7 +1217,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createCostingRevision, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
