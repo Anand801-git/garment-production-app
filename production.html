@@ -505,9 +505,7 @@ if(!chosenVendor){message("That vendor is not in the Vendor Register. Add or cho
 const now=new Date().toISOString();
 const rework={id:uid("rework"),jobCardId:original.jobCardId,jobCardNumber:original.jobCardNumber,designName:original.designName,componentIndex:original.componentIndex,componentName:original.componentName,materialName:original.materialName,cut:original.cut,process:original.process,workflowPath:original.workflowPath,vendorId:chosenVendor.id,vendorName:chosenVendor.name,dispatchDate:today(),challanNumber:original.challanNumber,sentPieces:rejected,notes:"One permitted rework attempt linked to original challan "+original.challanNumber,receipts:[],isRework:true,parentWorkOrderId:original.id,parentReceiptId:receipt.id,reworkRound:1,createdAt:now,updatedAt:now};
 try{
-await GarmentDB.add("workOrders",rework);
-const receipts=(original.receipts||[]).map(r=>r.id===receipt.id?{...r,reworkDispatchId:rework.id,reworkChallanNumber:original.challanNumber,reworkVendorName:chosenVendor.name,reworkClosed:false}:r);
-await GarmentDB.save("workOrders",{...original,receipts,updatedAt:now});
+await GarmentDB.createReworkDispatchWithLink(rework);
 await refresh();message("One rework attempt recorded for "+rejected+" pieces. Original challan "+original.challanNumber+" retained.","ok");
 }catch(err){message("Could not create rework record: "+err.message,"error");}
 }
@@ -520,34 +518,18 @@ if(!rework){message("The linked rework record could not be found.","error");retu
 const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const outstanding=Math.max(0,Number(rework.sentPieces||0)-returned);
 if(!confirm("Close this one-time rework attempt? "+outstanding+" unreturned pieces will be marked as finally rejected. Returned rework pieces will remain accepted."))return;
-const now=new Date().toISOString();
-const receipts=(original.receipts||[]).map(r=>r.id===receiptId?{...r,reworkClosed:true,reworkClosedAt:now,reworkFinalRejectedPieces:outstanding,reworkStatus:"Closed"}:r);
 try{
-await GarmentDB.save("workOrders",{...original,receipts,updatedAt:now});
-await GarmentDB.save("workOrders",{...rework,reworkClosed:true,reworkClosedAt:now,updatedAt:now});
-await refresh();message("Rework closed. "+outstanding+" unreturned pieces are now finally rejected.","ok");
+const result=await GarmentDB.closeReworkWithHistory(workOrderId,receiptId);
+await refresh();message("Rework closed. "+result.outstanding+" unreturned pieces are now finally rejected.","ok");
 }catch(err){message("Could not close rework: "+err.message,"error");}
 }
 async function updateReceiptReview(workOrderId,receiptId,status){
-const workOrder=state.workOrders.find(w=>w.id===workOrderId);
-if(!workOrder)return;
-const now=new Date().toISOString();
-const reviewedReceipt=(workOrder.receipts||[]).find(r=>r.id===receiptId);
-if(!reviewedReceipt)return;
-const receipts=(workOrder.receipts||[]).map(r=>r.id===receiptId?{...r,qualityStatus:status,reviewedAt:now}:r);
+const workOrder=state.workOrders.find(w=>w.id===workOrderId);if(!workOrder)return;
 try{
-await GarmentDB.save("workOrders",{...workOrder,receipts,updatedAt:now});
-if(workOrder.isRework&&workOrder.parentWorkOrderId&&workOrder.parentReceiptId){
-const parent=state.workOrders.find(w=>w.id===workOrder.parentWorkOrderId);
-if(parent){
-const parentReceipts=(parent.receipts||[]).map(r=>r.id===workOrder.parentReceiptId?{...r,reworkStatus:status,reworkReturnedPieces:Number(reviewedReceipt.receivedPieces||0),reworkAcceptedPieces:Number(reviewedReceipt.acceptedPieces||0),reworkRejectedPieces:Number(reviewedReceipt.rejectedPieces||0),reworkReviewedAt:now,reworkReceiptWorkOrderId:workOrder.id}:r);
-await GarmentDB.save("workOrders",{...parent,receipts:parentReceipts,updatedAt:now});
-}
-}
+await GarmentDB.updateReceiptReviewWithRework(workOrderId,receiptId,status);
 await refresh();
 message(workOrder.isRework?"Rework quality marked: "+status+". Original receipt updated.":"Design quality marked: "+status,"ok");
-}
-catch(err){message("Could not update quality review: "+err.message,"error");}
+}catch(err){message("Could not update quality review: "+err.message,"error");}
 }
 async function saveApprovalPhoto(workOrderId,field,file){
 if(!file)return;
@@ -831,16 +813,8 @@ const receiptDate=form.elements.receiptDate.value;
 if(!receiptDate){message("Enter the receipt date.","error");return;}
 const now=new Date().toISOString();
 const receiptRecord={id:uid("receipt"),receiptDate,receivedPieces:received,acceptedPieces:w.isRework?received:good,rejectedPieces:w.isRework?0:bad,billNumber:form.elements.billNumber.value.trim(),qualityStatus:w.isRework?"Approved":"Pending review",notes:form.elements.receiptNotes.value.trim(),createdAt:now,...(w.isRework?{reworkAutoAccepted:true,reviewedAt:now}:{})};
-const updated={...w,receipts:[...(w.receipts||[]),receiptRecord],updatedAt:now};
 try{
-await GarmentDB.save("workOrders",updated);
-if(w.isRework&&w.parentWorkOrderId&&w.parentReceiptId){
-const parent=state.workOrders.find(item=>item.id===w.parentWorkOrderId);
-if(parent){
-const parentReceipts=(parent.receipts||[]).map(item=>item.id===w.parentReceiptId?{...item,reworkStatus:"In progress",reworkReturnedPieces:(Number(item.reworkReturnedPieces)||0)+received,reworkAcceptedPieces:(Number(item.reworkAcceptedPieces)||0)+received,reworkReceiptWorkOrderId:w.id}:item);
-await GarmentDB.save("workOrders",{...parent,receipts:parentReceipts,updatedAt:now});
-}
-}
+await GarmentDB.addWorkOrderReceiptWithRework(w.id,receiptRecord);
 await refresh();message(w.isRework?"Rework receipt recorded and automatically accepted: "+received+" pieces.":"Receipt recorded. Pending quantity is now "+Math.max(0,Number(w.sentPieces)-totalPreviously-received)+" pieces.","ok");
 }catch(err){message("Could not save receipt: "+err.message,"error");}
 });
