@@ -1485,6 +1485,89 @@
     });
   }
 
+  function validateBackupRelationships(stores) {
+    const issues = [];
+    const byId = name => new Map((stores[name] || []).map(record => [String(record.id), record]));
+    const jobs = byId("jobCards");
+    const designs = byId("designs");
+    const vendors = byId("vendors");
+    const materials = byId("materials");
+    const purchases = byId("purchases");
+    const works = byId("workOrders");
+    const costings = byId("costing");
+    const allocations = stores.purchaseAllocations || [];
+    const movements = stores.stockMovements || [];
+    const expenses = stores.expenses || [];
+    const add = (section, id, message) => issues.push(section + " · " + String(id || "Record") + ": " + message);
+
+    (stores.purchases || []).forEach(purchase => {
+      if (purchase.materialId && !materials.has(String(purchase.materialId))) add("Purchases", purchase.id, "linked material was not found.");
+      if (purchase.jobCardId && !jobs.has(String(purchase.jobCardId))) add("Purchases", purchase.id, "linked Job Card was not found.");
+      if (purchase.vendorId && !vendors.has(String(purchase.vendorId))) add("Purchases", purchase.id, "linked vendor was not found.");
+      if (purchase.jobCardId && purchase.componentIndex !== null && purchase.componentIndex !== undefined) {
+        const job = jobs.get(String(purchase.jobCardId));
+        if (job && (!Array.isArray(job.components) || !job.components[Number(purchase.componentIndex)])) add("Purchases", purchase.id, "linked Job Card component was not found.");
+      }
+    });
+
+    const allocatedByPurchase = new Map();
+    allocations.forEach(allocation => {
+      const purchase = purchases.get(String(allocation.purchaseId));
+      const job = jobs.get(String(allocation.jobCardId));
+      if (!purchase) add("Purchase allocations", allocation.id, "source purchase was not found.");
+      if (!job) add("Purchase allocations", allocation.id, "linked Job Card was not found.");
+      if (purchase && allocation.materialId && purchase.materialId && String(allocation.materialId) !== String(purchase.materialId)) add("Purchase allocations", allocation.id, "material does not match its source purchase.");
+      if (allocation.materialId && !materials.has(String(allocation.materialId))) add("Purchase allocations", allocation.id, "linked material was not found.");
+      if (job && (!Number.isSafeInteger(Number(allocation.componentIndex)) || Number(allocation.componentIndex) < 0 || !Array.isArray(job.components) || !job.components[Number(allocation.componentIndex)])) add("Purchase allocations", allocation.id, "linked Job Card component was not found.");
+      if (purchase) allocatedByPurchase.set(String(purchase.id), (allocatedByPurchase.get(String(purchase.id)) || 0) + Number(allocation.allocatedQuantity || 0));
+    });
+    allocatedByPurchase.forEach((quantity, purchaseId) => {
+      const purchase = purchases.get(purchaseId);
+      if (purchase && Number.isFinite(Number(purchase.quantity)) && quantity > Number(purchase.quantity) + 0.001) add("Purchase allocations", purchaseId, "combined allocated PCS exceed the purchased PCS.");
+    });
+
+    (stores.workOrders || []).forEach(work => {
+      if (!work.jobCardId || !jobs.has(String(work.jobCardId))) add("Vendor dispatches", work.id, "linked Job Card was not found.");
+      if (work.vendorId && !vendors.has(String(work.vendorId))) add("Vendor dispatches", work.id, "linked vendor was not found.");
+      if (work.isRework) {
+        const parent = works.get(String(work.parentWorkOrderId));
+        if (!parent) add("Rework dispatches", work.id, "original challan was not found.");
+        else {
+          const receipt = (Array.isArray(parent.receipts) ? parent.receipts : []).find(item => String(item.id) === String(work.parentReceiptId));
+          if (!work.parentReceiptId || !receipt) add("Rework dispatches", work.id, "linked original receipt was not found.");
+          if (String(parent.jobCardId) !== String(work.jobCardId)) add("Rework dispatches", work.id, "original challan belongs to a different Job Card.");
+          if (receipt && receipt.reworkDispatchId && String(receipt.reworkDispatchId) !== String(work.id)) add("Rework dispatches", work.id, "original receipt points to a different rework challan.");
+        }
+      }
+      (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
+        if (!receipt.reworkDispatchId) return;
+        const rework = works.get(String(receipt.reworkDispatchId));
+        if (!rework) add("Vendor receipts", receipt.id, "linked rework challan was not found.");
+        else if (!rework.isRework || String(rework.parentWorkOrderId) !== String(work.id) || String(rework.parentReceiptId) !== String(receipt.id)) add("Vendor receipts", receipt.id, "rework challan does not link back to this original challan and receipt.");
+      });
+    });
+
+    (stores.costing || []).forEach(record => {
+      if (record.jobCardId && !jobs.has(String(record.jobCardId))) add("Costing", record.id, "linked Job Card was not found.");
+    });
+    expenses.forEach(expense => {
+      const materialId = expense.materialId || expense.linkedMaterialId || expense.material?.id;
+      if (materialId && !materials.has(String(materialId))) add("Expenses", expense.id, "linked material was not found.");
+    });
+    movements.forEach(movement => {
+      if (movement.materialId && !materials.has(String(movement.materialId))) add("Stock movements", movement.id, "linked material was not found.");
+      if (movement.jobCardId && !jobs.has(String(movement.jobCardId))) add("Stock movements", movement.id, "linked Job Card was not found.");
+      if (movement.sourceType === "purchase" && movement.sourceId && !purchases.has(String(movement.sourceId))) add("Stock movements", movement.id, "source purchase was not found.");
+      if (movement.sourceType === "workOrder" && movement.sourceId && !works.has(String(movement.sourceId))) add("Stock movements", movement.id, "source challan was not found.");
+    });
+
+    if (issues.length) {
+      const shown = issues.slice(0, 10).map(item => "• " + item).join("\\n");
+      const extra = issues.length > 10 ? "\\n…and " + (issues.length - 10) + " more issue(s)." : "";
+      throw new Error("This backup contains broken links. No existing data was changed:\\n" + shown + extra);
+    }
+  }
+
   async function restoreAll(backup) {
     if (!backup || backup.format !== "garment-production-backup" || backup.version !== 1 || !backup.stores || typeof backup.stores !== "object") {
       throw new Error("This file is not a supported Garment Production backup.");
@@ -1515,6 +1598,7 @@
         ids.add(String(record.id));
       }
     }
+    validateBackupRelationships(backup.stores);
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAMES, "readwrite");
