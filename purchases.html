@@ -8,7 +8,7 @@
 <title>Purchase & Expenses | Garment Costing</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f3f6f8;color:#243746}header{background:#142b3b;color:white;padding:22px 18px}.inner,main{width:min(100% - 32px,1080px);margin:auto}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.7px;margin-bottom:9px}header h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;font-size:13px;margin:0}main{padding:22px 0 40px}.back{display:inline-block;margin-bottom:18px;color:#245d79;text-decoration:none;font-size:14px}.intro{margin-bottom:18px}.intro h2{margin:0 0 6px;font-size:21px}.intro p{margin:0;color:#70818e;font-size:14px;line-height:1.5}.tabs{display:flex;gap:8px;margin:18px 0;flex-wrap:wrap}.tab{background:#e7edf1;color:#526573}.tab.active{background:#142b3b;color:white}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.summary-card{background:white;border:1px solid #e5ebef;border-radius:11px;padding:13px}.summary-card span{display:block;color:#71818c;font-size:11px;margin-bottom:6px}.summary-card strong{font-size:21px;color:#142b3b}.layout{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:18px;align-items:start}.panel{background:white;border:1px solid #e5ebef;border-radius:13px;padding:20px;box-shadow:0 3px 12px rgba(20,43,59,.04)}.panel h3{margin:0 0 17px;font-size:16px}.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{margin-bottom:14px;min-width:0}label{display:block;margin-bottom:6px;font-size:12px;font-weight:bold;color:#526573}input,select,textarea{width:100%;border:1px solid #d7e0e6;border-radius:8px;padding:11px 12px;font:inherit;font-size:14px;color:#243746;background:white}input:focus,select:focus,textarea:focus{outline:2px solid #9fc4c8;border-color:#668f96}textarea{min-height:66px;resize:vertical}.amount{background:#f3f6f8;border-radius:9px;padding:13px;margin:4px 0 14px}.purchase-item{border:1px solid #e2e9ed;border-radius:10px;padding:13px;margin:10px 0;background:#fbfcfd}.purchase-item h4{margin:0 0 12px;font-size:13px}.purchase-item .remove-item{background:#fff0ed;color:#9b3528;padding:7px 10px}.purchase-item .row-total{font-size:12px;font-weight:bold;color:#28664b;margin:2px 0 10px}.quick-material{background:#f4f8fa;border:1px solid #dce7ec;border-radius:10px;padding:14px;margin:10px 0 15px}.quick-material[hidden]{display:none}.quick-material>strong{display:block;font-size:13px;margin-bottom:12px}.quick-material button{margin-right:6px;margin-bottom:5px}.amount span{display:block;color:#71818c;font-size:11px;margin-bottom:5px}.amount strong{font-size:22px;color:#142b3b}.hint{font-size:11px;color:#7a8993;line-height:1.45;margin:-5px 0 14px}button{border:0;border-radius:9px;padding:12px 15px;background:#142b3b;color:white;font-size:13px;font-weight:bold;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.submit{width:100%}.cancel{display:none;width:100%;margin-top:8px;background:#edf3f6;color:#245d79}.cancel.visible{display:block}.message{display:none;padding:11px 12px;border-radius:8px;margin:0 0 14px;font-size:13px;line-height:1.45}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}.empty{color:#7a8993;font-size:13px;line-height:1.5;padding:12px 0}.entry{border-top:1px solid #edf1f3;padding:13px 0}.entry:first-of-type{border-top:0;padding-top:0}.entry-head{display:flex;justify-content:space-between;gap:10px;align-items:start}.entry strong{font-size:14px}.entry small{display:block;color:#7a8993;font-size:11px;margin-top:4px}.actions{display:flex;gap:7px;flex-shrink:0}.edit{background:#edf3f6;color:#245d79;padding:6px 9px}.delete{background:transparent;color:#9b3528;padding:6px 5px}.tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}.tag{padding:5px 8px;border-radius:20px;background:#f0f4f6;color:#526573;font-size:11px}.tag.total{background:#e7f2ed;color:#28664b}.note{margin-top:15px;color:#87949c;font-size:11px;line-height:1.5}.section[hidden]{display:none!important}.currency{font-variant-numeric:tabular-nums}@media(max-width:760px){.layout{grid-template-columns:1fr}}@media(max-width:430px){.field-grid{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}.summary-card:last-child{grid-column:1/-1}}
-.purchase-item .field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.purchase-item .field{margin-bottom:8px}.purchase-item .row-total{margin:4px 0}.summary-card strong{font-size:18px}@media(max-width:430px){.purchase-item .field-grid{grid-template-columns:1fr}}</style>
+.purchase-item .field-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.purchase-item .field{margin-bottom:8px}.purchase-item .row-total{margin:4px 0}.summary-card strong{font-size:18px}@media(max-width:430px){.purchase-item .field-grid{grid-template-columns:1fr}}.purchase-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #edf1f3}.purchase-row .actions{flex-shrink:0}.purchase-row small{min-width:0;line-height:1.45}@media(max-width:430px){.purchase-row{align-items:flex-start;flex-direction:column}.purchase-row .actions{align-self:flex-end}}</style>
 </head>
 <body>
 <header><div class="inner"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Purchase & Expenses</h1><p>Record material purchases and other business expenses.</p></div></header>
@@ -134,7 +134,81 @@ await window.GarmentDB.save("costing",{...draft,materialCost,totalCost,costPerAc
 }
 }
 
-async function loadPurchases(){const rows=await GarmentDB.getAll("purchases");rows.sort((a,b)=>(b.purchaseDate||"").localeCompare(a.purchaseDate||""));$("purchaseCount").textContent=rows.length;$("purchaseTotal").textContent=money(rows.reduce((s,r)=>s+Number(r.totalAmount||0),0));$("linkedCount").textContent=new Set(rows.map(r=>r.materialId)).size;const box=$("purchaseList");box.replaceChildren();if(!rows.length){box.append(text("p","empty","No material purchases recorded yet."));return}const groups=new Map();rows.forEach(r=>{const k=r.batchId||r.id;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});groups.forEach(group=>{const card=text("article","entry",""),first=group[0],pieces=group.reduce((s,r)=>s+Number(r.quantity||0),0),allocated=group.filter(r=>r.purchaseCategory!=="Unallocated");card.append(text("strong","",first.materialName||"Material"),text("small","",(first.purchaseDate||"")+" · Supplier: "+(first.supplierName||"—")));card.append(text("div","tags",pieces+" garment pieces · "+allocated.length+" allocation row(s) · "+money(group.reduce((s,r)=>s+Number(r.totalAmount||0),0))));group.forEach(r=>card.append(text("small","",(r.purchaseCategory==="Unallocated"?"Unallocated":canonicalPurchaseCategory(r.purchaseCategory)||"Unallocated")+": "+r.quantity+" pcs · CUT "+(r.cutPerPiece||0)+" m · "+(r.vendorName||"No vendor"))));box.append(card)})}
+function startEditPurchase(row){
+  editingPurchaseId=row.id;
+  $("purchaseDate").value=row.purchaseDate||today();
+  $("supplierName").value=row.supplierName||"";
+  $("purchaseMaterial").value=row.materialId||"";
+  $("purchaseRate").value=String(row.ratePerMetre??row.unitRate??0);
+  $("purchaseNotes").value=row.notes||"";
+  $("purchaseItems").replaceChildren();
+  purchaseItems=[];
+  addPurchaseItem({
+    purchaseCategory:row.purchaseCategory==="Unallocated"?"":row.purchaseCategory,
+    quantity:row.quantity??"",
+    cutPerPiece:row.cutPerPiece??"",
+    vendorId:row.vendorId||"",
+    jobCardId:row.jobCardId||""
+  });
+  $("purchaseFormTitle").textContent="Edit material purchase";
+  $("savePurchase").textContent="Update material purchase";
+  $("cancelPurchase").classList.add("visible");
+  switchTab("purchase");
+  updatePurchasePreview();
+  $("purchaseForm").scrollIntoView({behavior:"smooth",block:"start"});
+  message("purchaseMessage","Editing this purchase allocation. Save your changes when ready.","ok");
+}
+async function loadPurchases(){
+  const rows=await GarmentDB.getAll("purchases");
+  rows.sort((a,b)=>(b.purchaseDate||"").localeCompare(a.purchaseDate||""));
+  $("purchaseCount").textContent=rows.length;
+  $("purchaseTotal").textContent=money(rows.reduce((sum,row)=>sum+Number(row.totalAmount||0),0));
+  $("linkedCount").textContent=new Set(rows.map(row=>row.materialId)).size;
+  const box=$("purchaseList");
+  box.replaceChildren();
+  if(!rows.length){box.append(text("p","empty","No material purchases recorded yet."));return}
+  const groups=new Map();
+  rows.forEach(row=>{const key=row.batchId||row.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row)});
+  groups.forEach(group=>{
+    const card=text("article","entry","");
+    const first=group[0];
+    const pieces=group.reduce((sum,row)=>sum+Number(row.quantity||0),0);
+    const allocated=group.filter(row=>row.purchaseCategory!=="Unallocated");
+    card.append(
+      text("strong","",first.materialName||"Material"),
+      text("small","",(first.purchaseDate||"")+" · Supplier: "+(first.supplierName||"—")),
+      text("div","tags",pieces+" garment pieces · "+allocated.length+" allocation row(s) · "+money(group.reduce((sum,row)=>sum+Number(row.totalAmount||0),0)))
+    );
+    group.forEach(row=>{
+      const line=document.createElement("div");
+      line.className="purchase-row";
+      const detail=text("small","",(row.purchaseCategory==="Unallocated"?"Unallocated":canonicalPurchaseCategory(row.purchaseCategory)||"Unallocated")+": "+row.quantity+" pcs · CUT "+(row.cutPerPiece||0)+" m · "+(row.vendorName||"No vendor")+(row.jobCardNumber?" · "+row.jobCardNumber:""));
+      const actions=document.createElement("div");
+      actions.className="actions";
+      const edit=text("button","edit","Edit");
+      edit.type="button";
+      edit.addEventListener("click",()=>startEditPurchase(row));
+      const del=text("button","delete","Delete");
+      del.type="button";
+      del.addEventListener("click",async()=>{
+        if(!confirm("Delete this purchase allocation of "+row.quantity+" PCS for "+(row.materialName||"this material")+"? This cannot be undone without a backup."))return;
+        del.disabled=true;
+        try{
+          await GarmentDB.removePurchaseWithStock(row.id);
+          await refreshDraftCosting([row.jobCardId,row.id].filter(Boolean));
+          await loadPurchases();
+          message("purchaseMessage","Purchase allocation deleted successfully.","ok");
+        }catch(error){
+          message("purchaseMessage","Could not delete purchase: "+error.message,"error");
+        }finally{del.disabled=false}
+      });
+      actions.append(edit,del);
+      line.append(detail,actions);
+      card.append(line);
+    });
+    box.append(card);
+  });
+}
 async function loadExpenses(){
 const rows=await window.GarmentDB.getAll("expenses");rows.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
 $("expenseCount").textContent=rows.length;$("expenseTotal").textContent=money(rows.reduce((s,r)=>s+Number(r.amount||0),0));$("categoryCount").textContent=new Set(rows.map(r=>r.category)).size;
@@ -142,7 +216,67 @@ const box=$("expenseList");box.replaceChildren();if(!rows.length){box.append(tex
 rows.forEach(row=>{const card=text("article","entry","");const head=text("div","entry-head","");const detail=document.createElement("div");detail.append(text("strong","",row.materialName||row.description||"Packaging material"),text("small","",(row.expenseDate||"")+" · "+row.category+" · Vendor: "+(row.vendorName||"—")+" · Quantity: "+(row.quantity??"—")+" · Rate: "+money(row.rate||0)));const actions=text("div","actions","");const edit=text("button","edit","Edit");edit.type="button";edit.addEventListener("click",async()=>{editingExpenseId=row.id;$("expenseDate").value=row.expenseDate;$("expenseCategory").value=row.category;await loadPackagingMaterialOptions(row.materialId||"");$("expenseMaterial").value=row.materialId||"";$("expenseQuantity").value=row.quantity??"";$("expenseRate").value=(row.rate??(Number(row.amount||0)/Number(row.quantity||1)))||"";$("expenseVendor").value=row.vendorName||"";updateExpenseAmount();$("expenseNotes").value=row.notes||"";$("expenseFormTitle").textContent="Edit other expense";$("saveExpense").textContent="Update expense";$("cancelExpense").classList.add("visible");switchTab("expense");message("expenseMessage","Editing this expense. Save your changes when ready.","ok");$("expenseForm").scrollIntoView({behavior:"smooth",block:"start"})});const del=text("button","delete","Delete");del.type="button";del.addEventListener("click",async()=>{if(!confirm("Delete this expense record? This cannot be undone without a backup."))return;await window.GarmentDB.remove("expenses",row.id);await loadExpenses();message("expenseMessage","Expense record deleted.","ok")});actions.append(edit,del);head.append(detail,actions);card.append(head,text("div","tags",""));card.lastChild.append(text("span","tag","Quantity: "+(row.quantity??"—")),text("span","tag","Rate: "+money(row.rate||0)),text("span","tag total","Amount: "+money(row.amount)));if(row.notes)card.append(text("small","",row.notes));box.append(card)})
 }
 
-$("purchaseForm").addEventListener("submit",async e=>{e.preventDefault();const date=$("purchaseDate").value,supplier=$("supplierName").value.trim(),material=materials.find(m=>m.id===$("purchaseMaterial").value),pieces=Number($("purchasePieces").value),rate=Number($("purchaseRate").value),allocated=purchaseItems.reduce((s,x)=>s+Number(x.quantityInput?.value??x.quantity??0),0);if(!date||!supplier||!material||!Number.isInteger(pieces)||pieces<1||!Number.isFinite(rate)||rate<0)return message("purchaseMessage","Complete the common purchase details.","error");if(purchaseItems.some(x=>!x.category||!Number.isInteger(Number(x.quantity))||Number(x.quantity)<1||!Number.isFinite(Number(x.cut))||Number(x.cut)<0))return message("purchaseMessage","Complete every allocation row with category, pieces and CUT.","error");if(allocated>pieces)return message("purchaseMessage","Allocated pieces cannot exceed total purchased pieces.","error");const btn=$("savePurchase");btn.disabled=true;const now=new Date().toISOString(),batchId="batch-"+Date.now()+"-"+Math.random().toString(16).slice(2);try{const rows=purchaseItems.map(x=>({...x,category:x.category,quantity:Number(x.quantityInput?.value??x.quantity),cut:Number(x.cutInput?.value??x.cut)}));const remaining=pieces-allocated;if(remaining>0)rows.push({category:"Unallocated",quantity:remaining,cut:0,vendorId:"",jobCardId:""});for(const x of rows){const vendor=purchaseVendors.find(v=>v.id===x.vendorId),job=purchaseJobs.find(j=>j.id===x.jobCardId),metres=Number((x.quantity*x.cut).toFixed(3)),record={id:"pur-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random()),batchId,purchaseDate:date,supplierName:supplier,purchaseCategory:x.category,materialId:material.id,materialName:material.materialName,unit:"piece",purchaseUnit:"piece",quantity:x.quantity,cutPerPiece:x.cut,ratePerMetre:rate,unitRate:rate,totalMaterialMetres:metres,totalAmount:Number((metres*rate).toFixed(2)),vendorId:vendor?.id||"",vendorName:vendor?.name||"",jobCardId:job?.id||"",jobCardNumber:job?.jobCardNumber||"",notes:$("purchaseNotes").value.trim(),createdAt:now,updatedAt:now};await GarmentDB.savePurchaseWithStock(record,true);await refreshDraftCosting([record.jobCardId,record.id])}resetPurchase();await loadPurchases();message("purchaseMessage","Purchase saved: "+allocated+" garment pieces recorded. They remain available for allocation when you create a processing challan.","ok")}catch(err){message("purchaseMessage","Could not save purchase: "+err.message,"error")}finally{btn.disabled=false}});
+$("purchaseForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const date=$("purchaseDate").value;
+  const supplier=$("supplierName").value.trim();
+  const material=materials.find(item=>item.id===$("purchaseMaterial").value);
+  const pieces=Number($("purchasePieces").value);
+  const rate=Number($("purchaseRate").value);
+  const allocated=purchaseItems.reduce((sum,item)=>sum+Number(item.quantityInput?.value??item.quantity??0),0);
+  if(!date||!supplier||!material||!Number.isInteger(pieces)||pieces<1||!Number.isFinite(rate)||rate<0)return message("purchaseMessage","Complete the common purchase details.","error");
+  if(purchaseItems.some(item=>!item.category||!Number.isInteger(Number(item.quantity))||Number(item.quantity)<1||!Number.isFinite(Number(item.cut))||Number(item.cut)<0))return message("purchaseMessage","Complete every allocation row with category, pieces and CUT.","error");
+  if(allocated>pieces)return message("purchaseMessage","Allocated pieces cannot exceed total purchased pieces.","error");
+  const isEditing=Boolean(editingPurchaseId);
+  const btn=$("savePurchase");
+  btn.disabled=true;
+  const now=new Date().toISOString();
+  const batchId="batch-"+Date.now()+"-"+Math.random().toString(16).slice(2);
+  try{
+    const oldRecord=isEditing?await GarmentDB.get("purchases",editingPurchaseId):null;
+    if(isEditing&&!oldRecord)throw new Error("The purchase being edited could not be found. Refresh the page and try again.");
+    const rows=purchaseItems.map(item=>({...item,category:item.category,quantity:Number(item.quantityInput?.value??item.quantity),cut:Number(item.cutInput?.value??item.cut)}));
+    if(isEditing&&rows.length!==1)throw new Error("Edit one purchase allocation at a time.");
+    const remaining=pieces-allocated;
+    if(!isEditing&&remaining>0)rows.push({category:"Unallocated",quantity:remaining,cut:0,vendorId:"",jobCardId:""});
+    for(const item of rows){
+      const vendor=purchaseVendors.find(entry=>entry.id===item.vendorId);
+      const job=purchaseJobs.find(entry=>entry.id===item.jobCardId);
+      const metres=Number((item.quantity*item.cut).toFixed(3));
+      const record={
+        id:isEditing?oldRecord.id:"pur-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random()),
+        batchId:isEditing?(oldRecord.batchId||oldRecord.id):batchId,
+        purchaseDate:date,
+        supplierName:supplier,
+        purchaseCategory:item.category,
+        materialId:material.id,
+        materialName:material.materialName,
+        unit:"piece",
+        purchaseUnit:"piece",
+        quantity:item.quantity,
+        cutPerPiece:item.cut,
+        ratePerMetre:rate,
+        unitRate:rate,
+        totalMaterialMetres:metres,
+        totalAmount:Number((metres*rate).toFixed(2)),
+        vendorId:vendor?.id||"",
+        vendorName:vendor?.name||"",
+        jobCardId:job?.id||"",
+        jobCardNumber:job?.jobCardNumber||"",
+        notes:$("purchaseNotes").value.trim(),
+        createdAt:oldRecord?.createdAt||now,
+        updatedAt:now
+      };
+      await GarmentDB.savePurchaseWithStock(record,!isEditing);
+      await refreshDraftCosting([oldRecord?.jobCardId,record.jobCardId,record.id].filter(Boolean));
+    }
+    resetPurchase();
+    await loadPurchases();
+    message("purchaseMessage",isEditing?"Purchase updated successfully.":"Purchase saved: "+allocated+" garment pieces recorded. They remain available for allocation when you create a processing challan.","ok");
+  }catch(error){
+    message("purchaseMessage",(isEditing?"Could not update purchase: ":"Could not save purchase: ")+error.message,"error");
+  }finally{btn.disabled=false}
+});
 $("expenseForm").addEventListener("submit",async e=>{e.preventDefault();const q=Number($("expenseQuantity").value),r=Number($("expenseRate").value),amount=Number((q*r).toFixed(2)),vendorName=$("expenseVendor").value.trim();if(!Number.isFinite(q)||q<=0||!Number.isFinite(r)||r<0||!vendorName)return message("expenseMessage","Enter vendor, quantity and rate.","error");const old=editingExpenseId?await GarmentDB.get("expenses",editingExpenseId):null,now=new Date().toISOString(),selected=(await GarmentDB.getAll("materials")).find(m=>m.id===$("expenseMaterial").value),record={id:editingExpenseId||(crypto.randomUUID?crypto.randomUUID():"exp-"+Date.now()),expenseDate:$("expenseDate").value,category:$("expenseCategory").value,materialId:selected?.id||"",materialName:selected?.materialName||"",vendorName,quantity:q,rate:r,amount,notes:$("expenseNotes").value.trim(),createdAt:old?.createdAt||now,updatedAt:now};if(!record.expenseDate||!record.category||!selected)return message("expenseMessage","Select packaging material and complete required fields.","error");const btn=$("saveExpense");btn.disabled=true;try{await(editingExpenseId?GarmentDB.save("expenses",record):GarmentDB.add("expenses",record));resetExpense();await loadExpenses();message("expenseMessage","Expense saved successfully.","ok")}catch(e){message("expenseMessage","Could not save expense: "+e.message,"error")}finally{btn.disabled=false}});
 (async()=>{try{$("purchaseDate").value=today();$("expenseDate").value=today();loadSavedCategoryLists();await loadMaterialOptions();await loadPurchaseJobCards();await loadPurchaseVendors();resetPurchase();await loadPackagingMaterialOptions();await Promise.all([loadPurchases(),loadExpenses()]);updateExpenseAmount()}catch(e){message("purchaseMessage","Could not load purchase data: "+e.message,"error")}})();
 </script>
