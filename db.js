@@ -158,7 +158,7 @@
         const now = new Date().toISOString();
         const newId = "cost-" + previous.jobCardId + "-v" + version;
         if (rows.some(item => item.id === newId)) { transaction.abort(); reject(new Error("This costing revision already exists. Refresh and try again.")); return; }
-        store.put({ ...previous, isCurrent: false, supersededBy: newId, supersededAt: now, updatedAt: now });
+        store.put({ ...previous, isCurrent: false, supersededBy: newId, supersededAt: now });
         created = { ...previous, id: newId, version, revisionOf: previous.id, isCurrent: true, status: "needs_changes", returnReason: cleanReason, reopenedReason: cleanReason, reopenedAt: now, approvedAt: null, savedAt: now, updatedAt: now };
         store.add(created);
         logs.add({ id: "activity-" + Date.now() + "-cost-revision-" + Math.random().toString(36).slice(2, 9), action: "created", section: "costing", recordId: String(newId), recordLabel: String(previous.jobCardNumber || previous.jobCardId), timestamp: now, notes: "Costing revision " + version + " created from approved version " + (previous.version || 1) + ". Reason: " + cleanReason });
