@@ -1265,6 +1265,40 @@
       tx.onabort=()=>{if(!failed)reject(tx.error||new Error("Job Card creation was cancelled."));};
     });
   }
+
+  async function createJobCardWithAllocations(jobCard, rows) {
+    if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) throw new Error("A valid Job Card is required.");
+    const allocations=Array.isArray(rows)?rows:[],database=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(["jobCards","purchases","purchaseAllocations","activityLog"],"readwrite");
+      const jobs=tx.objectStore("jobCards"),purchases=tx.objectStore("purchases"),allocationStore=tx.objectStore("purchaseAllocations"),logs=tx.objectStore("activityLog");
+      let jobRows=[],purchaseRows=[],existingAllocations=[],pending=3,failed=false;
+      const fail=msg=>{if(failed)return;failed=true;try{tx.abort();}catch(_){}reject(new Error(msg));};
+      const finish=()=>{if(--pending!==0||failed)return;
+        if(jobRows.some(x=>String(x.jobCardNumber||"").trim().toLowerCase()===String(jobCard.jobCardNumber).trim().toLowerCase())){fail("That Job Card number is already in use.");return;}
+        const seen=new Set();
+        for(const row of allocations){const purchase=purchaseRows.find(x=>x.id===row.purchaseId),component=(jobCard.components||[])[Number(row.componentIndex)],quantity=Number(row.allocatedQuantity);
+          if(!purchase||!component||!row.id||!Number.isSafeInteger(quantity)||quantity<1){fail("Every allocation needs a valid purchase, component and whole PCS quantity.");return;}
+          if(seen.has(row.purchaseId)){fail("Use one allocation entry per purchase for this Job Card.");return;}seen.add(row.purchaseId);
+          if(String(purchase.materialId)!==String(component.materialId||row.materialId)||String(purchase.materialName||"").trim().toLowerCase()!==String(component.materialName||"").trim().toLowerCase()){fail("The selected purchase material does not match "+component.name+".");return;}
+          const already=existingAllocations.filter(x=>x.purchaseId===purchase.id).reduce((s,x)=>s+Number(x.allocatedQuantity||0),0);
+          if(already+quantity>Number(purchase.quantity||0)){fail("Allocation exceeds the unallocated PCS in purchase "+(purchase.purchaseNoteNumber||purchase.batchId||purchase.id)+".");return;}
+        }
+        const now=new Date().toISOString();jobs.add({...jobCard,createdAt:jobCard.createdAt||now,updatedAt:now});
+        allocations.forEach(row=>{const p=purchaseRows.find(x=>x.id===row.purchaseId),q=Number(row.allocatedQuantity),metres=Number((q*Number(p.cutPerPiece||0)).toFixed(3));
+          allocationStore.add({...row,purchaseId:p.id,jobCardId:jobCard.id,jobCardNumber:jobCard.jobCardNumber,materialId:p.materialId,materialName:p.materialName,allocatedQuantity:q,allocatedMetres:metres,allocatedAmount:Number((metres*Number(p.ratePerMetre??p.unitRate??0)).toFixed(2)),consumedQuantity:0,consumedMetres:0,purchaseDate:p.purchaseDate||"",createdAt:now,updatedAt:now});
+        });
+        logs.add({id:"activity-"+Date.now()+"-job-created",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:now,notes:"Job Card created with "+allocations.length+" purchase allocation entries. No processing challan was created."});
+      };
+      const jr=jobs.getAll(),pr=purchases.getAll(),ar=allocationStore.getAll();
+      jr.onsuccess=()=>{jobRows=jr.result||[];finish();};pr.onsuccess=()=>{purchaseRows=pr.result||[];finish();};ar.onsuccess=()=>{existingAllocations=ar.result||[];finish();};
+      jr.onerror=()=>fail("Could not check existing Job Cards.");pr.onerror=()=>fail("Could not read purchases.");ar.onerror=()=>fail("Could not read existing allocations.");
+      tx.oncomplete=()=>{resolve({jobCard,allocations});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>{if(!failed)reject(tx.error||new Error("Job Card and material allocations could not be saved."));};
+      tx.onabort=()=>{if(!failed)reject(tx.error||new Error("Job Card creation was cancelled. No partial changes were saved."));};
+    });
+  }
+
   async function replaceJobCardComponentAllocations(jobCardId, componentIndex, desiredRows) {
     const rows=Array.isArray(desiredRows)?desiredRows:[];const db=await openDatabase();
     return new Promise((resolve,reject)=>{
@@ -1645,7 +1679,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
