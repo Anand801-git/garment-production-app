@@ -54,8 +54,8 @@ function addBreakdown(box,label,value){box.append(node("div","",label),node("div
 function renderCard(record){
 const card=node("article","card");
 const head=node("div","card-head");const title=node("div","");
-title.append(node("strong","",record.jobCardNumber+" · "+record.designName),node("div","meta","Accepted suits: "+record.acceptedPieces+" · Cost per suit: "+money(record.costPerAccepted)));
-const badge=node("span","pill"+(record.status==="approved"?" approved":record.status==="needs_changes"?" returned":""),record.status==="approved"?"Approved":record.status==="needs_changes"?"Returned for correction":"Pending review");
+title.append(node("strong","",record.jobCardNumber+" · "+record.designName+" · Version "+(record.version||1)),node("div","meta","Accepted suits: "+record.acceptedPieces+" · Cost per suit: "+money(record.costPerAccepted)));
+const badge=node("span","pill"+(record.status==="approved"?" approved":record.status==="needs_changes"?" returned":""),record.status==="approved"?(record.isCurrent===false?"Historical · superseded":"Approved · current"):record.status==="needs_changes"?"Returned for correction":"Pending review");
 head.append(title,badge);card.append(head);
 const breakdown=node("div","breakdown");
 addBreakdown(breakdown,"Poth / component material",record.materialCost);
@@ -75,14 +75,14 @@ const approve=node("button","","Approve costing");approve.type="button";approve.
 const returnButton=node("button","secondary","Return for correction");returnButton.type="button";returnButton.addEventListener("click",()=>returnRecord(record.id));
 actions.append(approve,returnButton);card.append(actions);
 }
-if(record.status==="approved"){card.append(node("p","meta","Approved on "+new Date(record.approvedAt||record.updatedAt).toLocaleString()));const reopen=node("button","secondary","Reopen for correction");reopen.type="button";reopen.addEventListener("click",()=>reopenApprovedRecord(record.id));card.append(reopen);}
+if(record.status==="approved"){card.append(node("p","meta",record.isCurrent===false?"Historical approval · superseded by Version "+(records.find(item=>item.id===record.supersededBy)?.version||"a later version"):"Approved on "+new Date(record.approvedAt||record.updatedAt).toLocaleString()));if(record.isCurrent!==false){const reopen=node("button","secondary","Create correction revision");reopen.type="button";reopen.addEventListener("click",()=>reopenApprovedRecord(record.id));card.append(reopen);}}
 return card;
 }
 function fillList(id,list,emptyText){const box=$(id);box.replaceChildren();if(!list.length){box.append(node("p","empty",emptyText));return;}list.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(record=>box.append(renderCard(record)));}
 function render(){
 const pending=records.filter(r=>r.status==="draft");
 const returned=records.filter(r=>r.status==="needs_changes");
-const approved=records.filter(r=>r.status==="approved");
+const approved=records.filter(r=>r.status==="approved"&&r.isCurrent!==false);
 $("pendingCount").textContent=String(pending.length);$("returnedCount").textContent=String(returned.length);$("approvedCount").textContent=String(approved.length);
 fillList("pendingList",pending,"No costing drafts are waiting for review.");
 fillList("returnedList",returned,"No costings have been returned for correction.");
@@ -93,18 +93,18 @@ const record=records.find(item=>item.id===id);if(!record||record.status!=="appro
 const reason=prompt("Why does this approved costing need correction? Please enter a reason:");
 if(reason===null)return;
 if(!reason.trim()){message("A correction reason is required.","error");return;}
-if(!confirm("Reopen this approved costing? It will leave approved historical totals until it is corrected and approved again."))return;
+if(!confirm("Create a new correction version? The approved version will remain unchanged in history, and the new version will be reviewed separately."))return;
 try{
 const now=new Date().toISOString();
-await GarmentDB.save("costing",{...record,status:"needs_changes",returnReason:reason.trim(),reopenedReason:reason.trim(),reopenedAt:now,approvedAt:null,updatedAt:now});
-records=await GarmentDB.getAll("costing");render();message("Costing reopened for correction. It can now be edited and resubmitted.","ok");
+await GarmentDB.createCostingRevision(record.id,reason.trim());
+records=await GarmentDB.getAll("costing");render();message("A new costing revision was created. The approved version remains preserved in history.","ok");
 }catch(error){message("Could not reopen costing: "+error.message,"error");}
 }
 async function approveRecord(id){
 const record=records.find(r=>r.id===id);if(!record||record.status==="approved")return;if(record.hasUnresolvedPurchaseIssues){message("This costing has missing or insufficient linked purchases. Resolve them or confirm an exception before approval.","error");return;}
 if(record.hasPendingZirconApproval){message("The compulsory separate-vendor Zircon design-scan approval is still pending. Return this costing for correction.","error");return;}
 if(!confirm("Approve the costing for "+record.jobCardNumber+"? This will lock the saved costing snapshot."))return;
-try{const now=new Date().toISOString();await GarmentDB.save("costing",{...record,status:"approved",approvedAt:now,updatedAt:now,returnReason:""});records=await GarmentDB.getAll("costing");render();message("Costing approved. It is now included in historical cost reports.","ok");}
+try{await GarmentDB.approveCostingVersion(record.id);records=await GarmentDB.getAll("costing");render();message("Costing version approved. Earlier approved versions remain preserved as history.","ok");}
 catch(error){message("Could not approve costing: "+error.message,"error");}
 }
 async function returnRecord(id){
