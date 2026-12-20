@@ -120,11 +120,11 @@ for(const jobCardId of ids){
 const draft=costings.find(item=>item.jobCardId===jobCardId&&item.status!=="approved");if(!draft)continue;
 const job=jobs.find(item=>item.id===jobCardId);if(!job)continue;
 const linked=allPurchases.filter(item=>item.jobCardId===jobCardId),linkedAllocations=allocations.filter(a=>a.jobCardId===jobCardId);
-const materialCost=linkedAllocations.length?linkedAllocations.reduce((sum,a)=>sum+Number(a.allocatedAmount||0),0):linked.reduce((sum,item)=>sum+Number(item.totalAmount||0),0);
+const allocatedPurchaseIds=new Set(allocations.filter(a=>a.purchaseId).map(a=>String(a.purchaseId)));const directlyLinkedUnallocatedPurchases=linked.filter(item=>!allocatedPurchaseIds.has(String(item.id)));const materialCost=linkedAllocations.reduce((sum,a)=>sum+Number(a.allocatedAmount||0),0)+directlyLinkedUnallocatedPurchases.reduce((sum,item)=>sum+Number(item.totalAmount||0),0);
 const purchaseIssues=(job.components||[]).map((component,index)=>{
 if(component.optional)return null;
 const related=linkedAllocations.filter(item=>Number(item.componentIndex)===index),legacy=linked.filter(item=>Number(item.componentIndex)===index);
-const purchasedMetres=linkedAllocations.length?related.reduce((sum,a)=>sum+Number(a.allocatedMetres||0),0):legacy.reduce((sum,item)=>sum+Number(item.totalMaterialMetres??(Number(item.quantity||0)*Number(item.cutPerPiece||0))),0);
+const purchasedMetres=related.reduce((sum,a)=>sum+Number(a.allocatedMetres||0),0)+legacy.filter(item=>!allocatedPurchaseIds.has(String(item.id))).reduce((sum,item)=>sum+Number(item.totalMaterialMetres??(Number(item.quantity||0)*Number(item.cutPerPiece||0))),0);
 const requiredMetres=Number(job.plannedPieces||0)*Number(component.cut||0),shortage=Math.max(0,requiredMetres-purchasedMetres),exception=job.purchaseExceptions?.[String(index)];
 return {componentIndex:index,componentName:component.name,materialName:component.materialName,requiredMetres,purchasedMetres,shortage,excess:Math.max(0,purchasedMetres-requiredMetres),missing:shortage>0,exceptionConfirmed:!!(exception&&exception.confirmed&&exception.explanation),exceptionExplanation:exception?.explanation||""};
 }).filter(Boolean);
