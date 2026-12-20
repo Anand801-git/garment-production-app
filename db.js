@@ -273,6 +273,127 @@
     });
   }
 
+  async function correctWorkOrderReceipt(workOrderId, receiptId, correction, reason) {
+    const cleanReason = String(reason || "").trim();
+    if (!cleanReason) throw new Error("A correction reason is required.");
+    const receivedPieces = Number(correction?.receivedPieces);
+    const acceptedPieces = Number(correction?.acceptedPieces);
+    const rejectedPieces = Number(correction?.rejectedPieces);
+    if (!correction?.receiptDate) throw new Error("Enter the receipt date.");
+    if (![receivedPieces, acceptedPieces, rejectedPieces].every(Number.isSafeInteger) ||
+        receivedPieces < 1 || acceptedPieces < 0 || rejectedPieces < 0 ||
+        acceptedPieces + rejectedPieces !== receivedPieces) {
+      throw new Error("Received, accepted and rejected quantities must be whole PCS, and accepted plus rejected must equal received.");
+    }
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const workOrders = transaction.objectStore("workOrders");
+      const logs = transaction.objectStore("activityLog");
+      const request = workOrders.getAll();
+      let corrected = null, settled = false;
+      const fail = error => {
+        if (settled) return;
+        settled = true;
+        try { transaction.abort(); } catch (_) {}
+        reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      request.onsuccess = () => {
+        const rows = request.result || [];
+        const workOrder = rows.find(item => item.id === workOrderId);
+        if (!workOrder) { fail(new Error("The challan could not be found. Refresh and try again.")); return; }
+        const previousReceipt = (workOrder.receipts || []).find(item => item.id === receiptId);
+        if (!previousReceipt) { fail(new Error("The receipt could not be found. Refresh and try again.")); return; }
+        const totalOtherReceived = (workOrder.receipts || [])
+          .filter(item => item.id !== receiptId)
+          .reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+        if (receivedPieces + totalOtherReceived > Number(workOrder.sentPieces || 0)) {
+          fail(new Error("Corrected received PCS cannot exceed the remaining quantity on this challan."));
+          return;
+        }
+        if (!workOrder.isRework && previousReceipt.reworkDispatchId &&
+            (receivedPieces !== Number(previousReceipt.receivedPieces || 0) ||
+             acceptedPieces !== Number(previousReceipt.acceptedPieces || 0) ||
+             rejectedPieces !== Number(previousReceipt.rejectedPieces || 0))) {
+          fail(new Error("This receipt already has a linked rework challan. Its quantities cannot be changed without first resolving that rework history. You can still correct its date, bill number and notes."));
+          return;
+        }
+        const now = new Date().toISOString();
+        const correctedValues = {
+          receiptDate: String(correction.receiptDate),
+          receivedPieces,
+          acceptedPieces,
+          rejectedPieces,
+          billNumber: String(correction.billNumber || "").trim(),
+          notes: String(correction.notes || "").trim()
+        };
+        const before = {
+          receiptDate: previousReceipt.receiptDate || "",
+          receivedPieces: Number(previousReceipt.receivedPieces || 0),
+          acceptedPieces: Number(previousReceipt.acceptedPieces || 0),
+          rejectedPieces: Number(previousReceipt.rejectedPieces || 0),
+          billNumber: previousReceipt.billNumber || "",
+          notes: previousReceipt.notes || ""
+        };
+        const history = [...(previousReceipt.correctionHistory || []), {
+          correctedAt: now,
+          reason: cleanReason,
+          previous: before,
+          corrected: correctedValues
+        }];
+        const updatedReceipt = { ...previousReceipt, ...correctedValues, correctionHistory: history, updatedAt: now };
+        const updatedWorkOrder = {
+          ...workOrder,
+          receipts: (workOrder.receipts || []).map(item => item.id === receiptId ? updatedReceipt : item),
+          updatedAt: now
+        };
+        workOrders.put(updatedWorkOrder);
+        corrected = updatedReceipt;
+        if (workOrder.isRework && workOrder.parentWorkOrderId && workOrder.parentReceiptId) {
+          const parent = rows.find(item => item.id === workOrder.parentWorkOrderId);
+          if (!parent) { fail(new Error("The original challan linked to this rework receipt could not be found. No correction was saved.")); return; }
+          const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
+          if (!parentReceipt) { fail(new Error("The original receipt linked to this rework could not be found. No correction was saved.")); return; }
+          const totalReturned = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+          const totalAccepted = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
+          const totalRejected = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+          const parentReceipts = (parent.receipts || []).map(item => item.id === workOrder.parentReceiptId ? {
+            ...item,
+            reworkReturnedPieces: totalReturned,
+            reworkAcceptedPieces: totalAccepted,
+            reworkRejectedPieces: totalRejected,
+            reworkStatus: totalReturned >= Number(workOrder.sentPieces || 0) ? "Returned" : "In progress",
+            reworkReceiptWorkOrderId: workOrder.id,
+            reworkReviewedAt: now
+          } : item);
+          workOrders.put({ ...parent, receipts: parentReceipts, updatedAt: now });
+        }
+        logs.add({
+          id: "activity-" + Date.now() + "-receipt-correction-" + Math.random().toString(36).slice(2, 9),
+          action: "corrected",
+          section: "workOrders",
+          recordId: String(workOrder.id),
+          recordLabel: String(workOrder.challanNumber || workOrder.id),
+          timestamp: now,
+          notes: "Receipt " + receiptId + " corrected. Reason: " + cleanReason
+        });
+      };
+      request.onerror = () => fail(request.error || new Error("Could not load challan and receipt history."));
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(corrected);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
+      };
+      transaction.onerror = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("Receipt correction could not be saved.")); }
+      };
+      transaction.onabort = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("Receipt correction was cancelled. No partial changes were saved.")); }
+      };
+    });
+  }
+
   async function approveCostingVersion(recordId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -1217,7 +1338,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
