@@ -89,13 +89,12 @@ fillList("returnedList",returned,"No costings have been returned for correction.
 fillList("approvedList",approved,"No costings approved yet.");
 }
 async function reopenApprovedRecord(id){
-const record=records.find(item=>item.id===id);if(!record||record.status!=="approved")return;
+const record=records.find(item=>item.id===id);if(!record||record.status!=="approved"||record.isCurrent===false)return;
 const reason=prompt("Why does this approved costing need correction? Please enter a reason:");
 if(reason===null)return;
 if(!reason.trim()){message("A correction reason is required.","error");return;}
 if(!confirm("Create a new correction version? The approved version will remain unchanged in history, and the new version will be reviewed separately."))return;
 try{
-const now=new Date().toISOString();
 await GarmentDB.createCostingRevision(record.id,reason.trim());
 records=await GarmentDB.getAll("costing");render();message("A new costing revision was created. The approved version remains preserved in history.","ok");
 }catch(error){message("Could not reopen costing: "+error.message,"error");}
