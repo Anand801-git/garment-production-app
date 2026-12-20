@@ -58,6 +58,70 @@
     @media (max-width: 430px) { .field-grid { grid-template-columns: 1fr; } }
   </style>
   <link rel="stylesheet" href="./erp-theme.css">
+
+<style>
+
+.app<div class="app-shell">
+<aside class="erp-sidebar" aria-label="Main navigation"><div class="sidebar-brand"><strong>Khatupati</strong><span>GARMENT ERP WORKSPACE</span></div><div><div class="sidebar-label">Workspace</div><nav class="sidebar-nav"><a href="./"><span class="nav-icon">⌂</span>Dashboard</a><a href="./production.html"><span class="nav-icon">🏭</span>Production</a><a class="active" href="./materials-purchases.html"><span class="nav-icon">🧵</span>Materials & Purchases</a><a href="./pending.html"><span class="nav-icon">🚦</span>Pending Work</a><a href="./vendor-performance.html"><span class="nav-icon">🤝</span>Vendors</a><a href="./finished-stock.html"><span class="nav-icon">👔</span>Finished Stock</a><a href="./costing.html"><span class="nav-icon">₹</span>Costing</a><a href="./reports.html"><span class="nav-icon">📈</span>Reports</a><a href="./search.html"><span class="nav-icon">⌕</span>Search</a><a href="./backup.html"><span class="nav-icon">💾</span>Backup</a><a href="./settings.html"><span class="nav-icon">⚙</span>Settings</a></nav></div><div class="sidebar-foot">Production-first workspace<br>Connected garment operations</div></aside>
+<div class="app-main"><div class="topbar"><div><div class="topbar-kicker">Khatupati / Inventory</div><div class="topbar-title">Materials & Purchases</div></div><a href="./search.html">⌕ Search records</a></div>
+<header>
+    <div class="header-inner">
+      <div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div>
+      <h1>Material Management</h1>
+      <p>Keep a register of fabrics and garment accessories.</p>
+    </div>
+  </header>
+
+  <main>
+    <a class="back" href="./materials-purchases.html">← Back to Materials & Purchases</a>
+    <section class="intro">
+      <h2>Material register</h2>
+      <p>Add the materials used in your garments. All material stock is measured in metres.</p>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <h3 id="formTitle">Add material</h3>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <form id="materialForm">
+          <div class="field">
+            <label for="materialName">Material name *</label>
+            <input id="materialName" name="materialName" maxlength="100" placeholder="e.g. Cotton fabric" required>
+          </div>
+          <div class="field">
+            <label for="category">Material category *</label>
+            <select id="category" name="category" required>
+              <option value="">Select category</option>
+              <option value="Fabric">Fabric</option>
+              <option value="Accessory">Accessory</option>
+              <option value="Packaging">Packaging</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field"><label for="unit">Unit of measurement *</label><select id="unit" name="unit" required><option value="metre">Metre</option></select></div>
+          <input id="minimumQuantity" name="minimumQuantity" type="hidden" value="0">
+          <div class="field">
+            <label for="notes">Notes</label>
+            <textarea id="notes" name="notes" maxlength="1000" placeholder="Optional details, colour, quality or specification"></textarea>
+          </div>
+          <button class="submit" id="saveButton" type="submit">Save material</button>
+          <button class="cancel" id="cancelButton" type="button">Cancel editing</button>
+        </form>
+        
+      </section>
+
+      <section class="panel">
+        <h3>Saved materials</h3>
+        <div id="materialsList"><p class="empty">Loading materials…</p></div>
+      </section>
+    </div>
+  </main>
+
+
+</div></div>
+brand{padding:2px 5px 11px}.sidebar-brand strong{font-size:16px}.sidebar-label,.sidebar-foot{display:none}.sidebar-nav{display:flex;overflow-x:auto;padding-bottom:3px}.sidebar-nav a{flex:0 0 auto;padding:9px 10px;font-size:11px}.sidebar-nav a.active{box-shadow:inset 0 -3px #63c4b6}.topbar{min-height:54px;padding:9px 15px}.topbar-kicker{display:none}header{padding:20px 15px!important}.wrap{width:min(100% - 28px,1160px)}main{padding-top:17px!important}.summary{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:11px}.stat strong{font-size:18px}}@media(max-width:420px){.summary{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar-title{font-size:12px}.topbar a{font-size:11px;padding:8px}}
+
+</style>
 </head>
 <body>
   <header>
