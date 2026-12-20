@@ -57,7 +57,7 @@ zircon.push(w);
 }
 });
 const openJobs=jobs.filter(j=>j.status!=="completed"&&j.status!=="cancelled");
-const pendingCosts=costings.filter(c=>!c.status||c.status==="draft"||c.status==="needs_changes");
+const pendingCosts=costings.filter(c=>c.isCurrent!==false&&(!c.status||c.status==="draft"||c.status==="needs_changes"));
 $("outstandingCount").textContent=String(outstanding.reduce((n,w)=>n+(Number(w.sentPieces||0)-w.received),0));
 $("qualityCount").textContent=String(quality.length);$("zirconCount").textContent=String(zircon.length);
 $("allCount").textContent=String(outstanding.length+quality.length+zircon.length+openJobs.length+pendingCosts.length);
