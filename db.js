@@ -1425,17 +1425,36 @@
 
 
 
-  async function getAutomaticBackupStatus() {
+  async function getAutomaticBackupSnapshots() {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction("backupSnapshots", "readonly");
       const request = transaction.objectStore("backupSnapshots").getAll();
       request.onsuccess = () => {
         const rows = (request.result || []).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-        resolve({ latest: rows[0] || null, count: rows.length });
+        resolve(rows.map(row => ({ id: row.id, createdAt: row.createdAt, recordCount: Number(row.recordCount) || 0 })));
       };
-      request.onerror = () => reject(request.error || new Error("Could not read automatic backup status."));
+      request.onerror = () => reject(request.error || new Error("Could not read automatic backup snapshots."));
     });
+  }
+
+  async function getAutomaticBackupSnapshot(snapshotId) {
+    if (!snapshotId) throw new Error("Choose an automatic snapshot first.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction("backupSnapshots", "readonly");
+      const request = transaction.objectStore("backupSnapshots").get(snapshotId);
+      request.onsuccess = () => {
+        if (!request.result) reject(new Error("This automatic snapshot could not be found. Refresh the list and try again."));
+        else resolve(request.result);
+      };
+      request.onerror = () => reject(request.error || new Error("Could not open the selected automatic snapshot."));
+    });
+  }
+
+  async function getAutomaticBackupStatus() {
+    const snapshots = await getAutomaticBackupSnapshots();
+    return { latest: snapshots.length ? await getAutomaticBackupSnapshot(snapshots[0].id) : null, count: snapshots.length };
   }
 
   async function maybeCreateAutomaticBackup(force) {
@@ -1626,7 +1645,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
