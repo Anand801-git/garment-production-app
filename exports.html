@@ -20,7 +20,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:va
 <h3>Choose an export</h3>
 <div class="grid">
 <div class="field"><label for="dataset">Data to export</label><select id="dataset">
-<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option>
+<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option><option value="purchaseAllocations">Purchase Allocation History</option><option value="stockMovements">Stock Movement History</option>
 </select></div>
 <div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
 <div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
@@ -44,7 +44,9 @@ vendors:{store:"vendors",date:"createdAt",columns:[["Vendor","name"],["Phone","p
 expenses:{store:"expenses",date:"expenseDate",columns:[["Date","expenseDate"],["Category","category"],["Material","materialName"],["Vendor","vendorName"],["Quantity","quantity"],["Rate","rate"],["Amount","amount"],["Notes","notes"]]},
 production:{store:"production",date:"productionDate",columns:[["Date","productionDate"],["Batch reference","batchReference"],["Garment","garmentName"],["Planned pieces","plannedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Status","status"],["Notes","notes"]]},
 activityLog:{store:"activityLog",date:"timestamp",columns:[["Date & time","timestamp"],["Action","action"],["Section","section"],["Record","recordLabel"],["Record ID","recordId"]]},
-designs:{store:"designs",date:"createdAt",columns:[["Design","name"],["Category","category"],["Components","componentsText"],["Notes","notes"]]}
+designs:{store:"designs",date:"createdAt",columns:[["Design","name"],["Category","category"],["Components","componentsText"],["Notes","notes"]]},
+purchaseAllocations:{store:"purchaseAllocations",date:"createdAt",columns:[["Purchase date","purchaseDate"],["Supplier","supplierName"],["Purchase reference","purchaseReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Material","materialName"],["Allocated PCS","allocatedQuantity"],["Allocated metres","allocatedMetres"],["Consumed PCS","consumedQuantity"],["Consumed metres","consumedMetres"],["Remaining allocated PCS","remainingAllocatedQuantity"],["Allocation date","createdAt"]]},
+stockMovements:{store:"stockMovements",date:"movementDate",columns:[["Date","movementDate"],["Material","materialName"],["Movement type","movementType"],["Quantity (metres)","quantityMetres"],["Source type","sourceType"],["Source reference","sourceReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Reason / notes","notes"]]}
 };
 let allRecords=[],currentRows=[],currentSpec;
 function getValue(obj,path){return path.split(".").reduce((v,k)=>v==null?undefined:v[k],obj);}
@@ -64,7 +66,34 @@ if(!currentRows.length){const tr=document.createElement("tr"),td=document.create
 $("preview").replaceChildren(table);if(currentRows.length>100)$("previewHint").textContent+=" Showing first 100 rows here; download includes all matching rows.";
 }
 function showMessage(text,type){$("message").textContent=text;$("message").className="message show "+type;}
-async function load(){currentSpec=specs[$("dataset").value];allRecords=await GarmentDB.getAll(currentSpec.store);refreshPreview();}
+async function load(){
+currentSpec=specs[$("dataset").value];
+const selected=$("dataset").value;
+if(selected==="purchaseAllocations"){
+const [allocations,purchases,jobs]=await Promise.all([GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("purchases"),GarmentDB.getAll("jobCards")]);
+const purchaseById=new Map(purchases.map(p=>[String(p.id),p]));
+const jobById=new Map(jobs.map(j=>[String(j.id),j]));
+allRecords=allocations.map(a=>{
+const purchase=purchaseById.get(String(a.purchaseId)),job=jobById.get(String(a.jobCardId));
+const component=job?.components?.[Number(a.componentIndex)];
+const allocated=Number(a.allocatedQuantity||0),consumed=Number(a.consumedQuantity||0);
+return {...a,purchaseDate:a.purchaseDate||purchase?.purchaseDate||"",supplierName:purchase?.supplierName||"",purchaseReference:purchase?(purchase.supplierName||"Purchase")+" · "+(purchase.purchaseDate||"")+" · "+(purchase.materialName||""):(a.purchaseId||""),jobCardNumber:a.jobCardNumber||job?.jobCardNumber||"",componentName:a.componentName||component?.name||"",materialName:a.materialName||purchase?.materialName||"",remainingAllocatedQuantity:Math.max(0,allocated-consumed)};
+});
+}else if(selected==="stockMovements"){
+const [movements,materials,purchases,works]=await Promise.all([GarmentDB.getAll("stockMovements"),GarmentDB.getAll("materials"),GarmentDB.getAll("purchases"),GarmentDB.getAll("workOrders")]);
+const materialById=new Map(materials.map(m=>[String(m.id),m]));
+const purchaseById=new Map(purchases.map(p=>[String(p.id),p]));
+const workById=new Map(works.map(w=>[String(w.id),w]));
+allRecords=movements.map(m=>{
+const material=materialById.get(String(m.materialId)),purchase=m.sourceType==="purchase"?purchaseById.get(String(m.sourceId)):null,work=workById.get(String(m.sourceId));
+const sourceReference=purchase?(purchase.supplierName||"Purchase")+" · "+(purchase.purchaseDate||"")+" · "+(purchase.materialName||""):work?(work.challanNumber||work.id):m.sourceId||"";
+return {...m,materialName:m.materialName||material?.materialName||"",sourceReference,jobCardNumber:m.jobCardNumber||work?.jobCardNumber||"",componentName:m.componentName||work?.componentName||""};
+});
+}else{
+allRecords=await GarmentDB.getAll(currentSpec.store);
+}
+refreshPreview();
+}
 $("dataset").addEventListener("change",()=>load().catch(e=>showMessage(e.message,"error")));
 ["fromDate","toDate"].forEach(id=>$(id).addEventListener("change",refreshPreview));
 $("clearDates").addEventListener("click",()=>{$("fromDate").value="";$("toDate").value="";refreshPreview();});
