@@ -175,6 +175,95 @@
     });
   }
 
+  async function savePurchasesWithStock(records) {
+    if (!Array.isArray(records) || records.length === 0) throw new Error("At least one purchase allocation is required.");
+    const seenIds = new Set();
+    for (const record of records) {
+      if (!record || !record.id || !record.materialId) throw new Error("Every purchase allocation must have an ID and material.");
+      if (seenIds.has(String(record.id))) throw new Error("The same purchase allocation appears more than once.");
+      seenIds.add(String(record.id));
+      if (!Number.isSafeInteger(Number(record.quantity)) || Number(record.quantity) < 1) throw new Error("Purchase pieces must be whole numbers greater than zero.");
+      if (!Number.isFinite(Number(record.cutPerPiece)) || Number(record.cutPerPiece) < 0) throw new Error("Every purchase allocation must have a valid CUT.");
+      if (!Number.isFinite(Number(record.totalMaterialMetres)) || Number(record.totalMaterialMetres) < 0 || !Number.isFinite(Number(record.totalAmount)) || Number(record.totalAmount) < 0) throw new Error("Purchase metres and amount must be valid numbers.");
+    }
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const purchases = transaction.objectStore("purchases");
+      const allocations = transaction.objectStore("purchaseAllocations");
+      const movements = transaction.objectStore("stockMovements");
+      const logs = transaction.objectStore("activityLog");
+      let settled = false;
+      const fail = error => {
+        if (settled) return;
+        settled = true;
+        try { transaction.abort(); } catch (_) {}
+        reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      const purchaseRequest = purchases.getAll();
+      const allocationRequest = allocations.getAll();
+      let purchaseRows = null, allocationRows = null, pending = 2;
+      const finish = () => {
+        if (--pending !== 0 || settled) return;
+        const existingIds = new Set((purchaseRows || []).map(row => String(row.id)));
+        for (const record of records) {
+          if (existingIds.has(String(record.id))) {
+            fail(new Error("A purchase allocation with this ID already exists. No rows were saved."));
+            return;
+          }
+          const linked = (allocationRows || []).filter(row => row.purchaseId === record.id);
+          if (linked.length) {
+            fail(new Error("An allocation already exists for this purchase. No rows were saved."));
+            return;
+          }
+        }
+        const now = new Date().toISOString();
+        records.forEach(record => {
+          const saved = { ...record, createdAt: record.createdAt || now, updatedAt: now };
+          purchases.add(saved);
+          movements.add({
+            id: "purchase-" + saved.id,
+            movementType: "purchase",
+            materialId: saved.materialId,
+            materialName: saved.materialName || "",
+            quantityMetres: Number(saved.totalMaterialMetres || 0),
+            sourceId: saved.id,
+            sourceType: "purchase",
+            movementDate: saved.purchaseDate || now.slice(0, 10),
+            notes: "Purchase from " + (saved.supplierName || "supplier"),
+            createdAt: now,
+            updatedAt: now
+          });
+          logs.add({
+            id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+            action: "created",
+            section: "purchases",
+            recordId: String(saved.id),
+            recordLabel: String(saved.materialName || saved.id),
+            timestamp: now,
+            notes: "Saved as part of a single multi-row purchase."
+          });
+        });
+      };
+      purchaseRequest.onsuccess = () => { purchaseRows = purchaseRequest.result || []; finish(); };
+      allocationRequest.onsuccess = () => { allocationRows = allocationRequest.result || []; finish(); };
+      purchaseRequest.onerror = () => fail(purchaseRequest.error || new Error("Could not check existing purchases."));
+      allocationRequest.onerror = () => fail(allocationRequest.error || new Error("Could not check existing purchase allocations."));
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(records);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
+      transaction.onerror = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("The complete purchase could not be saved. No partial purchase was kept.")); }
+      };
+      transaction.onabort = () => {
+        if (!settled) { settled = true; reject(transaction.error || new Error("The complete purchase was cancelled. No partial purchase was kept.")); }
+      };
+    });
+  }
+
   async function removePurchaseWithStock(purchaseId) {
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
@@ -747,7 +836,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
