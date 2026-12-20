@@ -184,7 +184,7 @@
         if (!record || (record.status !== "draft" && record.status !== "needs_changes")) { transaction.abort(); reject(new Error("This costing is no longer waiting for approval. Refresh and try again.")); return; }
         if (record.isCurrent === false) { transaction.abort(); reject(new Error("Only the current costing revision can be approved.")); return; }
         const now = new Date().toISOString();
-        rows.filter(item => item.jobCardId === record.jobCardId && item.id !== record.id && item.status === "approved").forEach(item => {
+        rows.filter(item => item.jobCardId === record.jobCardId && item.id !== record.id && item.status === "approved" && item.isCurrent !== false).forEach(item => {
           store.put({ ...item, isCurrent: false, supersededBy: record.id, supersededAt: now });
         });
         approved = { ...record, version: Number(record.version) || 1, isCurrent: true, status: "approved", approvedAt: now, updatedAt: now, returnReason: "" };
