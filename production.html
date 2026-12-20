@@ -39,7 +39,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="notice"><strong>Production workflow:</strong> Save designs and vendors, create Job Cards, then track component dispatches, processing, receipts and costing in one connected workspace. Older production entries remain available below.</div>
 <div class="summary"><div class="stat"><span>Saved designs</span><strong id="designCount">0</strong></div><div class="stat"><span>Registered vendors</span><strong id="vendorCount">0</strong></div><div class="stat"><span>Job Cards</span><strong id="jobCount">0</strong></div></div>
 <nav class="tabs" aria-label="Production workspace sections">
-<button class="tab active" data-tab="designs">Design Library</button><button class="tab" data-tab="vendors">Vendor Register</button><button class="tab" data-tab="production">Production &amp; Job Cards</button><button class="tab" data-tab="legacy">Older Entries</button>
+<button class="tab active" data-tab="master">Master</button><button class="tab" data-tab="production">Production &amp; Job Cards</button><button class="tab" data-tab="legacy">Older Entries</button>
 </nav>
 <div id="message" class="message" role="status" aria-live="polite"></div>
 
@@ -96,7 +96,8 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 </section>
 </section>
 
-<section id="designs" class="tab-panel">
+<section id="master" class="tab-panel"><nav class="tabs" aria-label="Master records"><button type="button" class="tab active" data-master-view="designs">Design Library</button><button type="button" class="tab" data-master-view="vendors">Vendor Register</button></nav>
+<section id="designs" class="master-view">
 <div class="panel">
 <h3 id="designFormTitle">Add a design</h3>
 <form id="designForm">
@@ -114,7 +115,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="panel"><h3>Saved designs</h3><div id="designList" class="list"><p class="empty">Loading designs…</p></div></div>
 </section>
 
-<section id="vendors" class="tab-panel hidden">
+<section id="vendors" class="master-view hidden">
 <div class="panel">
 <h3 id="vendorFormTitle">Register a vendor</h3>
 <form id="vendorForm">
@@ -128,6 +129,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 </form>
 </div>
 <div class="panel"><h3>Registered vendors</h3><div id="vendorList" class="list"><p class="empty">Loading vendors…</p></div></div>
+</section>
 </section>
 
 <section id="legacy" class="tab-panel hidden">
@@ -159,6 +161,8 @@ function safeDate(v){return v||"Date not set";}
 function nextJobCardNumber(){const highest=state.jobs.reduce((max,job)=>{const match=String(job.jobCardNumber||"").match(/^JC-(\d+)/i);return match?Math.max(max,Number(match[1])):max;},0);return "JC-"+String(highest+1).padStart(3,"0");}
 function suggestJobCardNumbers(){if(!$("jobRef").value||/^JC-\d{3,}(?:-[A-Za-z0-9]+)*$/i.test($("jobRef").value))$("jobRef").value=nextJobCardNumber();if(!$("firstJobNumber").value||/^JC-\d{3,}(?:-[A-Za-z0-9]+)*$/i.test($("firstJobNumber").value))$("firstJobNumber").value=nextJobCardNumber();}
 function showTab(name){document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
+function showMasterView(name){document.querySelectorAll("[data-master-view]").forEach(b=>b.classList.toggle("active",b.dataset.masterView===name));document.querySelectorAll(".master-view").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
+document.querySelectorAll("[data-master-view]").forEach(b=>b.addEventListener("click",()=>showMasterView(b.dataset.masterView)));
 document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 function showProductionView(name){if(name==="overview"){$("jobCreationPanel").classList.remove("hidden");renderJobs();}}
 
@@ -208,7 +212,7 @@ sorted.forEach(d=>{const card=node("article","item");const top=node("div","item-
 const select=$("jobDesign");const old=select.value;select.replaceChildren(new Option("Select a saved design",""));sorted.forEach(d=>select.add(new Option(d.name+" ("+d.category+")",d.id)));if(state.designs.some(d=>d.id===old))select.value=old;renderJobRecipe();
 }
 function resetDesign(){state.editingDesign=null;state.designPhotoDraft=null;$("designForm").reset();$("designPhotoPreview").replaceChildren();$("componentRows").replaceChildren();addComponentRow();$("designFormTitle").textContent="Add a design";$("designSave").textContent="Save design";$("designCancel").classList.add("hidden");}
-function editDesign(d){state.editingDesign=d.id;state.designPhotoDraft=d.photo||null;$("designName").value=d.name;$("designNotes").value=d.notes||"";$("designPhotoPreview").textContent=d.photo?"Saved design photo: "+d.photo.name+" (upload another photo to replace it).":"No design photo saved.";$("componentRows").replaceChildren();(d.components||[]).forEach(addComponentRow);if(!(d.components||[]).length)addComponentRow();$("designFormTitle").textContent="Edit design";$("designSave").textContent="Update design";$("designCancel").classList.remove("hidden");showTab("designs");$("designForm").scrollIntoView({behavior:"smooth"});}
+function editDesign(d){state.editingDesign=d.id;state.designPhotoDraft=d.photo||null;$("designName").value=d.name;$("designNotes").value=d.notes||"";$("designPhotoPreview").textContent=d.photo?"Saved design photo: "+d.photo.name+" (upload another photo to replace it).":"No design photo saved.";$("componentRows").replaceChildren();(d.components||[]).forEach(addComponentRow);if(!(d.components||[]).length)addComponentRow();$("designFormTitle").textContent="Edit design";$("designSave").textContent="Update design";$("designCancel").classList.remove("hidden");showTab("master");showMasterView("designs");$("designForm").scrollIntoView({behavior:"smooth"});}
 $("designPhoto").addEventListener("change",async()=>{
 const file=$("designPhoto").files&&$("designPhoto").files[0];if(!file)return;
 if(!file.type.startsWith("image/")){message("Choose an image file for the design photo.","error");$("designPhoto").value="";return;}
@@ -473,7 +477,7 @@ top.append(actions);const displayedWorkTypes=(Array.isArray(v.workTypes)?v.workT
 });
 }
 function resetVendor(){state.editingVendor=null;selectedVendorWorkTypes=[];$("vendorForm").reset();renderVendorWorkOptions();$("vendorWorkDetails").open=false;$("vendorFormTitle").textContent="Register a vendor";$("vendorSave").textContent="Save vendor";$("vendorCancel").classList.add("hidden");}
-function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("vendorOwner").value=v.ownerName||"";selectedVendorWorkTypes=(Array.isArray(v.workTypes)?v.workTypes:String(v.workTypes||"").split(",")).map(x=>x.trim()).filter(Boolean).map(x=>canonicalWorkType(x)||x);selectedVendorWorkTypes=[...new Set(selectedVendorWorkTypes)];renderVendorWorkOptions();$("vendorWorkDetails").open=true;$("vendorNotes").value=v.notes||"";$("vendorFormTitle").textContent="Edit vendor";$("vendorSave").textContent="Update vendor";$("vendorCancel").classList.remove("hidden");showTab("vendors");$("vendorForm").scrollIntoView({behavior:"smooth"});}
+function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("vendorOwner").value=v.ownerName||"";selectedVendorWorkTypes=(Array.isArray(v.workTypes)?v.workTypes:String(v.workTypes||"").split(",")).map(x=>x.trim()).filter(Boolean).map(x=>canonicalWorkType(x)||x);selectedVendorWorkTypes=[...new Set(selectedVendorWorkTypes)];renderVendorWorkOptions();$("vendorWorkDetails").open=true;$("vendorNotes").value=v.notes||"";$("vendorFormTitle").textContent="Edit vendor";$("vendorSave").textContent="Update vendor";$("vendorCancel").classList.remove("hidden");showTab("master");showMasterView("vendors");$("vendorForm").scrollIntoView({behavior:"smooth"});}
 $("vendorCancel").addEventListener("click",resetVendor);
 $("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),ownerName:$("vendorOwner").value.trim(),phone:old?.phone||"",workTypes:selectedVendorWorkTypes.join(", "),notes:$("vendorNotes").value.trim(),active:old?old.active!==false:true,createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!selectedVendorWorkTypes.length){message("Enter the vendor name and select at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function populateDispatchChoices(){
