@@ -143,6 +143,7 @@ const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],a
 
 const APPROVED_WORK_TYPES=["Embroidery","Zircon","Handwork","Dupatta Lace + Cutting","Dupatta Lace","Cutting","Stitching","DMD"];
 const canonicalWorkType=value=>{const raw=String(value||"").trim();const aliases={"duppatta lace + cutting":"Dupatta Lace + Cutting","duppatta lace":"Dupatta Lace","dupatta lace + cutting":"Dupatta Lace + Cutting","dupatta lace":"Dupatta Lace"};const alias=aliases[raw.toLowerCase()];if(alias)return alias;return APPROVED_WORK_TYPES.find(type=>type.toLowerCase()===raw.toLowerCase())||null;};
+const processKey=value=>String(canonicalWorkType(value)||value||"").trim().toLowerCase();
 let jobAllocationDraft=[],jobDispatchDraft=[];
 let selectedVendorWorkTypes=[];
 function renderVendorWorkOptions(){const root=$("vendorWorkOptions");root.replaceChildren();APPROVED_WORK_TYPES.forEach(type=>{const label=document.createElement("label");label.style.display="flex";label.style.alignItems="center";label.style.gap="8px";label.style.padding="5px 2px";const check=document.createElement("input");check.type="checkbox";check.value=type;check.checked=selectedVendorWorkTypes.includes(type);check.style.width="auto";check.addEventListener("change",()=>{selectedVendorWorkTypes=check.checked?[...selectedVendorWorkTypes,type]:selectedVendorWorkTypes.filter(x=>x!==type);updateVendorWorkLabel();});const caption=document.createElement("span");caption.textContent=type;label.append(check,caption);root.append(label);});const legacy=selectedVendorWorkTypes.filter(type=>!APPROVED_WORK_TYPES.includes(type));legacy.forEach(type=>{const label=document.createElement("label");label.style.display="flex";label.style.alignItems="center";label.style.gap="8px";label.style.padding="5px 2px";const check=document.createElement("input");check.type="checkbox";check.checked=true;check.disabled=true;check.style.width="auto";const caption=document.createElement("span");caption.textContent=type+" (existing value kept for history)";label.append(check,caption);root.append(label);});updateVendorWorkLabel();}
@@ -259,8 +260,8 @@ function acceptedForComponent(job,componentIndex){
 const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===componentIndex);
 if(!works.length)return 0;
 const ordered=[...works].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
-const finalProcess=String(ordered[ordered.length-1].process||"").trim().toLowerCase();
-const finalWorks=works.filter(w=>String(w.process||"").trim().toLowerCase()===finalProcess);
+const finalProcess=processKey(ordered[ordered.length-1].process);
+const finalWorks=works.filter(w=>processKey(w.process)===finalProcess);
 let accepted=0;
 finalWorks.forEach(work=>(work.receipts||[]).forEach(receipt=>{
 if(receipt.qualityStatus==="Approved")accepted+=Number(receipt.acceptedPieces||0);
@@ -298,7 +299,7 @@ if(!active.length)$("jobOverview").append(node("p","empty","No active Job Cards.
 const groups=[{key:"not-started",title:"Not Started",jobs:[]},{key:"in-production",title:"In Production",jobs:[]},{key:"partially-completed",title:"Partially Completed",jobs:[]}];
 function jobMetrics(job){
 const components=(job.components||[]).filter(c=>!c.optional);let vendorPending=0,received=0;
-components.forEach((component)=>{const index=(job.components||[]).indexOf(component);const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===index).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));const latestProcess=works.length?String(works[works.length-1].process||"").trim().toLowerCase():"";const latest=works.filter(w=>String(w.process||"").trim().toLowerCase()===latestProcess);const sent=latest.reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const returned=latest.reduce((sum,w)=>sum+(w.receipts||[]).reduce((s,r)=>s+Number(r.receivedPieces||0),0),0);vendorPending+=Math.max(0,sent-returned);received+=returned;});
+components.forEach((component)=>{const index=(job.components||[]).indexOf(component);const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===index).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));const latestProcess=works.length?processKey(works[works.length-1].process):"";const latest=works.filter(w=>processKey(w.process)===latestProcess);const sent=latest.reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const returned=latest.reduce((sum,w)=>sum+(w.receipts||[]).reduce((s,r)=>s+Number(r.receivedPieces||0),0),0);vendorPending+=Math.max(0,sent-returned);received+=returned;});
 const planned=Number(job.plannedPieces)||0;const withVendors=Math.min(planned,vendorPending);const receivedBack=Math.min(planned,received);const atFactory=Math.max(0,planned-withVendors-receivedBack);
 return {planned,atFactory,withVendors,receivedBack};
 }
@@ -572,7 +573,7 @@ const rejected=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),
 const pending=w.cancelled?0:Math.max(0,Number(w.sentPieces||0)-received);
 const card=node("article","item");
 const top=node("div","item-top");const info=node("div");
-info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+w.process+" · "+w.vendorName));
+info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+(canonicalWorkType(w.process)||w.process)+" · "+w.vendorName));
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
 card.append(node("div","meta","Sent: "+w.sentPieces+" · Received: "+received+" · Accepted: "+accepted+" · Rejected: "+rejected+" · Pending: "+pending));
 const hasCost=Number(w.embroideryRatePerAcceptedPiece||0)>0||Number(w.zirconStoneCount||0)>0||Number(w.zirconRatePerStone||0)>0||Number(w.handworkRatePerAcceptedPiece||0)>0||Number(w.additionalFixedCharge||0)>0;
