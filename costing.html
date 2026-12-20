@@ -153,7 +153,9 @@ function renderHistory(job){
 const prior=latestApprovedSnapshots(snapshots).filter(s=>s.designId===job.designId&&s.jobCardId!==job.id&&Number(s.costPerAccepted)>0);
 if(!prior.length){$("historySummary").textContent="No earlier saved costing snapshots for this design.";return;}
 const values=prior.map(s=>Number(s.costPerAccepted));
-$("historySummary").textContent="Average: "+money(values.reduce((a,b)=>a+b,0)/values.length)+" · Lowest: "+money(Math.min(...values))+" · Highest: "+money(Math.max(...values))+" ("+values.length+" earlier lots)";
+const totalAccepted=prior.reduce((total,s)=>total+Math.max(0,Number(s.acceptedPieces)||0),0);
+const weightedAverage=totalAccepted>0?prior.reduce((total,s)=>total+(Number(s.costPerAccepted)||0)*Math.max(0,Number(s.acceptedPieces)||0),0)/totalAccepted:0;
+$("historySummary").textContent="Weighted average: "+money(weightedAverage)+" · Lowest: "+money(Math.min(...values))+" · Highest: "+money(Math.max(...values))+" ("+values.length+" earlier lots; "+totalAccepted+" accepted suits)";
 }
 async function confirmPurchaseException(job,issue){
 const explanation=prompt("No sufficient linked purchase is recorded for "+issue.componentName+" ("+issue.materialName+"). Enter why you are confirming this missing-purchase exception:");
