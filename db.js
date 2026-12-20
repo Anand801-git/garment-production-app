@@ -1454,7 +1454,7 @@
 
   async function getAutomaticBackupStatus() {
     const snapshots = await getAutomaticBackupSnapshots();
-    return { latest: snapshots.length ? await getAutomaticBackupSnapshot(snapshots[0].id) : null, count: snapshots.length };
+    return { latest: snapshots[0] || null, count: snapshots.length };
   }
 
   async function maybeCreateAutomaticBackup(force) {
