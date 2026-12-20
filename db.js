@@ -551,10 +551,11 @@
   async function removeMaterialWithHistory(materialId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["materials", "purchases", "stockMovements", "activityLog"], "readwrite");
+      const transaction = db.transaction(["materials", "purchases", "stockMovements", "expenses", "activityLog"], "readwrite");
       const materials = transaction.objectStore("materials");
       const purchases = transaction.objectStore("purchases");
       const movements = transaction.objectStore("stockMovements");
+      const expenses = transaction.objectStore("expenses");
       const logs = transaction.objectStore("activityLog");
       const request = materials.get(materialId);
       request.onsuccess = () => {
@@ -562,11 +563,13 @@
         if (!material) { transaction.abort(); reject(new Error("Material not found.")); return; }
         const purchaseRequest = purchases.getAll();
         const movementRequest = movements.getAll();
-        let linkedPurchases = null, linkedMovements = null;
+        const expenseRequest = expenses.getAll();
+        let linkedPurchases = null, linkedMovements = null, linkedExpenses = null;
         const finish = () => {
-          if (!linkedPurchases || !linkedMovements) return;
+          if (!linkedPurchases || !linkedMovements || !linkedExpenses) return;
           const referenced = linkedPurchases.some(row => String(row.materialId) === String(materialId)) ||
-            linkedMovements.some(row => String(row.materialId) === String(materialId));
+            linkedMovements.some(row => String(row.materialId) === String(materialId)) ||
+            linkedExpenses.some(row => String(row.materialId || row.material?.id || row.linkedMaterialId || "") === String(materialId));
           if (referenced) {
             material.archived = true;
             material.archivedAt = new Date().toISOString();
@@ -587,8 +590,10 @@
         };
         purchaseRequest.onsuccess = () => { linkedPurchases = purchaseRequest.result || []; finish(); };
         movementRequest.onsuccess = () => { linkedMovements = movementRequest.result || []; finish(); };
-        purchaseRequest.onerror = () => reject(purchaseRequest.error || new Error("Could not check linked purchases."));
-        movementRequest.onerror = () => reject(movementRequest.error || new Error("Could not check stock history."));
+        expenseRequest.onsuccess = () => { linkedExpenses = expenseRequest.result || []; finish(); };
+        purchaseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(purchaseRequest.error || new Error("Could not check linked purchases.")); };
+        movementRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(movementRequest.error || new Error("Could not check stock history.")); };
+        expenseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(expenseRequest.error || new Error("Could not check linked expenses.")); };
       };
       request.onerror = () => reject(request.error || new Error("Could not find material."));
       transaction.oncomplete = () => {
