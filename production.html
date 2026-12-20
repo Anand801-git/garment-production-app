@@ -297,7 +297,8 @@ return Math.min(Number(job.plannedPieces)||0,...required.map(x=>x.accepted));
 function makeJobDashboardCard(job,metrics){
 const card=node("article","job-dashboard-card"),top=node("div","item-top"),info=node("div");
 info.append(node("div","job-card-title",job.jobCardNumber+" · "+job.designName),node("div","meta",safeDate(job.jobDate)+" · "+(job.designCategory||"")));
-const status=job.status==="completed"?"Completed":job.status==="cancelled"?"Cancelled":activeGroup(job)==="not-started"?"Not Started":activeGroup(job)==="in-production"?"In Production":"Partially Completed";
+const productionGroup=!(job.components||[]).length||!state.workOrders.some(w=>w.jobCardId===job.id&&!w.cancelled&&!w.isRework)?"not-started":metrics.receivedBack>0?"partially-completed":metrics.withVendors>0?"in-production":"partially-completed";
+const status=job.status==="completed"?"Completed":job.status==="cancelled"?"Cancelled":productionGroup==="not-started"?"Not Started":productionGroup==="in-production"?"In Production":"Partially Completed";
 top.append(info,node("span","chip",status));card.append(top);
 const grid=node("div","job-card-metrics");
 [["Planned",metrics.planned],["At factory",metrics.atFactory],["With vendors",metrics.withVendors],["Received back",metrics.receivedBack]].forEach(([label,value])=>{const item=node("div","metric");item.append(node("strong","",String(value)),node("span","",label+" (PCS)"));grid.append(item);});
