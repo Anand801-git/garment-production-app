@@ -494,26 +494,80 @@
       const tx=db.transaction(["workOrders","stockMovements","activityLog","purchaseAllocations","purchases"],"readwrite");
       const workOrders=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog"),allocations=tx.objectStore("purchaseAllocations");
       const additions=Array.isArray(newAllocations)?newAllocations:[];
+      const isConsumption=Boolean(movement&&movement.movementType==="consumption");
+      const requestedPieces=isConsumption?Number(record.sentPieces):0;
+      const componentCut=isConsumption?Number(record.cut):0;
       const existing=workOrders.get(record.id);
       existing.onsuccess=()=>{
         if(existing.result){tx.abort();reject(new Error("This dispatch already exists."));return;}
+        if(isConsumption&&(!Number.isSafeInteger(requestedPieces)||requestedPieces<1||!Number.isFinite(componentCut)||componentCut<0)){
+          tx.abort();reject(new Error("The dispatch must have a valid whole-piece quantity and component CUT."));
+          return;
+        }
         const request=allocations.getAll();
         request.onsuccess=()=>{
           const allRows=request.result||[];
           const rows=allRows.filter(x=>x.jobCardId===record.jobCardId&&Number(x.componentIndex)===Number(record.componentIndex));
-          if(movement&&movement.movementType==="consumption"&&[...rows,...additions].some(a=>String(a.materialId)!==String(movement.materialId))){tx.abort();reject(new Error("Every purchase allocated to this component must match the material being consumed."));return;}
-          const purchaseTotals=new Map();for(const a of additions){if(!a.id||!a.purchaseId||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){tx.abort();reject(new Error("Each new allocation must have a purchase and positive whole-piece quantity."));return;}purchaseTotals.set(a.purchaseId,(purchaseTotals.get(a.purchaseId)||0)+Number(a.allocatedQuantity));}
+          if(isConsumption&&[...rows,...additions].some(a=>String(a.materialId)!==String(movement.materialId))){tx.abort();reject(new Error("Every purchase allocated to this component must match the material being consumed."));return;}
+          const purchaseTotals=new Map();
+          for(const a of additions){
+            if(!a.id||!a.purchaseId||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){tx.abort();reject(new Error("Each new allocation must have a purchase and positive whole-piece quantity."));return;}
+            purchaseTotals.set(a.purchaseId,(purchaseTotals.get(a.purchaseId)||0)+Number(a.allocatedQuantity));
+          }
           if(additions.some(a=>a.jobCardId!==record.jobCardId||Number(a.componentIndex)!==Number(record.componentIndex))){tx.abort();reject(new Error("Purchase allocation must match this Job Card component."));return;}
-          if(additions.length){const pReq=tx.objectStore("purchases").getAll();pReq.onsuccess=()=>{for(const [id,q] of purchaseTotals){const purchase=(pReq.result||[]).find(p=>p.id===id),used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0),purchaseAllocations=additions.filter(a=>a.purchaseId===id);if(!purchase){tx.abort();reject(new Error("A selected source purchase could not be found."));return;}if(purchaseAllocations.some(a=>String(a.materialId)!==String(purchase.materialId))){tx.abort();reject(new Error("The allocated material does not match the material recorded on its source purchase."));return;}if(used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}}};pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};}
-          let remaining=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+          if(additions.length){
+            const pReq=tx.objectStore("purchases").getAll();
+            pReq.onsuccess=()=>{
+              for(const [id,q] of purchaseTotals){
+                const purchase=(pReq.result||[]).find(p=>p.id===id);
+                const used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
+                const purchaseAllocations=additions.filter(a=>a.purchaseId===id);
+                if(!purchase){tx.abort();reject(new Error("A selected source purchase could not be found."));return;}
+                if(purchaseAllocations.some(a=>String(a.materialId)!==String(purchase.materialId))){tx.abort();reject(new Error("The allocated material does not match the material recorded on its source purchase."));return;}
+                if(used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}
+              }
+            };
+            pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};
+          }
+          let remainingPieces=requestedPieces;
           const allocationConsumption=[];
           additions.forEach(a=>{allocations.add(a);rows.push(a);});
           rows.sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
-          for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0)),pieceTake=take/Math.max(0.000001,metresPerPiece);allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+pieceTake).toFixed(3)),updatedAt:new Date().toISOString()});allocationConsumption.push({allocationId:row.id,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});remaining-=take;}}
-          if(remaining>0.001){tx.abort();reject(new Error(rows.length?"This dispatch uses more material than is currently allocated. Add a purchase allocation before saving it.":"Allocate a recorded purchase before saving this material-consuming challan."));return;}
+          if(isConsumption){
+            for(const row of rows){
+              if(remainingPieces<=0)break;
+              const allocatedPieces=Number(row.allocatedQuantity||0);
+              const alreadyConsumedPieces=Number(row.consumedQuantity||0);
+              const availablePieces=Math.max(0,allocatedPieces-alreadyConsumedPieces);
+              const takePieces=Math.min(availablePieces,remainingPieces);
+              if(takePieces>0){
+                const takeMetres=Number((takePieces*componentCut).toFixed(3));
+                const alreadyMetres=Number(row.consumedMetres||0);
+                allocations.put({
+                  ...row,
+                  consumedMetres:Number((alreadyMetres+takeMetres).toFixed(3)),
+                  consumedQuantity:Number((alreadyConsumedPieces+takePieces).toFixed(3)),
+                  updatedAt:new Date().toISOString()
+                });
+                allocationConsumption.push({
+                  allocationId:row.id,
+                  consumedMetres:takeMetres,
+                  consumedQuantity:takePieces
+                });
+                remainingPieces-=takePieces;
+              }
+            }
+            if(remainingPieces>0){
+              tx.abort();
+              reject(new Error(rows.length?"This dispatch exceeds the remaining allocated purchase PCS. Allocate more purchased pieces before saving it.":"Allocate a recorded purchase before saving this material-consuming challan."));
+              return;
+            }
+          }
           if(allocationConsumption.length)record.allocationConsumption=allocationConsumption;
-          workOrders.add(record);if(movement)movements.add(movement);
-          const stamp=new Date().toISOString();logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber||record.challanNumber||record.id),timestamp:stamp});
+          workOrders.add(record);
+          if(movement)movements.add(movement);
+          const stamp=new Date().toISOString();
+          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber||record.challanNumber||record.id),timestamp:stamp});
           if(movement)logs.add({id:"activity-"+Date.now()+"-stock-"+Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName||movement.id),timestamp:stamp});
         };
         request.onerror=()=>{tx.abort();reject(request.error||new Error("Could not check material allocations."));};
