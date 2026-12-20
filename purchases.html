@@ -117,7 +117,7 @@ const [allPurchases,allocations,costings,jobs]=await Promise.all([window.Garment
 const ids=new Set(refs.filter(id=>jobs.some(job=>job.id===id)));
 allocations.filter(a=>refs.includes(a.purchaseId)).forEach(a=>ids.add(a.jobCardId));
 for(const jobCardId of ids){
-const draft=costings.find(item=>item.jobCardId===jobCardId&&item.status!=="approved");if(!draft)continue;
+const draft=costings.filter(item=>item.jobCardId===jobCardId&&item.status!=="approved"&&item.isCurrent!==false).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1))[0];if(!draft)continue;
 const job=jobs.find(item=>item.id===jobCardId);if(!job)continue;
 const linked=allPurchases.filter(item=>item.jobCardId===jobCardId),linkedAllocations=allocations.filter(a=>a.jobCardId===jobCardId);
 const allocatedPurchaseIds=new Set(allocations.filter(a=>a.purchaseId).map(a=>String(a.purchaseId)));const directlyLinkedUnallocatedPurchases=linked.filter(item=>!allocatedPurchaseIds.has(String(item.id)));const materialCost=linkedAllocations.reduce((sum,a)=>sum+Number(a.allocatedAmount||0),0)+directlyLinkedUnallocatedPurchases.reduce((sum,item)=>sum+Number(item.totalAmount||0),0);
