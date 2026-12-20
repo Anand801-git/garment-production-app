@@ -785,7 +785,7 @@ $("workOrderList").append(card);
 }
 function renderLegacy(){$("legacyList").replaceChildren();if(!state.legacy.length){$("legacyList").append(node("p","empty","No older production entries found."));return;}state.legacy.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).forEach(x=>{const card=node("article","item");card.append(node("strong","",x.garmentName||"Untitled production entry"),node("div","meta",safeDate(x.productionDate)+" · "+(x.batchReference||"No reference")),node("div","meta","Accepted: "+(x.acceptedPieces||0)+" · Rejected: "+(x.rejectedPieces||0)+" · Status: "+(x.status||"draft")));$("legacyList").append(card);});}
 async function refresh(){const [designs,vendors,jobs,legacy,materials,workOrders,purchases,allocations]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;state.workOrders=workOrders;state.purchases=purchases;state.allocations=allocations;if(readComponents().length===0){$("componentRows").replaceChildren();addComponentRow();}renderDesigns();renderVendors();renderJobs();populateDispatchChoices();renderWorkOrders();renderLegacy();}
-resetDesign();refresh().catch(err=>message("Could not load production workspace: "+err.message,"error"));
+resetDesign();renderVendorWorkOptions();refresh().catch(err=>message("Could not load production workspace: "+err.message,"error"));
 })();
 </script>
 <script src="./labels.js"></script>\n</body>
