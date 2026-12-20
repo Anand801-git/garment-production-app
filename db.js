@@ -723,6 +723,60 @@
       tx.oncomplete=()=>{resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};tx.onerror=()=>reject(tx.error||new Error("Could not update purchase allocations."));tx.onabort=()=>reject(tx.error||new Error("Allocation update was cancelled."));
     });
   }
+  async function updateWorkOrderDispatchDetails(record) {
+    if (!record || !record.id) throw new Error("A valid dispatch record is required.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const works = tx.objectStore("workOrders");
+      const logs = tx.objectStore("activityLog");
+      const allRequest = works.getAll();
+      let result = null;
+      allRequest.onsuccess = () => {
+        const all = allRequest.result || [];
+        const previous = all.find(item => item.id === record.id);
+        if (!previous) { tx.abort(); reject(new Error("Dispatch not found. Refresh and try again.")); return; }
+        const linkedReworks = all.filter(item => item.isRework && item.parentWorkOrderId === record.id);
+        const nextNumber = String(record.challanNumber || "").trim();
+        const updatedAt = record.updatedAt || new Date().toISOString();
+        const nextRecord = { ...record, challanNumber: nextNumber, receipts: (record.receipts || []).map(receipt =>
+          receipt.reworkDispatchId ? { ...receipt, reworkChallanNumber: nextNumber } : receipt
+        ) };
+        works.put(nextRecord);
+        linkedReworks.forEach(linked => {
+          works.put({ ...linked, challanNumber: nextNumber, updatedAt });
+        });
+        const stamp = new Date().toISOString();
+        logs.add({
+          id: "activity-" + Date.now() + "-dispatch-edit-" + Math.random().toString(36).slice(2, 9),
+          action: "updated",
+          section: "workOrders",
+          recordId: String(nextRecord.id),
+          recordLabel: String(nextRecord.jobCardNumber || nextRecord.challanNumber || nextRecord.id),
+          timestamp: stamp,
+          notes: "Dispatch details and linked rework references were updated together. Quantities, process, receipts and stock movements were not changed."
+        });
+        linkedReworks.forEach(linked => logs.add({
+          id: "activity-" + Date.now() + "-rework-edit-" + Math.random().toString(36).slice(2, 9),
+          action: "updated",
+          section: "workOrders",
+          recordId: String(linked.id),
+          recordLabel: String(linked.jobCardNumber || linked.challanNumber || linked.id),
+          timestamp: stamp,
+          notes: "Original challan reference updated together with its parent dispatch."
+        }));
+        result = nextRecord;
+      };
+      allRequest.onerror = () => { try { tx.abort(); } catch (_) {} reject(allRequest.error || new Error("Could not load linked dispatch history.")); };
+      tx.oncomplete = () => {
+        resolve(result);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
+      tx.onerror = () => reject(tx.error || new Error("Dispatch details and linked history could not be saved together."));
+      tx.onabort = () => reject(tx.error || new Error("Dispatch detail correction was cancelled. No partial changes were saved."));
+    });
+  }
+
   async function cancelWorkOrderWithStock(workOrderId, reason) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
@@ -927,7 +981,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
