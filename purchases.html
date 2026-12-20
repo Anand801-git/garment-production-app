@@ -159,52 +159,42 @@ function startEditPurchase(row){
   message("purchaseMessage","Editing this purchase allocation. Save your changes when ready.","ok");
 }
 async function loadPurchases(){
-  const rows=await GarmentDB.getAll("purchases");
+  const [rows,allocations]=await Promise.all([GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations")]);
   rows.sort((a,b)=>(b.purchaseDate||"").localeCompare(a.purchaseDate||""));
   $("purchaseCount").textContent=rows.length;
   $("purchaseTotal").textContent=money(rows.reduce((sum,row)=>sum+Number(row.totalAmount||0),0));
   $("linkedCount").textContent=new Set(rows.map(row=>row.materialId)).size;
-  const box=$("purchaseList");
-  box.replaceChildren();
+  const box=$("purchaseList");box.replaceChildren();
   if(!rows.length){box.append(text("p","empty","No material purchases recorded yet."));return}
   const groups=new Map();
   rows.forEach(row=>{const key=row.batchId||row.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row)});
   groups.forEach(group=>{
-    const card=text("article","entry","");
-    const first=group[0];
-    const pieces=group.reduce((sum,row)=>sum+Number(row.quantity||0),0);
-    const allocated=group.filter(row=>row.purchaseCategory!=="Unallocated");
-    card.append(
-      text("strong","",first.materialName||"Material"),
+    const card=text("article","entry",""),first=group[0],pieces=group.reduce((sum,row)=>sum+Number(row.quantity||0),0);
+    const ids=new Set(group.map(row=>row.id)),linked=allocations.filter(a=>ids.has(a.purchaseId));
+    const allocated=linked.reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
+    const consumed=linked.reduce((sum,a)=>sum+Number(a.consumedQuantity||0),0);
+    const unallocated=Math.max(0,pieces-allocated),remaining=Math.max(0,allocated-consumed);
+    card.append(text("strong","",first.materialName||"Material"),
       text("small","",(first.purchaseDate||"")+" · Supplier: "+(first.supplierName||"—")),
-      text("div","tags",pieces+" garment pieces · "+allocated.length+" allocation row(s) · "+money(group.reduce((sum,row)=>sum+Number(row.totalAmount||0),0)))
-    );
+      text("div","tags",pieces+" purchased PCS · "+allocated+" allocated · "+consumed+" consumed · "+unallocated+" unallocated · "+remaining+" allocated PCS remaining · "+money(group.reduce((sum,row)=>sum+Number(row.totalAmount||0),0))));
     group.forEach(row=>{
-      const line=document.createElement("div");
-      line.className="purchase-row";
-      const detail=text("small","",(row.purchaseCategory==="Unallocated"?"Unallocated":canonicalPurchaseCategory(row.purchaseCategory)||"Unallocated")+": "+row.quantity+" pcs · CUT "+(row.cutPerPiece||0)+" m · "+(row.vendorName||"No vendor")+(row.jobCardNumber?" · "+row.jobCardNumber:""));
-      const actions=document.createElement("div");
-      actions.className="actions";
-      const edit=text("button","edit","Edit");
-      edit.type="button";
-      edit.addEventListener("click",()=>startEditPurchase(row));
-      const del=text("button","delete","Delete");
-      del.type="button";
+      const line=document.createElement("div");line.className="purchase-row";
+      const rowAllocations=allocations.filter(a=>a.purchaseId===row.id);
+      const rowAllocated=rowAllocations.reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
+      const rowConsumed=rowAllocations.reduce((sum,a)=>sum+Number(a.consumedQuantity||0),0);
+      const rowUnallocated=Math.max(0,Number(row.quantity||0)-rowAllocated),rowRemaining=Math.max(0,rowAllocated-rowConsumed);
+      const detail=text("small","",(row.purchaseCategory==="Unallocated"?"Unallocated":canonicalPurchaseCategory(row.purchaseCategory)||"Unallocated")+": "+row.quantity+" purchased PCS · "+rowAllocated+" allocated · "+rowConsumed+" consumed · "+rowUnallocated+" unallocated · "+rowRemaining+" allocated PCS remaining · CUT "+(row.cutPerPiece||0)+" m · "+(row.vendorName||"No vendor")+(row.jobCardNumber?" · "+row.jobCardNumber:""));
+      const actions=document.createElement("div");actions.className="actions";
+      const edit=text("button","edit","Edit");edit.type="button";edit.addEventListener("click",()=>startEditPurchase(row));
+      const del=text("button","delete","Delete");del.type="button";
       del.addEventListener("click",async()=>{
         if(!confirm("Delete this purchase allocation of "+row.quantity+" PCS for "+(row.materialName||"this material")+"? This cannot be undone without a backup."))return;
         del.disabled=true;
-        try{
-          await GarmentDB.removePurchaseWithStock(row.id);
-          await refreshDraftCosting([row.jobCardId,row.id].filter(Boolean));
-          await loadPurchases();
-          message("purchaseMessage","Purchase allocation deleted successfully.","ok");
-        }catch(error){
-          message("purchaseMessage","Could not delete purchase: "+error.message,"error");
-        }finally{del.disabled=false}
+        try{await GarmentDB.removePurchaseWithStock(row.id);await refreshDraftCosting([row.jobCardId,row.id].filter(Boolean));await loadPurchases();message("purchaseMessage","Purchase allocation deleted successfully.","ok");}
+        catch(error){message("purchaseMessage","Could not delete purchase: "+error.message,"error");}
+        finally{del.disabled=false}
       });
-      actions.append(edit,del);
-      line.append(detail,actions);
-      card.append(line);
+      actions.append(edit,del);line.append(detail,actions);card.append(line);
     });
     box.append(card);
   });
