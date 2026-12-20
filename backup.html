@@ -43,7 +43,7 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 </section>
 <section class="panel" id="backupReminderPanel">
 <h3>Backup schedule & safety checklist</h3>
-<div class="backup-reminder"><h3 id="backupStatusTitle">Checking backup status…</h3><p id="backupStatusText">Checking when a backup was last downloaded in this browser.</p><p class="hint">Reminder timing: every 7 days. The reminder appears when you open this app; it cannot send notifications while the app is closed.</p></div>
+<div class="backup-reminder"><h3 id="backupStatusTitle">Checking backup status…</h3><p id="backupStatusText">Checking the last backup download date saved with your app settings.</p><p class="hint">Reminder timing: every 7 days. The reminder appears when you open this app; it cannot send notifications while the app is closed.</p></div>
 <div class="checklist">
 <label><input type="checkbox" id="checkDownloaded"> I downloaded a fresh backup file.</label>
 <label><input type="checkbox" id="checkOpened"> I checked that the file appears in my Downloads folder.</label>
@@ -78,11 +78,21 @@ function formatBytes(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)r
 function fileName(date){return "garment-production-backup-"+date.toISOString().slice(0,10)+".json";}
 function countRecords(backup){return Object.values(backup.stores).reduce((n,list)=>n+list.length,0);}
 
-const LAST_BACKUP_KEY="garmentProductionLastBackupDownload";
 async function renderBackupReminder(){
-let stamp=null,interval=7;
-try{stamp=localStorage.getItem(LAST_BACKUP_KEY);}catch(error){}
-try{const prefs=await GarmentDB.get("settings","app-preferences");if(prefs&&[7,14,30].includes(Number(prefs.backupReminderDays)))interval=Number(prefs.backupReminderDays);}catch(error){}
+let prefs=null,interval=7,stamp=null;
+try{prefs=await GarmentDB.get("settings","app-preferences");}catch(error){}
+if(prefs&&[7,14,30].includes(Number(prefs.backupReminderDays)))interval=Number(prefs.backupReminderDays);
+stamp=prefs?.lastManualBackupDownloadAt||null;
+if(!stamp){
+try{
+const legacyStamp=localStorage.getItem("garmentProductionLastBackupDownload");
+if(legacyStamp&&!Number.isNaN(new Date(legacyStamp).getTime())){
+stamp=legacyStamp;
+const migrated={...(prefs||{}),id:"app-preferences",lastManualBackupDownloadAt:legacyStamp,updatedAt:new Date().toISOString()};
+await GarmentDB.save("settings",migrated);
+}
+}catch(error){}
+}
 const title=$("backupStatusTitle"),detail=$("backupStatusText");
 const timing=document.querySelector("#backupReminderPanel .backup-reminder .hint");
 if(timing)timing.textContent="Reminder timing: every "+interval+" days. The reminder appears when you open this app; it cannot send notifications while the app is closed.";
@@ -102,7 +112,19 @@ catch(error){showMessage("Could not read your local records: "+error.message,"er
 }
 $("downloadButton").addEventListener("click",async()=>{
 const button=$("downloadButton");button.disabled=true;button.textContent="Preparing backup…";
-try{const backup=await GarmentDB.exportAll();const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);try{localStorage.setItem(LAST_BACKUP_KEY,new Date().toISOString());}catch(storageError){}renderBackupReminder();showMessage("Backup download started. Please check your Downloads folder and copy the file somewhere safe.","ok");}
+try{
+const backup=await GarmentDB.exportAll();
+const stamp=new Date().toISOString();
+if(!Array.isArray(backup.stores.settings))backup.stores.settings=[];
+const existingIndex=backup.stores.settings.findIndex(item=>item&&item.id==="app-preferences");
+const existingSettings=existingIndex>=0?backup.stores.settings[existingIndex]:{id:"app-preferences",businessName:"Garment Production & Costing",backupReminderDays:7,automaticBackupDays:1};
+const updatedSettings={...existingSettings,lastManualBackupDownloadAt:stamp,updatedAt:stamp};
+if(existingIndex>=0)backup.stores.settings[existingIndex]=updatedSettings;else backup.stores.settings.push(updatedSettings);
+const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+await GarmentDB.save("settings",updatedSettings);
+await renderBackupReminder();
+showMessage("Backup download started. Please check your Downloads folder and copy the file somewhere safe.","ok");
+}
 catch(error){showMessage("Backup could not be created: "+error.message,"error");}
 finally{button.disabled=false;button.textContent="Download complete backup";}
 });
