@@ -416,7 +416,7 @@ catch(err){message("Could not complete Job Card: "+err.message,"error");}
 const cancel=node("button","danger","Cancel Job Card");cancel.type="button";cancel.style.marginTop="10px";cancel.addEventListener("click",async()=>{
 const why=window.prompt("Why are you cancelling this Job Card?");if(why===null)return;if(!why.trim()){message("Enter a cancellation reason.","error");return;}
 if(!confirm("Cancel this Job Card? It will remain in history and will not count in finished stock."))return;
-try{await GarmentDB.save("jobCards",{...j,status:"cancelled",cancelReason:why.trim(),cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString()});await refresh();message("Job Card cancelled and retained in history.","ok");}catch(err){message("Could not cancel Job Card: "+err.message,"error");}
+try{await GarmentDB.cancelJobCardSafely(j.id,why.trim());await refresh();message("Job Card cancelled and retained in history.","ok");}catch(err){message("Could not cancel Job Card: "+err.message,"error");}
 });card.append(cancel);
 }
 const back=node("button","secondary detail-back","← Back to Production Overview");back.type="button";back.addEventListener("click",()=>{$("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");showProductionView("overview");});card.insertBefore(back,card.firstChild);card.classList.add("detail-card");
