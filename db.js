@@ -273,6 +273,176 @@
     });
   }
 
+
+  function runAtomicWorkOrderChange(mutator) {
+    return openDatabase().then(db => new Promise((resolve, reject) => {
+      const tx = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const works = tx.objectStore("workOrders");
+      const logs = tx.objectStore("activityLog");
+      const request = works.getAll();
+      let result, failure = null, settled = false;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { tx.abort(); } catch (_) {}
+      };
+      request.onsuccess = () => {
+        try { result = mutator(request.result || [], works, logs); }
+        catch (error) { fail(error); }
+      };
+      request.onerror = () => fail(request.error || new Error("Could not load challan history."));
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
+      };
+      tx.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure || tx.error || new Error("The connected challan records could not be saved."));
+      };
+      tx.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure || tx.error || new Error("The change was cancelled. No partial changes were saved."));
+      };
+    }));
+  }
+
+  function reworkActivity(logs, action, record, notes, now) {
+    logs.add({
+      id: "activity-" + Date.now() + "-rework-" + Math.random().toString(36).slice(2, 9),
+      action, section: "workOrders", recordId: String(record.id),
+      recordLabel: String(record.challanNumber || record.id), timestamp: now, notes
+    });
+  }
+
+  function createReworkDispatchWithLink(reworkRecord) {
+    if (!reworkRecord || !reworkRecord.id) return Promise.reject(new Error("A rework challan needs a unique ID."));
+    return runAtomicWorkOrderChange((rows, works, logs) => {
+      if (rows.some(item => item.id === reworkRecord.id)) throw new Error("This rework challan already exists.");
+      const original = rows.find(item => item.id === reworkRecord.parentWorkOrderId);
+      if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
+      const receipt = (original.receipts || []).find(item => item.id === reworkRecord.parentReceiptId);
+      if (!receipt) throw new Error("The original receipt could not be found. No rework challan was created.");
+      const rejected = Number(receipt.rejectedPieces || 0);
+      if (receipt.qualityStatus !== "Needs rework" || !Number.isSafeInteger(rejected) || rejected < 1) {
+        throw new Error("Only a receipt marked Needs rework with rejected PCS can be sent again.");
+      }
+      if (receipt.reworkDispatchId || receipt.reworkClosed) throw new Error("This receipt has already used or closed its one rework attempt.");
+      if (Number(reworkRecord.sentPieces) !== rejected) throw new Error("The rework quantity no longer matches the rejected PCS. Refresh and try again.");
+      const now = new Date().toISOString();
+      const rework = { ...reworkRecord, createdAt: reworkRecord.createdAt || now, updatedAt: now };
+      const updatedReceipt = { ...receipt, reworkDispatchId: rework.id, reworkChallanNumber: original.challanNumber, reworkVendorName: rework.vendorName, reworkClosed: false };
+      const updatedOriginal = { ...original, receipts: (original.receipts || []).map(item => item.id === receipt.id ? updatedReceipt : item), updatedAt: now };
+      works.add(rework);
+      works.put(updatedOriginal);
+      reworkActivity(logs, "created", rework, "One permitted rework challan created and linked to original receipt " + receipt.id + ".", now);
+      reworkActivity(logs, "updated", updatedOriginal, "Original receipt linked to rework challan " + rework.id + ".", now);
+      return rework;
+    });
+  }
+
+  function addWorkOrderReceiptWithRework(workOrderId, receiptRecord) {
+    if (!receiptRecord || !receiptRecord.id) return Promise.reject(new Error("A receipt needs a unique ID."));
+    return runAtomicWorkOrderChange((rows, works, logs) => {
+      const workOrder = rows.find(item => item.id === workOrderId);
+      if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
+      if ((workOrder.receipts || []).some(item => item.id === receiptRecord.id)) throw new Error("This receipt already exists.");
+      const received = Number(receiptRecord.receivedPieces);
+      const alreadyReceived = (workOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      if (!Number.isSafeInteger(received) || received < 1 || alreadyReceived + received > Number(workOrder.sentPieces || 0)) {
+        throw new Error("Received PCS must be a whole number and cannot exceed the pending quantity on this challan.");
+      }
+      const now = new Date().toISOString();
+      const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), receiptRecord], updatedAt: now };
+      works.put(updatedWorkOrder);
+      reworkActivity(logs, "updated", updatedWorkOrder, "Receipt " + receiptRecord.id + " recorded (" + received + " PCS).", now);
+      if (workOrder.isRework) {
+        const parent = rows.find(item => item.id === workOrder.parentWorkOrderId);
+        if (!parent) throw new Error("The original challan linked to this rework could not be found. No receipt was saved.");
+        const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
+        if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No receipt was saved.");
+        const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
+        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const updatedParent = {
+          ...parent,
+          receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
+            ...item, reworkStatus: totalReturned >= Number(workOrder.sentPieces || 0) ? "Returned" : "In progress",
+            reworkReturnedPieces: totalReturned, reworkAcceptedPieces: totalAccepted,
+            reworkRejectedPieces: totalRejected, reworkReceiptWorkOrderId: workOrder.id,
+            reworkReviewedAt: now
+          } : item),
+          updatedAt: now
+        };
+        works.put(updatedParent);
+        reworkActivity(logs, "updated", updatedParent, "Original receipt totals updated with the rework receipt.", now);
+      }
+      return receiptRecord;
+    });
+  }
+
+  function updateReceiptReviewWithRework(workOrderId, receiptId, status) {
+    if (!["Approved", "Needs rework"].includes(status)) return Promise.reject(new Error("Choose a valid quality review status."));
+    return runAtomicWorkOrderChange((rows, works, logs) => {
+      const workOrder = rows.find(item => item.id === workOrderId);
+      if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
+      const reviewed = (workOrder.receipts || []).find(item => item.id === receiptId);
+      if (!reviewed) throw new Error("The receipt could not be found. Refresh and try again.");
+      const now = new Date().toISOString();
+      const updatedReceipt = { ...reviewed, qualityStatus: status, reviewedAt: now };
+      const updatedWorkOrder = { ...workOrder, receipts: workOrder.receipts.map(item => item.id === receiptId ? updatedReceipt : item), updatedAt: now };
+      works.put(updatedWorkOrder);
+      reworkActivity(logs, "updated", updatedWorkOrder, "Receipt " + receiptId + " quality review set to " + status + ".", now);
+      if (workOrder.isRework) {
+        const parent = rows.find(item => item.id === workOrder.parentWorkOrderId);
+        if (!parent) throw new Error("The original challan linked to this rework receipt could not be found. No review was saved.");
+        const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
+        if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No review was saved.");
+        const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
+        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const updatedParent = { ...parent, receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
+          ...item, reworkStatus: status, reworkReturnedPieces: totalReturned,
+          reworkAcceptedPieces: totalAccepted, reworkRejectedPieces: totalRejected,
+          reworkReviewedAt: now, reworkReceiptWorkOrderId: workOrder.id
+        } : item), updatedAt: now };
+        works.put(updatedParent);
+        reworkActivity(logs, "updated", updatedParent, "Original receipt rework quality summary synchronized to " + status + ".", now);
+      }
+      return updatedReceipt;
+    });
+  }
+
+  function closeReworkWithHistory(originalWorkOrderId, receiptId) {
+    return runAtomicWorkOrderChange((rows, works, logs) => {
+      const original = rows.find(item => item.id === originalWorkOrderId);
+      if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
+      const receipt = (original.receipts || []).find(item => item.id === receiptId);
+      if (!receipt || !receipt.reworkDispatchId) throw new Error("The linked rework receipt could not be found.");
+      if (receipt.reworkClosed) throw new Error("This rework has already been closed.");
+      const rework = rows.find(item => item.id === receipt.reworkDispatchId);
+      if (!rework || rework.parentWorkOrderId !== original.id || rework.parentReceiptId !== receipt.id) {
+        throw new Error("The linked rework challan is missing or inconsistent. Nothing was closed.");
+      }
+      const returned = (rework.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      const outstanding = Math.max(0, Number(rework.sentPieces || 0) - returned);
+      const now = new Date().toISOString();
+      const updatedOriginal = { ...original, receipts: original.receipts.map(item => item.id === receiptId ? {
+        ...item, reworkClosed: true, reworkClosedAt: now,
+        reworkFinalRejectedPieces: outstanding, reworkStatus: "Closed"
+      } : item), updatedAt: now };
+      const updatedRework = { ...rework, reworkClosed: true, reworkClosedAt: now, updatedAt: now };
+      works.put(updatedOriginal);
+      works.put(updatedRework);
+      reworkActivity(logs, "updated", updatedOriginal, "Rework closed. " + outstanding + " unreturned PCS marked finally rejected.", now);
+      reworkActivity(logs, "updated", updatedRework, "Linked rework challan closed with original receipt.", now);
+      return { outstanding, returned };
+    });
+  }
+
   async function correctWorkOrderReceipt(workOrderId, receiptId, correction, reason) {
     const cleanReason = String(reason || "").trim();
     if (!cleanReason) throw new Error("A correction reason is required.");
@@ -1338,7 +1508,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
