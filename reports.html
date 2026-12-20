@@ -78,17 +78,19 @@ select,input{width:100%;padding:11px 12px;border:1px solid #d7e0e6;border-radius
 const $=id=>document.getElementById(id);
 const money=value=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 let jobs=[],costings=[],legacy=[];
-function reviewStatus(job){const record=costings.find(c=>c.jobCardId===job.id);return record?.status==="approved"?"approved":record?.status==="needs_changes"?"needs_changes":record?"draft":"missing";}
+function currentCosting(jobId){const rows=costings.filter(c=>c.jobCardId===jobId);const active=rows.filter(c=>c.isCurrent!==false);return (active.length?active:rows).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1)||(b.updatedAt||"").localeCompare(a.updatedAt||""))[0]||null;}
+function latestApprovedCostings(list){const latest=new Map();list.filter(c=>c.status==="approved").forEach(c=>{const old=latest.get(c.jobCardId);if(!old||(Number(c.version)||1)>(Number(old.version)||1)||((Number(c.version)||1)===(Number(old.version)||1)&&(c.approvedAt||c.updatedAt||"")>(old.approvedAt||old.updatedAt||"")))latest.set(c.jobCardId,c);});return [...latest.values()];}
+function reviewStatus(job){const record=currentCosting(job.id);return record?.status==="approved"?"approved":record?.status==="needs_changes"?"needs_changes":record?"draft":"missing";}
 function inDateRange(job){const date=String(job.jobDate||job.createdAt||"").slice(0,10);return (!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}
 function visibleJobs(){return jobs.filter(job=>(!$("designFilter").value||job.designId===$("designFilter").value||job.designName===$("designFilter").selectedOptions[0]?.textContent)&&(!$("statusFilter").value||job.status===$("statusFilter").value)&&(!$("approvalFilter").value||reviewStatus(job)===$("approvalFilter").value)&&inDateRange(job));}
-function visibleCostings(){const ids=new Set(visibleJobs().map(j=>j.id));return costings.filter(c=>ids.has(c.jobCardId));}
+function visibleCostings(){const ids=new Set(visibleJobs().map(j=>j.id));return latestApprovedCostings(costings.filter(c=>ids.has(c.jobCardId)));}
 function makeCell(row,value,className=""){const cell=document.createElement(row?"th":"td");cell.textContent=String(value);if(className)cell.className=className;return cell;}
 function render(){
 const filtered=visibleJobs();const approved=visibleCostings().filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0);
 $("jobCount").textContent=String(jobs.length);$("completedCount").textContent=String(jobs.filter(j=>j.status==="completed").length);$("approvedCount").textContent=String(approved.length);
 $("averageCost").textContent=approved.length?money(approved.reduce((s,c)=>s+Number(c.costPerAccepted),0)/approved.length):"—";
 const jobBody=$("jobRows");jobBody.replaceChildren();
-filtered.forEach(job=>{const c=costings.find(x=>x.jobCardId===job.id);const tr=document.createElement("tr");tr.append(makeCell(false,job.jobCardNumber||"—"),makeCell(false,job.designName||"—"),makeCell(false,job.status||"open"),makeCell(false,reviewStatus(job)),makeCell(false,c?.acceptedPieces??job.completion?.acceptedPieces??"—","num"),makeCell(false,c?money(c.totalCost):"—","num"),makeCell(false,c&&Number(c.costPerAccepted)>0?money(c.costPerAccepted):"—","num"));jobBody.append(tr);});
+filtered.forEach(job=>{const c=currentCosting(job.id);const tr=document.createElement("tr");tr.append(makeCell(false,job.jobCardNumber||"—"),makeCell(false,job.designName||"—"),makeCell(false,job.status||"open"),makeCell(false,reviewStatus(job)),makeCell(false,c?.acceptedPieces??job.completion?.acceptedPieces??"—","num"),makeCell(false,c?money(c.totalCost):"—","num"),makeCell(false,c&&Number(c.costPerAccepted)>0?money(c.costPerAccepted):"—","num"));jobBody.append(tr);});
 $("jobEmpty").hidden=filtered.length>0;
 const designGroups=new Map();
 visibleCostings().filter(c=>c.status==="approved"&&Number(c.costPerAccepted)>0).forEach(c=>{if($("designFilter").value&&c.designId!==$("designFilter").value)return;const key=c.designId||c.designName;const list=designGroups.get(key)||[];list.push(c);designGroups.set(key,list);});
@@ -103,7 +105,7 @@ $("legacySummary").textContent=legacy.length+" older production record(s) found.
 function csvEscape(value){const text=String(value??"");return '"'+text.replace(/"/g,'""')+'"';}
 function downloadCsv(){
 const rows=[["Job Card","Design","Status","Costing review","Accepted pieces","Total lot cost INR","Cost per accepted suit INR","Rejected pieces","Estimated rejection loss INR"]];
-visibleJobs().forEach(job=>{const c=costings.find(x=>x.jobCardId===job.id);rows.push([job.jobCardNumber,job.designName,job.status||"open",reviewStatus(job),c?.acceptedPieces??job.completion?.acceptedPieces??"",c?.totalCost??"",c?.costPerAccepted??"",c?.rejectedPieces??"",c?.rejectionLoss??""]);});
+visibleJobs().forEach(job=>{const c=currentCosting(job.id);rows.push([job.jobCardNumber,job.designName,job.status||"open",reviewStatus(job),c?.acceptedPieces??job.completion?.acceptedPieces??"",c?.totalCost??"",c?.costPerAccepted??"",c?.rejectedPieces??"",c?.rejectionLoss??""]);});
 const csv="\uFEFF"+rows.map(row=>row.map(csvEscape).join(",")).join("\r\n");
 const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="garment-job-card-report.csv";document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
