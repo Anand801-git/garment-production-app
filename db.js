@@ -417,10 +417,12 @@
           if(additions.some(a=>a.jobCardId!==record.jobCardId||Number(a.componentIndex)!==Number(record.componentIndex))){tx.abort();reject(new Error("Purchase allocation must match this Job Card component."));return;}
           if(additions.length){const pReq=tx.objectStore("purchases").getAll();pReq.onsuccess=()=>{for(const [id,q] of purchaseTotals){const purchase=(pReq.result||[]).find(p=>p.id===id),used=allRows.filter(a=>a.purchaseId===id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0),purchaseAllocations=additions.filter(a=>a.purchaseId===id);if(!purchase){tx.abort();reject(new Error("A selected source purchase could not be found."));return;}if(purchaseAllocations.some(a=>String(a.materialId)!==String(purchase.materialId))){tx.abort();reject(new Error("The allocated material does not match the material recorded on its source purchase."));return;}if(used+q>Number(purchase.quantity||0)){tx.abort();reject(new Error("The allocation exceeds the available purchase quantity."));return;}}};pReq.onerror=()=>{tx.abort();reject(new Error("Could not check source purchases."));};}
           let remaining=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
+          const allocationConsumption=[];
           additions.forEach(a=>{allocations.add(a);rows.push(a);});
           rows.sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
-          for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0));allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+take/Math.max(0.000001,metresPerPiece)).toFixed(3)),updatedAt:new Date().toISOString()});remaining-=take;}}
-          if(remaining>0.001&&rows.length){tx.abort();reject(new Error("The first dispatch uses more material than allocated. Increase the purchase allocation before dispatching."));return;}
+          for(const row of rows){if(remaining<=0.000001)break;const total=Number(row.allocatedMetres||0),already=Number(row.consumedMetres||0),available=Math.max(0,total-already),take=Math.min(available,remaining);if(take>0){const metresPerPiece=total/Math.max(1,Number(row.allocatedQuantity||0)),pieceTake=take/Math.max(0.000001,metresPerPiece);allocations.put({...row,consumedMetres:Number((already+take).toFixed(3)),consumedQuantity:Number((Number(row.consumedQuantity||0)+pieceTake).toFixed(3)),updatedAt:new Date().toISOString()});allocationConsumption.push({allocationId:row.id,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});remaining-=take;}}
+          if(remaining>0.001){tx.abort();reject(new Error(rows.length?"The first dispatch uses more material than allocated. Increase the purchase allocation before dispatching.":"Allocate a recorded purchase before the first material-consuming challan."));return;}
+          if(allocationConsumption.length)record.allocationConsumption=allocationConsumption;
           workOrders.add(record);if(movement)movements.add(movement);
           const stamp=new Date().toISOString();logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber||record.challanNumber||record.id),timestamp:stamp});
           if(movement)logs.add({id:"activity-"+Date.now()+"-stock-"+Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName||movement.id),timestamp:stamp});
@@ -465,9 +467,10 @@
         jobs.add(jobCard); works.add(workOrder);
         const requiredMetres=movement&&movement.movementType==="consumption"?Math.abs(Number(movement.quantityMetres||0)):0;
         const ordered=[...rows].sort((x,y)=>(x.purchaseDate||"").localeCompare(y.purchaseDate||"")||(x.createdAt||"").localeCompare(y.createdAt||""));
-        let remaining=requiredMetres;
-        for(const a of ordered){const total=Number(a.allocatedMetres||0),take=Math.min(total,remaining);allocationStore.add({...a,consumedMetres:Number(take.toFixed(3)),consumedQuantity:total>0?Number((Number(a.allocatedQuantity||0)*take/total).toFixed(3)):0});remaining-=take;}
-        if(remaining>0.001){fail("The first dispatch needs more material than the selected purchase allocations cover.");return;}
+        let remaining=requiredMetres;const allocationConsumption=[];
+        for(const a of ordered){const total=Number(a.allocatedMetres||0),take=Math.min(total,remaining);if(take>0){const pieceTake=total>0?Number(a.allocatedQuantity||0)*take/total:0;allocationStore.add({...a,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});allocationConsumption.push({allocationId:a.id,consumedMetres:Number(take.toFixed(3)),consumedQuantity:Number(pieceTake.toFixed(3))});}else allocationStore.add(a);remaining-=take;}
+        if(remaining>0.001){fail("The first challan needs more material than the selected purchase allocations cover.");return;}
+        if(allocationConsumption.length)workOrder.allocationConsumption=allocationConsumption;
         if (movement) movements.add(movement);
         const stamp = new Date().toISOString();
         logs.add({id:"activity-"+Date.now()+"-newjob",action:"created",section:"jobCards",recordId:String(jobCard.id),recordLabel:String(jobCard.jobCardNumber),timestamp:stamp,notes:"Job Card created with its first Job Challan and purchase allocations."});
@@ -543,10 +546,11 @@
   async function cancelWorkOrderWithStock(workOrderId, reason) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
+      const transaction = db.transaction(["workOrders", "stockMovements", "activityLog", "purchaseAllocations"], "readwrite");
       const workOrders = transaction.objectStore("workOrders");
       const movements = transaction.objectStore("stockMovements");
       const logs = transaction.objectStore("activityLog");
+      const allocations = transaction.objectStore("purchaseAllocations");
       const request = workOrders.get(workOrderId);
       request.onsuccess = () => {
         const record = request.result;
@@ -559,6 +563,18 @@
         record.cancelledAt = new Date().toISOString();
         record.updatedAt = record.cancelledAt;
         workOrders.put(record);
+        (record.allocationConsumption || []).forEach(item => {
+          const allocationRequest = allocations.get(item.allocationId);
+          allocationRequest.onsuccess = () => {
+            const allocation = allocationRequest.result;
+            if (!allocation) return;
+            allocation.consumedMetres = Math.max(0, Number((Number(allocation.consumedMetres || 0) - Number(item.consumedMetres || 0)).toFixed(3)));
+            allocation.consumedQuantity = Math.max(0, Number((Number(allocation.consumedQuantity || 0) - Number(item.consumedQuantity || 0)).toFixed(3)));
+            allocation.updatedAt = new Date().toISOString();
+            allocations.put(allocation);
+          };
+          allocationRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(allocationRequest.error || new Error("Could not restore the cancelled dispatch allocation.")); };
+        });
         const movementId = "consumption-" + record.id;
         const movementRequest = movements.get(movementId);
         movementRequest.onsuccess = () => {
