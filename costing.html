@@ -73,11 +73,11 @@ function calculate(job){
 const linkedAllocations=allocations.filter(a=>a.jobCardId===job.id);const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
 const hasPendingZirconApproval=linkedWork.some(w=>!w.isRework&&!w.cancelled&&w.workflowPath==="separate_zircon"&&(w.scanApproval!=="Approved"||!w.scanPhoto?.dataUrl));
-const materialCost=linkedAllocations.length?sum(linkedAllocations,a=>a.allocatedAmount):sum(linkedPurchases,p=>p.totalAmount);
+const allocatedPurchaseIds=new Set(allocations.filter(a=>a.purchaseId).map(a=>String(a.purchaseId)));const directlyLinkedUnallocatedPurchases=linkedPurchases.filter(p=>!allocatedPurchaseIds.has(String(p.id)));const materialCost=sum(linkedAllocations,a=>a.allocatedAmount)+sum(directlyLinkedUnallocatedPurchases,p=>p.totalAmount);
 const purchaseIssues=(job.components||[]).map((component,index)=>{
 if(component.optional)return null;
 const linked=linkedAllocations.filter(a=>Number(a.componentIndex)===index);const legacyLinked=linkedPurchases.filter(p=>Number(p.componentIndex)===index);
-const purchasedMetres=linkedAllocations.length?sum(linked,a=>a.allocatedMetres):sum(legacyLinked,p=>p.totalMaterialMetres??(Number(p.quantity||0)*Number(p.cutPerPiece||0)));
+const purchasedMetres=sum(linked,a=>a.allocatedMetres)+sum(legacyLinked.filter(p=>!allocatedPurchaseIds.has(String(p.id))),p=>p.totalMaterialMetres??(Number(p.quantity||0)*Number(p.cutPerPiece||0)));
 const requiredMetres=Number(job.plannedPieces||0)*Number(component.cut||0);
 const shortage=Math.max(0,requiredMetres-purchasedMetres);
 const exception=job.purchaseExceptions?.[String(index)];
