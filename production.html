@@ -58,8 +58,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 </div>
 <div class="field"><label for="jobNotes">Job Card notes</label><textarea id="jobNotes" maxlength="1500" placeholder="Optional lot-specific instructions"></textarea></div>
 <div class="field"><label>Components copied from this design</label><div id="jobRecipe" class="small">Choose a design to preview its component recipe.</div></div>
-<div class="item" style="margin:12px 0;background:#f2f7f7"><strong>1. Link material purchases</strong><p class="meta">Allocate each component from one purchase only. Enter quantities in PCS. CUT is used separately to calculate metres.</p><div id="jobMaterialAllocations" class="list"><p class="small">Choose a design and planned quantity first.</p></div></div>
-<div class="item" style="margin:12px 0;background:#f8fafb"><strong>2. Initial processing dispatches (optional)</strong><p class="meta">Add the goods you are sending out now. Every quantity is in PCS. You can add several vendors or stages; any unsent balance stays at the factory.</p><div id="jobInitialDispatches" class="list"></div><button type="button" class="secondary" id="addJobDispatch">+ Add dispatch</button></div>
+<p class="small">Material purchases are allocated to a component when you create its first Job Challan in Component Movement.</p>
 <div class="form-actions"><button type="submit" id="jobSave">Create Job Card</button></div>
 <p class="small">A new Job Card should be created for every production lot, even when you repeat an existing design. The component recipe is copied into the Job Card so later design edits do not change old lots.</p>
 </form>
@@ -90,7 +89,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="field"><label for="dispatchHandworkRate">Other handwork rate (₹ per accepted piece)</label><input id="dispatchHandworkRate" type="number" min="0" step="0.01" value="0"></div>
 <div class="field"><label for="dispatchExtraCharge">Additional fixed charge (₹)</label><input id="dispatchExtraCharge" type="number" min="0" step="0.01" value="0"></div>
 </div></div>
-<div id="purchaseAllocationPanel" class="item" style="margin:12px 0;background:#f2f7f7;grid-column:1/-1" hidden><strong>Allocate earlier material purchases to this Job Card</strong><p class="meta">Choose quantities from purchases already recorded for this material. A purchase can be split between Job Cards. Allocation does not add stock again.</p><div id="purchaseAllocationRows" class="list"></div><div class="meta" id="purchaseAllocationSummary"></div></div><div class="field"><label for="dispatchNotes">Dispatch notes</label><textarea id="dispatchNotes" maxlength="1000" placeholder="Optional instructions or details"></textarea></div>
+<div id="purchaseAllocationPanel" class="item" style="margin:12px 0;background:#f2f7f7;grid-column:1/-1" hidden><strong>Allocate earlier material purchases to this Job Card</strong><p class="meta">Allocate from purchases already recorded for this material while creating this challan. One purchase can be split across multiple Job Cards. Allocation does not add stock again.</p><div id="purchaseAllocationRows" class="list"></div><div class="meta" id="purchaseAllocationSummary"></div></div><div class="field"><label for="dispatchNotes">Dispatch notes</label><textarea id="dispatchNotes" maxlength="1000" placeholder="Optional instructions or details"></textarea></div>
 <div class="form-actions"><button type="submit" id="dispatchSave">Save dispatch</button></div>
 </form>
 </div>
@@ -142,7 +141,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 "use strict";
 const $=id=>document.getElementById(id);
 const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],allocations:[],workOrders:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
-let jobAllocationDraft=[],jobDispatchDraft=[];
+
 const defaultVendorWorkTypes=["Embroidery","Zircon","Handwork","Duppatta Lace + Cutting","Duppatta Lace","Cutting","Stitching","DMD"];
 let selectedVendorWorkTypes=[];
 function readVendorWorkSettings(){try{const value=JSON.parse(localStorage.getItem("vendorWorkTypeSettings")||"{}");return {added:Array.isArray(value.added)?value.added:[],removed:Array.isArray(value.removed)?value.removed:[]};}catch(error){return {added:[],removed:[]};}}
@@ -209,56 +208,23 @@ catch(error){message(error.message,"error");}
 });
 $("designCancel").addEventListener("click",resetDesign);
 $("designForm").addEventListener("submit",async e=>{e.preventDefault();const name=$("designName").value.trim();const components=readComponents();if(!name){message("Enter a design name.","error");return;}if(state.designs.some(d=>d.name.toLowerCase()===name.toLowerCase()&&d.id!==state.editingDesign)){message("A design with this name already exists. Please check the Design Library.","error");return;}if(!components.length||components.some(c=>!c.name||!c.materialName||!Number.isFinite(c.cut)||c.cut<0)){message("Complete every component row with a component name, material name and CUT value, or remove the unused row.","error");return;}const old=state.designs.find(d=>d.id===state.editingDesign);const now=new Date().toISOString();const record={id:state.editingDesign||uid("design"),name,notes:$("designNotes").value.trim(),components,photo:state.designPhotoDraft||null,createdAt:old?.createdAt||now,updatedAt:now};try{await GarmentDB.save("designs",record);resetDesign();await refresh();message("Design saved successfully.","ok");}catch(err){message("Could not save design: "+err.message,"error");}});
-function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+" m per piece)").join(" | "):"Choose a design to preview its component recipe.";renderJobMaterialAllocations();renderJobDispatches();}
-function purchaseOptionsFor(component){return state.purchases.filter(p=>String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase()&&p.purchaseCategory!=="Unallocated");}
-function renderJobMaterialAllocations(){
-const previousDraft=[...jobAllocationDraft];const root=$("jobMaterialAllocations");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value),planned=Number($("plannedPieces").value)||0;
-if(!design){root.append(node("p","small","Choose a design and planned quantity first."));return;}
-(design.components||[]).forEach((component,index)=>{
-const card=node("div","job-allocation-row"),head=node("strong","",component.name+" · "+component.materialName+(component.optional?" · Optional":""));
-card.append(head,node("div","meta","Required: "+planned+" pcs · CUT: "+Number(component.cut||0)+" m per piece"));
-const grid=node("div","grid"),purchaseWrap=node("div","field"),qtyWrap=node("div","field");
-purchaseWrap.append(node("label","","Purchase (choose one)"));const select=node("select");select.dataset.componentIndex=String(index);select.append(new Option("Select one purchase",""));
-const candidates=purchaseOptionsFor(component);
-candidates.forEach(p=>{const used=state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);const available=Math.max(0,Number(p.quantity||0)-used);select.add(new Option((p.supplierName||"Supplier")+" · "+(p.purchaseDate||"")+" · "+p.quantity+" pcs · "+available+" available",p.id));});
-const qty=node("input");qty.type="number";qty.min="0";qty.step="1";qty.placeholder="Allocated pieces";qty.dataset.componentIndex=String(index);const previous=previousDraft[index]||{};select.value=previous.purchaseId||"";qty.value=previous.quantity??"";
-const balance=node("div","job-balance","Pending: "+planned+" pcs");
-purchaseWrap.append(select);qtyWrap.append(node("label","","Allocate from this purchase (PCS)"),qty,balance);grid.append(purchaseWrap,qtyWrap);card.append(grid);
-const info=node("div","meta","");card.append(info);
-function update(){const p=state.purchases.find(x=>x.id===select.value),used=p?state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0):0,available=p?Math.max(0,Number(p.quantity||0)-used):0;qty.max=String(available);if(Number(qty.value)>available)qty.value=String(available);const allocated=Number(qty.value)||0;balance.textContent="Pending: "+Math.max(0,planned-allocated)+" pcs";info.textContent=p?"Purchase available: "+available+" pcs · Allocated: "+allocated+" pcs · Estimated material: "+(allocated*Number(component.cut||0)).toFixed(3)+" metres (CUT calculation).":"Choose one purchase for this component. You can leave it unallocated if no purchase is ready.";jobAllocationDraft[index]={componentIndex:index,purchaseId:select.value,quantity:allocated};}
-select.addEventListener("change",()=>{qty.value="";update()});qty.addEventListener("input",update);root.append(card);jobAllocationDraft[index]={componentIndex:index,purchaseId:select.value,quantity:Number(qty.value)||0};update();
-if(!candidates.length)info.textContent="No recorded purchase found for "+component.materialName+".";
-});
-}
-function addJobDispatchDraft(data={}){jobDispatchDraft.push({...data});renderJobDispatches();}
-function renderJobDispatches(){
-const root=$("jobInitialDispatches");root.replaceChildren();const design=state.designs.find(x=>x.id===$("jobDesign").value);
-if(!design){root.append(node("p","small","Choose a design to add initial dispatches."));return;}if(!jobDispatchDraft.length){root.append(node("p","small","No initial dispatches added. You can create the Job Card first and dispatch goods later."));return;}
-jobDispatchDraft.forEach((draft,index)=>{
-const card=node("div","job-dispatch-row"),title=node("strong","", "Dispatch "+(index+1)),remove=node("button","danger","Remove");remove.type="button";remove.addEventListener("click",()=>{jobDispatchDraft.splice(index,1);renderJobDispatches()});const top=node("div","item-top");top.append(title,remove);card.append(top);
-const grid=node("div","grid");
-function field(label,control){const wrap=node("div","field");wrap.append(node("label","",label),control);grid.append(wrap);return control;}
-const component=field("Component *",document.createElement("select"));component.required=true;component.append(new Option("Select component",""));(design.components||[]).forEach((c,i)=>component.add(new Option(c.name+" · "+c.materialName,String(i))));component.value=draft.componentIndex??"";
-const process=field("Work stage / process *",document.createElement("input"));process.setAttribute("list","processSuggestions");process.placeholder="e.g. Embroidery, Handwork";process.maxLength=80;process.value=draft.process||"";
-const path=field("Embroidery / Zircon arrangement",document.createElement("select"));[["standard","Standard / other work"],["same_vendor","Same vendor: embroidery + Zircon"],["separate_zircon","Separate Zircon / handwork vendor"]].forEach(([v,t])=>path.add(new Option(t,v)));path.value=draft.workflowPath||"standard";
-const vendor=field("Vendor / worker *",document.createElement("select"));vendor.append(new Option("Select vendor",""));state.vendors.filter(v=>v.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendor.add(new Option(v.name,v.id)));vendor.value=draft.vendorId||"";
-const date=field("Dispatch date *",document.createElement("input"));date.type="date";date.value=draft.dispatchDate||today();
-const challan=field("Challan number *",document.createElement("input"));challan.maxLength=50;challan.value=draft.challanNumber||"";
-const pieces=field("Pieces sent (PCS) *",document.createElement("input"));pieces.type="number";pieces.min="1";pieces.step="1";pieces.value=draft.sentPieces??"";
-const notes=field("Dispatch notes",document.createElement("input"));notes.value=draft.notes||"";
-card.append(grid);root.append(card);
-[component,process,path,vendor,date,challan,pieces,notes].forEach((el,i)=>el.addEventListener("input",()=>{Object.assign(jobDispatchDraft[index],{componentIndex:component.value,process:process.value,workflowPath:path.value,vendorId:vendor.value,dispatchDate:date.value,challanNumber:challan.value,sentPieces:pieces.value,notes:notes.value})}));
-});
-}
-$("jobDesign").addEventListener("change",()=>{jobAllocationDraft=[];jobDispatchDraft=[];renderJobRecipe();});
-$("plannedPieces").addEventListener("input",renderJobMaterialAllocations);
-$("addJobDispatch").addEventListener("click",()=>addJobDispatchDraft());
-$("jobForm").addEventListener("submit",async e=>{e.preventDefault();const design=state.designs.find(d=>d.id===$("jobDesign").value),planned=Number($("plannedPieces").value),ref=$("jobRef").value.trim();if(!design){message("Please choose a saved design.","error");return;}if(!Number.isSafeInteger(planned)||planned<1){message("Planned quantity must be a whole number greater than zero.","error");return;}if(!ref){message("Enter a Job Card number.","error");return;}if(state.jobs.some(j=>(j.jobCardNumber||"").toLowerCase()===ref.toLowerCase())){message("This Job Card number is already in use. Enter a unique number.","error");return;}
+function renderJobRecipe(){const d=state.designs.find(x=>x.id===$("jobDesign").value);$("jobRecipe").textContent=d?(d.components||[]).map(c=>c.name+" — "+c.materialName+" (CUT "+c.cut+" m per piece)").join(" | "):"Choose a design to preview its component recipe.";}
+$("jobDesign").addEventListener("change",renderJobRecipe);
+$("jobForm").addEventListener("submit",async e=>{
+e.preventDefault();
+const design=state.designs.find(d=>d.id===$("jobDesign").value),planned=Number($("plannedPieces").value),ref=$("jobRef").value.trim();
+if(!design){message("Please choose a saved design.","error");return;}
+if(!Number.isSafeInteger(planned)||planned<1){message("Planned quantity must be a whole number greater than zero.","error");return;}
+if(!ref){message("Enter a Job Card number.","error");return;}
+if(state.jobs.some(j=>(j.jobCardNumber||"").toLowerCase()===ref.toLowerCase())){message("This Job Card number is already in use. Enter a unique number.","error");return;}
 const now=new Date().toISOString(),job={id:uid("job"),jobCardNumber:ref,jobDate:$("jobDate").value,designId:design.id,designName:design.name,designCategory:design.category,plannedPieces:planned,components:JSON.parse(JSON.stringify(design.components||[])),notes:$("jobNotes").value.trim(),status:"open",createdAt:now,updatedAt:now};
-const allocations=[];for(const draft of jobAllocationDraft){if(!draft.purchaseId||Number(draft.quantity)<=0)continue;const purchase=state.purchases.find(p=>p.id===draft.purchaseId),component=job.components[draft.componentIndex];if(!purchase||!component)continue;const used=state.allocations.filter(a=>a.purchaseId===purchase.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0),quantity=Number(draft.quantity),available=Math.max(0,Number(purchase.quantity||0)-used);if(!Number.isSafeInteger(quantity)||quantity<1||quantity>available){message("A material allocation is invalid or exceeds the available purchase quantity.","error");return;}allocations.push({id:uid("allocation"),purchaseId:purchase.id,jobCardId:job.id,jobCardNumber:ref,componentIndex:draft.componentIndex,componentName:component.name,materialId:purchase.materialId,materialName:purchase.materialName,allocatedQuantity:quantity,allocatedMetres:Number((quantity*Number(component.cut||0)).toFixed(3)),allocatedAmount:Number((quantity*Number(component.cut||0)*Number(purchase.ratePerMetre??purchase.unitRate??0)).toFixed(2)),purchaseDate:purchase.purchaseDate||"",createdAt:now,updatedAt:now,consumedQuantity:0,consumedMetres:0});}
-const dispatches=[];const movements=[];const dispatchTotals={};for(const draft of jobDispatchDraft){const index=Number(draft.componentIndex),component=job.components[index],qty=Number(draft.sentPieces),vendor=state.vendors.find(v=>v.id===draft.vendorId),challan=String(draft.challanNumber||"").trim();if(!component||!String(draft.process||"").trim()||!vendor||!draft.dispatchDate||!challan||!Number.isSafeInteger(qty)||qty<1){message("Complete every initial dispatch with component, stage, vendor, date, challan number and whole PCS quantity.","error");return;}if(state.workOrders.some(w=>(w.challanNumber||"").trim().toLowerCase()===challan.toLowerCase())||dispatches.some(w=>w.challanNumber.toLowerCase()===challan.toLowerCase())){message("Challan number "+challan+" is already in use. Enter a unique number.","error");return;}dispatchTotals[index]=(dispatchTotals[index]||0)+qty;if(dispatchTotals[index]>planned){message("Total initial dispatches for "+component.name+" cannot exceed the Job Card quantity of "+planned+" pcs.","error");return;}const work={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:ref,designName:job.designName,componentIndex:index,componentName:component.name,materialName:component.materialName,cut:Number(component.cut||0),process:String(draft.process).trim(),workflowPath:draft.workflowPath||"standard",scanApproval:draft.workflowPath==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:draft.workflowPath==="separate_zircon"?"Pending approval":"Not applicable",vendorId:vendor.id,vendorName:vendor.name,dispatchDate:draft.dispatchDate,challanNumber:challan,sentPieces:qty,notes:String(draft.notes||"").trim(),receipts:[],createdAt:now,updatedAt:now};dispatches.push(work);const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());if(!material||!(Number(component.cut)>0)){message("Register "+component.materialName+" and enter a CUT greater than zero before dispatching it.","error");return;}movements.push({id:"consumption-"+work.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-qty*Number(component.cut)).toFixed(3)),sourceId:work.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:ref,componentIndex:index,componentName:component.name,movementDate:work.dispatchDate,notes:"Material used for "+component.name+" · "+work.process+" · "+challan,createdAt:now,updatedAt:now});}
-for(const [index,qty] of Object.entries(dispatchTotals)){const allocated=allocations.filter(a=>Number(a.componentIndex)===Number(index)).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);if(allocated>0&&qty>allocated){message("For "+job.components[Number(index)].name+", initial dispatch is "+qty+" pcs but only "+allocated+" pcs are allocated from a purchase. Increase the allocation or reduce dispatch quantity.","error");return;}}
-try{await GarmentDB.createJobCardWithInitialDispatches(job,dispatches,movements,allocations);$("jobForm").reset();$("jobDate").value=today();jobAllocationDraft=[];jobDispatchDraft=[];$("jobRecipe").textContent="Choose a design to preview its component recipe.";$("jobMaterialAllocations").replaceChildren(node("p","small","Choose a design and planned quantity first."));$("jobInitialDispatches").replaceChildren();await refresh();message("Job Card "+ref+" created with "+allocations.length+" material allocation(s) and "+dispatches.length+" initial dispatch(es).","ok");}catch(err){message("Could not create Job Card: "+err.message,"error");}});
+try{
+await GarmentDB.add("jobCards",job);
+$("jobForm").reset();$("jobDate").value=today();$("jobRecipe").textContent="Choose a design to preview its component recipe.";
+await refresh();
+message("Job Card "+ref+" created. Allocate its purchased material when creating the first Job Challan.","ok");
+}catch(err){message("Could not create Job Card: "+err.message,"error");}
+});
 function acceptedForComponent(job,componentIndex){
 const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===componentIndex);
 if(!works.length)return 0;
@@ -358,7 +324,7 @@ if(!(j.components||[]).length){message("This Job Card has no saved component rec
 const choices=j.components.map((c,i)=>(i+1)+". "+c.name+" — "+c.materialName).join("\\n");
 const picked=window.prompt("Choose a component number to edit its purchase allocations:\\n"+choices,"1");if(picked===null)return;
 const index=Number(picked)-1,component=j.components[index];if(!component){message("Enter a valid component number.","error");return;}
-const candidates=state.purchases.filter(p=>String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase());
+const candidates=state.purchases.filter(p=>p.purchaseCategory!=="Unallocated"&&String(p.materialName||"").trim().toLowerCase()===String(component.materialName||"").trim().toLowerCase());
 if(!candidates.length){message("No purchases for "+component.materialName+" were found.","error");return;}
 const desired=[];
 for(const purchase of candidates){
