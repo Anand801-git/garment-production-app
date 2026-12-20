@@ -24,6 +24,7 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}.stat{background:#f7f9fa;border:1px solid var(--line);border-radius:9px;padding:12px}.stat strong{display:block;font-size:20px;color:var(--navy)}.stat span{font-size:11px;color:var(--muted)}
 
 .backup-reminder{border:1px solid #e4ebef;background:#f7fafb;border-radius:11px;padding:15px;margin:14px 0}.backup-reminder h3{margin:0 0 7px;font-size:15px}.backup-reminder p{font-size:12px;line-height:1.6;color:#647783;margin:5px 0}.backup-reminder .due{font-weight:bold;color:#8b5b17}.backup-reminder .fresh{font-weight:bold;color:#28664b}.checklist{display:grid;gap:10px;margin-top:12px}.checklist label{display:flex;gap:9px;align-items:flex-start;font-size:12px;line-height:1.5;color:#465b68}.checklist input{margin-top:2px;accent-color:#28664b}.reminder-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.reminder-actions button{font-size:12px}
+.snapshot-list{display:grid;gap:10px;margin-top:14px}.snapshot-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd}.snapshot-info{min-width:0}.snapshot-info strong{display:block;font-size:13px;color:var(--navy)}.snapshot-info span{display:block;margin-top:4px;font-size:11px;color:var(--muted)}.snapshot-actions{display:flex;gap:7px;flex-wrap:wrap}.snapshot-actions button{font-size:11px;padding:9px 11px}.snapshot-actions .secondary{background:#edf3f6;color:#245d79}@media(max-width:600px){.snapshot-row{align-items:flex-start;flex-direction:column}.snapshot-actions{width:100%}.snapshot-actions button{flex:1}}
 
 @media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
 </style>
@@ -56,7 +57,8 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 <section class="panel">
 <h3>Automatic local snapshots</h3>
 <div class="backup-reminder"><h3 id="automaticBackupTitle">Checking automatic backup status…</h3><p id="automaticBackupText">Checking saved snapshots on this device.</p></div>
-<p class="hint">The app keeps up to 10 recent automatic snapshots in this browser. These are useful for recovery from an app mistake, but they are not a substitute for downloading a backup file to another device or safe location.</p>
+<p class="hint">The app keeps up to 10 recent automatic snapshots in this browser. You can download an individual snapshot or restore it. Restoring first saves the current records as a safety snapshot.</p>
+<div id="automaticBackupList" class="snapshot-list" aria-live="polite">Loading saved snapshots…</div>
 </section>
 <section class="panel">
 <h3>2. Restore from a backup</h3>
@@ -151,18 +153,74 @@ try{await GarmentDB.restoreAll(selectedBackup);showMessage("Restore completed su
 catch(error){showMessage("Restore failed: "+error.message,"error");$("restoreButton").disabled=false;}
 finally{$("restoreButton").textContent="Restore selected backup";}
 });
-async function renderAutomaticBackupStatus(){
+function downloadAutomaticSnapshot(snapshot){
+if(!snapshot||!snapshot.backup)throw new Error("The selected snapshot does not contain a backup file.");
+const blob=new Blob([JSON.stringify(snapshot.backup)],{type:"application/json"});
+const url=URL.createObjectURL(blob),link=document.createElement("a");
+const date=new Date(snapshot.createdAt);
+link.href=url;link.download="garment-production-auto-snapshot-"+(Number.isNaN(date.getTime())?"saved":date.toISOString().replace(/[:.]/g,"-"))+".json";
+document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+async function restoreAutomaticSnapshot(snapshotId){
+const snapshot=await GarmentDB.getAutomaticBackupSnapshot(snapshotId);
+const date=new Date(snapshot.createdAt);
+const label=Number.isNaN(date.getTime())?"selected snapshot":date.toLocaleString();
+const accepted=confirm("RESTORE AUTOMATIC SNAPSHOT from "+label+"? This replaces all current app records. The app will first save the current records as a separate safety snapshot. Continue only if you understand this replacement.");
+if(!accepted)return;
+const buttons=$("automaticBackupList").querySelectorAll("button");
+buttons.forEach(button=>button.disabled=true);
 try{
-const status=await GarmentDB.getAutomaticBackupStatus();
+await GarmentDB.maybeCreateAutomaticBackup(true);
+await GarmentDB.restoreAll(snapshot.backup);
+showMessage("Automatic snapshot restored successfully. Your records from immediately before the restore were saved as a safety snapshot. Reloading…","ok");
+setTimeout(()=>location.reload(),900);
+}catch(error){
+showMessage("Automatic snapshot restore failed: "+error.message,"error");
+buttons.forEach(button=>button.disabled=false);
+}
+}
+async function renderAutomaticBackupStatus(){
+const list=$("automaticBackupList");
+try{
+const snapshots=await GarmentDB.getAutomaticBackupSnapshots();
 const prefs=await GarmentDB.get("settings","app-preferences");
 const days=prefs&&[1,7,14,30].includes(Number(prefs.automaticBackupDays))?Number(prefs.automaticBackupDays):1;
 const title=$("automaticBackupTitle"),detail=$("automaticBackupText");
-if(!status.latest){title.textContent="No automatic snapshot saved yet";title.className="due";detail.textContent="A snapshot will be created when the app opens or after a record is saved.";return;}
-const date=new Date(status.latest.createdAt),due=new Date(date.getTime()+days*86400000);
-title.textContent="Latest automatic snapshot: "+date.toLocaleString();
+if(!snapshots.length){
+title.textContent="No automatic snapshot saved yet";title.className="due";
+detail.textContent="A snapshot will be created when the app opens or after a record is saved.";
+list.textContent="No saved snapshots are available on this device.";
+return;
+}
+const latest=snapshots[0],date=new Date(latest.createdAt),due=new Date(date.getTime()+days*86400000);
+title.textContent="Latest automatic snapshot: "+(Number.isNaN(date.getTime())?"date unavailable":date.toLocaleString());
 title.className="fresh";
-detail.textContent=status.latest.recordCount+" records saved · "+status.count+" snapshot(s) retained · Next scheduled snapshot when due after "+due.toLocaleString()+".";
-}catch(error){$("automaticBackupTitle").textContent="Automatic backup status unavailable";$("automaticBackupText").textContent=error.message;}
+detail.textContent=latest.recordCount+" records saved · "+snapshots.length+" of up to 10 snapshots retained · Next scheduled snapshot when due after "+due.toLocaleString()+".";
+list.replaceChildren();
+snapshots.forEach(snapshot=>{
+const row=document.createElement("div");row.className="snapshot-row";
+const info=document.createElement("div");info.className="snapshot-info";
+const heading=document.createElement("strong");const created=new Date(snapshot.createdAt);
+heading.textContent=Number.isNaN(created.getTime())?"Snapshot date unavailable":created.toLocaleString();
+const meta=document.createElement("span");meta.textContent=snapshot.recordCount+" records";
+info.append(heading,meta);
+const actions=document.createElement("div");actions.className="snapshot-actions";
+const download=document.createElement("button");download.type="button";download.className="secondary";download.textContent="Download";
+download.addEventListener("click",async()=>{
+download.disabled=true;
+try{const full=await GarmentDB.getAutomaticBackupSnapshot(snapshot.id);downloadAutomaticSnapshot(full);showMessage("Snapshot download started. Check your Downloads folder.","ok");}
+catch(error){showMessage("Could not download snapshot: "+error.message,"error");}
+finally{download.disabled=false;}
+});
+const restore=document.createElement("button");restore.type="button";restore.textContent="Restore this snapshot";
+restore.addEventListener("click",()=>restoreAutomaticSnapshot(snapshot.id));
+actions.append(download,restore);row.append(info,actions);list.append(row);
+});
+}catch(error){
+$("automaticBackupTitle").textContent="Automatic backup status unavailable";
+$("automaticBackupText").textContent=error.message;
+list.textContent="Could not load the saved snapshots.";
+}
 }
 renderBackupReminder();
 refreshCounts();
