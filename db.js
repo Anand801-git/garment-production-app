@@ -288,6 +288,71 @@
     });
   }
 
+  async function cancelJobCardSafely(jobCardId, reason) {
+    if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
+    const why = String(reason || "").trim();
+    if (!why) throw new Error("Enter a cancellation reason.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["jobCards", "workOrders", "activityLog"], "readwrite");
+      const jobs = transaction.objectStore("jobCards");
+      const works = transaction.objectStore("workOrders");
+      const logs = transaction.objectStore("activityLog");
+      const jobRequest = jobs.get(jobCardId);
+      const worksRequest = works.getAll();
+      let job = null;
+      let workRows = null;
+      let pending = 2;
+      let failure = null;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { transaction.abort(); } catch (_) { reject(failure); }
+      };
+      const finish = () => {
+        if (--pending !== 0 || failure) return;
+        if (!job) { fail(new Error("This Job Card could not be found. Refresh and try again.")); return; }
+        if (job.status === "completed") { fail(new Error("A completed Job Card cannot be cancelled here. Use the controlled reopen/correction process.")); return; }
+        if (job.status === "cancelled") { fail(new Error("This Job Card is already cancelled.")); return; }
+        const linked = workRows.filter(work => work && String(work.jobCardId) === String(jobCardId));
+        const withReceipts = linked.filter(work => Array.isArray(work.receipts) && work.receipts.length > 0);
+        if (withReceipts.length) {
+          const numbers = withReceipts.map(work => work.challanNumber || work.id).join(", ");
+          fail(new Error("This Job Card has receipt history on challan(s): " + numbers + ". These records need a controlled correction; Job Card cancellation is blocked to protect the receipt history."));
+          return;
+        }
+        const active = linked.filter(work => !work.cancelled);
+        if (active.length) {
+          const numbers = active.map(work => work.challanNumber || work.id).join(", ");
+          fail(new Error("Cancel the outstanding dispatch(es) first using each challan's “Cancel dispatch and reverse stock” action: " + numbers + ". This restores material consumption and stock before the Job Card can be cancelled."));
+          return;
+        }
+        const stamp = new Date().toISOString();
+        const updated = { ...job, status: "cancelled", cancelReason: why, cancelledAt: stamp, updatedAt: stamp };
+        jobs.put(updated);
+        logs.add({
+          id: "activity-" + Date.now() + "-job-cancel-" + Math.random().toString(36).slice(2, 9),
+          action: "cancelled",
+          section: "jobCards",
+          recordId: String(job.id),
+          recordLabel: String(job.jobCardNumber || job.id),
+          timestamp: stamp,
+          notes: why + " · Job Card cancellation safeguard passed: no active dispatches or receipt history."
+        });
+      };
+      jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
+      worksRequest.onsuccess = () => { workRows = worksRequest.result || []; finish(); };
+      jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not load the Job Card."));
+      worksRequest.onerror = () => fail(worksRequest.error || new Error("Could not verify the linked dispatch history."));
+      transaction.oncomplete = () => {
+        resolve(true);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
+      };
+      transaction.onerror = () => reject(failure || transaction.error || new Error("Job Card cancellation could not be saved safely."));
+      transaction.onabort = () => reject(failure || transaction.error || new Error("Job Card cancellation was stopped. No partial changes were saved."));
+    });
+  }
+
   async function removeUnusedJobCard(jobCardId) {
     if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
     const db = await openDatabase();
@@ -981,7 +1046,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
