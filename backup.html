@@ -121,9 +121,8 @@ const existingSettings=existingIndex>=0?backup.stores.settings[existingIndex]:{i
 const updatedSettings={...existingSettings,lastManualBackupDownloadAt:stamp,updatedAt:stamp};
 if(existingIndex>=0)backup.stores.settings[existingIndex]=updatedSettings;else backup.stores.settings.push(updatedSettings);
 const json=JSON.stringify(backup);const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=fileName(new Date());document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
-await GarmentDB.save("settings",updatedSettings);
-await renderBackupReminder();
-showMessage("Backup download started. Please check your Downloads folder and copy the file somewhere safe.","ok");
+try{await GarmentDB.save("settings",updatedSettings);try{localStorage.removeItem("garmentProductionLastBackupDownload");}catch(storageError){}await renderBackupReminder();showMessage("Backup download started. Please check your Downloads folder and copy the file somewhere safe.","ok");}
+catch(saveError){showMessage("Your backup download was started, but the reminder date could not be saved in app settings: "+saveError.message,"error");}
 }
 catch(error){showMessage("Backup could not be created: "+error.message,"error");}
 finally{button.disabled=false;button.textContent="Download complete backup";}
