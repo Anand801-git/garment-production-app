@@ -441,17 +441,19 @@ const card=node("article","item"),top=node("div","item-top"),info=node("div");
 info.append(node("strong","",v.name),node("div","meta",(v.ownerName||"Owner name not added")+" · "+(v.active===false?"Inactive":"Active")));
 top.append(info);const actions=node("div","actions");
 const edit=node("button","secondary","Edit");edit.type="button";edit.addEventListener("click",()=>editVendor(v));actions.append(edit);
-const used=state.workOrders.some(w=>w.vendorId===v.id);
+const usedInDispatches=state.workOrders.some(w=>w.vendorId===v.id);
+const usedInPurchases=state.purchases.some(p=>p.vendorId===v.id);
+const used=usedInDispatches||usedInPurchases;
 if(used){
 const toggle=node("button",v.active===false?"secondary":"danger",v.active===false?"Reactivate":"Deactivate");toggle.type="button";
 toggle.addEventListener("click",async()=>{
 const action=v.active===false?"reactivate":"deactivate";
-if(!confirm((action==="deactivate"?"Deactivate":"Reactivate")+" vendor "+v.name+"? Existing dispatch and Job Card history will be retained."))return;
+if(!confirm((action==="deactivate"?"Deactivate":"Reactivate")+" vendor "+v.name+"? Existing purchase, dispatch and Job Card history will be retained."))return;
 try{await GarmentDB.save("vendors",{...v,active:action==="reactivate",updatedAt:new Date().toISOString()});await refresh();message("Vendor "+action+"d. Historical records are retained.","ok");}catch(err){message("Could not update vendor: "+err.message,"error");}
 });actions.append(toggle);
 }else{
 const del=node("button","danger","Delete");del.type="button";del.addEventListener("click",async()=>{
-if(!confirm("Permanently delete vendor "+v.name+"? This vendor has no dispatch history."))return;
+if(!confirm("Permanently delete vendor "+v.name+"? This vendor has no purchase or dispatch history."))return;
 try{await GarmentDB.remove("vendors",v.id);await refresh();message("Vendor deleted.","ok");}catch(err){message("Could not delete vendor: "+err.message,"error");}
 });actions.append(del);
 }
