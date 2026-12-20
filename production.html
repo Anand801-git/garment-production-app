@@ -723,7 +723,16 @@ receiptCard.append(node("strong","","Receipt "+(i+1)+" · "+r.receiptDate));
 receiptCard.append(node("div","meta","Received: "+r.receivedPieces+" · Accepted: "+r.acceptedPieces+" · Rejected: "+r.rejectedPieces+(r.billNumber?" · BN: "+r.billNumber:"")));
 const status=node("div","meta","Design quality review: "+(r.qualityStatus||"Pending review"));receiptCard.append(status);
 if(r.notes)receiptCard.append(node("div","meta",r.notes));
-if((r.correctionHistory||[]).length)receiptCard.append(node("div","meta","Corrections recorded: "+r.correctionHistory.length+" · Latest: "+new Date(r.correctionHistory[r.correctionHistory.length-1].correctedAt).toLocaleString()));
+if((r.correctionHistory||[]).length){
+const correctionHistoryBox=node("div","meta","Receipt correction history");
+r.correctionHistory.forEach((entry,index)=>{
+const before=entry.previous||{},after=entry.corrected||{};
+correctionHistoryBox.append(node("div","meta","Correction "+(index+1)+" · "+new Date(entry.correctedAt).toLocaleString()+" · Reason: "+(entry.reason||"Not recorded")));
+correctionHistoryBox.append(node("div","meta","Previous: "+before.receiptDate+" · Received "+before.receivedPieces+" · Accepted "+before.acceptedPieces+" · Rejected "+before.rejectedPieces+" · Bill "+(before.billNumber||"—")));
+correctionHistoryBox.append(node("div","meta","Corrected: "+after.receiptDate+" · Received "+after.receivedPieces+" · Accepted "+after.acceptedPieces+" · Rejected "+after.rejectedPieces+" · Bill "+(after.billNumber||"—")));
+});
+receiptCard.append(correctionHistoryBox);
+}
 const correctButton=node("button","secondary","Correct receipt");correctButton.type="button";correctButton.style.marginTop="8px";
 correctButton.addEventListener("click",()=>{
 if(receiptCard.querySelector(".receipt-correction-form"))return;
