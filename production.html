@@ -723,6 +723,50 @@ receiptCard.append(node("strong","","Receipt "+(i+1)+" · "+r.receiptDate));
 receiptCard.append(node("div","meta","Received: "+r.receivedPieces+" · Accepted: "+r.acceptedPieces+" · Rejected: "+r.rejectedPieces+(r.billNumber?" · BN: "+r.billNumber:"")));
 const status=node("div","meta","Design quality review: "+(r.qualityStatus||"Pending review"));receiptCard.append(status);
 if(r.notes)receiptCard.append(node("div","meta",r.notes));
+if((r.correctionHistory||[]).length)receiptCard.append(node("div","meta","Corrections recorded: "+r.correctionHistory.length+" · Latest: "+new Date(r.correctionHistory[r.correctionHistory.length-1].correctedAt).toLocaleString()));
+const correctButton=node("button","secondary","Correct receipt");correctButton.type="button";correctButton.style.marginTop="8px";
+correctButton.addEventListener("click",()=>{
+if(receiptCard.querySelector(".receipt-correction-form"))return;
+const correctionForm=node("form","receipt-correction-form");correctionForm.style.marginTop="10px";correctionForm.style.padding="12px";correctionForm.style.background="#fff";correctionForm.style.border="1px solid #dce5e9";correctionForm.style.borderRadius="9px";
+const correctionGrid=node("div","grid");
+function correctionField(label,type,name,value){
+const wrap=node("div","field");wrap.append(node("label","",label));
+const input=node("input");input.type=type;input.name=name;input.value=value??"";
+if(type==="number"){input.min="0";input.step="1";}
+input.required=name!=="billNumber";
+wrap.append(input);correctionGrid.append(wrap);return input;
+}
+correctionField("Receipt date *","date","receiptDate",r.receiptDate||today());
+const receivedInput=correctionField("Received PCS *","number","receivedPieces",r.receivedPieces||0);
+const acceptedInput=correctionField("Accepted PCS *","number","acceptedPieces",r.acceptedPieces||0);
+const rejectedInput=correctionField("Rejected PCS *","number","rejectedPieces",r.rejectedPieces||0);
+const linkedRework=!!(!w.isRework&&r.reworkDispatchId);
+if(linkedRework){
+[receivedInput,acceptedInput,rejectedInput].forEach(input=>input.disabled=true);
+correctionForm.append(node("p","small","Quantities are locked because this receipt already has a linked rework challan. Resolve that rework history before changing quantities."));
+}
+correctionField("Bill number","text","billNumber",r.billNumber||"");
+correctionForm.append(correctionGrid);
+const notesWrap=node("div","field");notesWrap.append(node("label","","Receipt notes"));const notesInput=node("textarea");notesInput.name="notes";notesInput.maxLength=1000;notesInput.value=r.notes||"";notesWrap.append(notesInput);correctionForm.append(notesWrap);
+const reasonWrap=node("div","field");reasonWrap.append(node("label","","Reason for correction *"));const reasonInput=node("textarea");reasonInput.name="reason";reasonInput.required=true;reasonInput.maxLength=1000;reasonInput.placeholder="Explain why this receipt is being corrected.";reasonWrap.append(reasonInput);correctionForm.append(reasonWrap);
+const hint=node("p","small","The original receipt values will remain in its correction history. Receipts cannot be permanently deleted.");correctionForm.append(hint);
+const correctionActions=node("div","actions");const saveCorrection=node("button","","Save receipt correction");saveCorrection.type="submit";const cancelCorrection=node("button","secondary","Cancel");cancelCorrection.type="button";cancelCorrection.addEventListener("click",()=>correctionForm.remove());correctionActions.append(saveCorrection,cancelCorrection);correctionForm.append(correctionActions);
+correctionForm.addEventListener("submit",async event=>{
+event.preventDefault();
+const correctedReceived=linkedRework?Number(r.receivedPieces):Number(receivedInput.value);
+const correctedAccepted=linkedRework?Number(r.acceptedPieces):Number(acceptedInput.value);
+const correctedRejected=linkedRework?Number(r.rejectedPieces):Number(rejectedInput.value);
+if(!Number.isSafeInteger(correctedReceived)||!Number.isSafeInteger(correctedAccepted)||!Number.isSafeInteger(correctedRejected)||correctedReceived<1||correctedAccepted<0||correctedRejected<0||correctedAccepted+correctedRejected!==correctedReceived){message("Received, accepted and rejected quantities must be whole PCS, and accepted plus rejected must equal received.","error");return;}
+const correctionReason=reasonInput.value.trim();if(!correctionReason){message("Enter the reason for this correction.","error");return;}
+if(!confirm("Save this receipt correction? The original values and your reason will be preserved in the correction history."))return;
+try{
+await GarmentDB.correctWorkOrderReceipt(w.id,r.id,{receiptDate:correctionForm.elements.receiptDate.value,receivedPieces:correctedReceived,acceptedPieces:correctedAccepted,rejectedPieces:correctedRejected,billNumber:correctionForm.elements.billNumber.value,notes:notesInput.value},correctionReason);
+await refresh();message("Receipt corrected. Previous values and the reason were preserved in history.","ok");
+}catch(err){message("Could not correct receipt: "+err.message,"error");}
+});
+receiptCard.append(correctionForm);
+});
+receiptCard.append(correctButton);
 if(r.reworkDispatchId){
 const linked=state.workOrders.find(item=>item.id===r.reworkDispatchId);
 const returned=(linked?.receipts||[]).reduce((sum,item)=>sum+Number(item.receivedPieces||0),0);
