@@ -120,6 +120,7 @@
     const saveButton = document.getElementById("saveButton");
     const cancelButton = document.getElementById("cancelButton");
     let editingId = null;
+    let materialsWithHistory = new Set();
 
     const unitSelect = document.getElementById("unit");
     const categorySelect = document.getElementById("category");
@@ -179,6 +180,8 @@
       document.getElementById("formTitle").textContent = "Add material";
       saveButton.textContent = "Save material";
       cancelButton.classList.remove("visible");
+      categorySelect.disabled = false;
+      unitSelect.disabled = false;
     }
 
     cancelButton.addEventListener("click", () => {
@@ -188,7 +191,15 @@
 
     async function loadMaterials() {
       try {
-        const allMaterials = await window.GarmentDB.getAll("materials");
+        const [allMaterials, purchases, stockMovements] = await Promise.all([
+          window.GarmentDB.getAll("materials"),
+          window.GarmentDB.getAll("purchases"),
+          window.GarmentDB.getAll("stockMovements")
+        ]);
+        materialsWithHistory = new Set([
+          ...purchases.map(item => item.materialId),
+          ...stockMovements.map(item => item.materialId)
+        ].filter(Boolean).map(String));
         const materials = allMaterials.filter(item => !item.archived).sort((a, b) => (a.materialName || "").localeCompare(b.materialName || ""));
         list.replaceChildren();
 
@@ -213,12 +224,17 @@
             form.materialName.value = item.materialName;
             form.category.value = item.category;
             updateUnitOptions(item.unit || "metre");
+            const hasHistory = materialsWithHistory.has(String(item.id));
+            categorySelect.disabled = hasHistory;
+            unitSelect.disabled = hasHistory;
             form.minimumQuantity.value = item.minimumQuantity;
             form.notes.value = item.notes || "";
             document.getElementById("formTitle").textContent = "Edit material";
             saveButton.textContent = "Update material";
             cancelButton.classList.add("visible");
-            showMessage("Editing " + item.materialName + ". Save your changes when ready.", "ok");
+            showMessage(hasHistory
+              ? "Editing " + item.materialName + ". Category and unit are locked because this material has purchase or stock history. You can still change its name and notes."
+              : "Editing " + item.materialName + ". Save your changes when ready.", "ok");
             form.scrollIntoView({ behavior: "smooth", block: "start" });
           });
           const remove = makeText("button", "delete", "Delete");
@@ -262,6 +278,20 @@
       }
 
       const oldRecord = editingId ? await window.GarmentDB.get("materials", editingId) : null;
+      if (editingId && oldRecord) {
+        const [purchases, stockMovements] = await Promise.all([
+          window.GarmentDB.getAll("purchases"),
+          window.GarmentDB.getAll("stockMovements")
+        ]);
+        const hasHistory = purchases.some(item => String(item.materialId) === String(editingId)) ||
+          stockMovements.some(item => String(item.materialId) === String(editingId));
+        if (hasHistory && (form.category.value !== oldRecord.category || unitSelect.value !== oldRecord.unit)) {
+          showMessage("Category and unit cannot be changed because this material has purchase or stock history. Create a new material for a different category or unit.", "error");
+          categorySelect.disabled = true;
+          unitSelect.disabled = true;
+          return;
+        }
+      }
       const now = new Date().toISOString();
       const record = {
         id: editingId || (crypto.randomUUID ? crypto.randomUUID() : "mat-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
