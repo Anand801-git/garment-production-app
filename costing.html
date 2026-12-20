@@ -68,7 +68,9 @@ function safeNumber(value){const n=Number(value||0);return Number.isFinite(n)&&n
 function sum(list,fn){return list.reduce((total,item)=>total+safeNumber(fn(item)),0);}
 function getApprovedAccepted(work){return sum((work.receipts||[]).filter(r=>r.qualityStatus==="Approved"),r=>r.acceptedPieces);}
 function readExtraHeads(){return {dupJob:safeNumber($("dupJobCost").value),dupLace:safeNumber($("dupLaceCost").value),dupDmd:safeNumber($("dupDmdCost").value),other:safeNumber($("otherCost").value)};}
-function populateExtraHeads(jobId){const saved=snapshots.find(s=>s.jobCardId===jobId)?.extraHeads||{};$("dupJobCost").value=String(saved.dupJob||0);$("dupLaceCost").value=String(saved.dupLace||0);$("dupDmdCost").value=String(saved.dupDmd||0);$("otherCost").value=String(saved.other||0);$("reviewNotes").value=snapshots.find(s=>s.jobCardId===jobId)?.reviewNotes||"";}
+function currentSnapshot(jobId){return snapshots.filter(s=>s.jobCardId===jobId&&s.isCurrent!==false).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1)||(b.updatedAt||"").localeCompare(a.updatedAt||""))[0]||snapshots.filter(s=>s.jobCardId===jobId).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1))[0]||null;}
+function latestApprovedSnapshots(list){const latest=new Map();list.filter(s=>s.status==="approved").forEach(s=>{const old=latest.get(s.jobCardId);if(!old||(Number(s.version)||1)>(Number(old.version)||1)||((Number(s.version)||1)===(Number(old.version)||1)&&(s.approvedAt||s.updatedAt||"")>(old.approvedAt||old.updatedAt||"")))latest.set(s.jobCardId,s);});return [...latest.values()];}
+function populateExtraHeads(jobId){const record=currentSnapshot(jobId);const saved=record?.extraHeads||{};$("dupJobCost").value=String(saved.dupJob||0);$("dupLaceCost").value=String(saved.dupLace||0);$("dupDmdCost").value=String(saved.dupDmd||0);$("otherCost").value=String(saved.other||0);$("reviewNotes").value=record?.reviewNotes||"";}
 function calculate(job){
 const linkedAllocations=allocations.filter(a=>a.jobCardId===job.id);const linkedPurchases=purchases.filter(p=>p.jobCardId===job.id);
 const linkedWork=workOrders.filter(w=>w.jobCardId===job.id);
@@ -143,12 +145,12 @@ const box=$("savedList");box.replaceChildren();
 if(!snapshots.length){box.textContent="No costing snapshots saved yet.";return;}
 snapshots.sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).forEach(s=>{
 const item=document.createElement("div");item.className="item";
-const title=document.createElement("strong");title.textContent=s.jobCardNumber+" · "+s.designName;item.append(title);
-const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: "+(s.status==="approved"?"Approved":"Pending review")+" · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);const status=document.createElement("div");status.className="meta";status.textContent=s.status==="approved"?"Approved on "+new Date(s.approvedAt||s.updatedAt).toLocaleDateString():s.status==="needs_changes"?"Returned for correction — editable": "Draft — awaiting review";item.append(status);box.append(item);
+const title=document.createElement("strong");title.textContent=s.jobCardNumber+" · "+s.designName+" · Version "+(s.version||1);item.append(title);
+const meta=document.createElement("div");meta.className="meta";meta.textContent="Cost per accepted suit: "+money(s.costPerAccepted)+" · Accepted: "+s.acceptedPieces+" · Status: "+(s.status==="approved"?"Approved":s.status==="needs_changes"?"Returned for correction":"Draft")+" · Saved: "+new Date(s.updatedAt||s.savedAt).toLocaleDateString();item.append(meta);const status=document.createElement("div");status.className="meta";status.textContent=s.status==="approved"?(s.isCurrent===false?"Historical approved version · Superseded by Version "+(snapshots.find(x=>x.id===s.supersededBy)?.version||"a later version"):"Current approved version · Approved on "+new Date(s.approvedAt||s.updatedAt).toLocaleDateString()):s.status==="needs_changes"?"Returned for correction — editable":"Draft — awaiting review";item.append(status);box.append(item);
 });
 }
 function renderHistory(job){
-const prior=snapshots.filter(s=>s.designId===job.designId&&s.jobCardId!==job.id&&s.status==="approved"&&Number(s.costPerAccepted)>0);
+const prior=latestApprovedSnapshots(snapshots).filter(s=>s.designId===job.designId&&s.jobCardId!==job.id&&Number(s.costPerAccepted)>0);
 if(!prior.length){$("historySummary").textContent="No earlier saved costing snapshots for this design.";return;}
 const values=prior.map(s=>Number(s.costPerAccepted));
 $("historySummary").textContent="Average: "+money(values.reduce((a,b)=>a+b,0)/values.length)+" · Lowest: "+money(Math.min(...values))+" · Highest: "+money(Math.max(...values))+" ("+values.length+" earlier lots)";
@@ -198,7 +200,7 @@ rows.forEach(row=>{const tr=document.createElement("tr");row.forEach((value,inde
 $("rejectionNote").textContent="Final rejected suit quantity: "+c.rejectedPieces+". Rework returns are accepted automatically; failed or unreturned pieces remain rejected. When the same suit has rejected components in more than one process, the costing uses the highest component rejection count rather than adding component counts.";
 $("rejectionLoss").textContent="Material loss: "+money(c.materialRejectionLoss)+" (absorbed into accepted suits) · Job-work rejection loss: "+money(c.jobWorkRejectionLoss)+" (separate). Rework returns do not create an extra job-work charge.";
 renderHistory(job);
-const existing=snapshots.find(s=>s.jobCardId===job.id);
+const existing=currentSnapshot(job.id);
 $("saveCosting").disabled=!(c.acceptedPieces>0)||c.hasUnresolvedPurchaseIssues||c.hasPendingZirconApproval||existing?.status==="approved";
 if(existing?.status==="approved")showMessage("This costing is approved and locked. Contact the reviewer before changing it.","ok");
 }
@@ -222,9 +224,9 @@ if(!current||current.acceptedPieces<1)return;
 if(current.hasUnresolvedPurchaseIssues){showMessage("Resolve missing or insufficient component purchases before saving costing for review.","error");return;}
 if(current.hasPendingZirconApproval){showMessage("Complete compulsory separate-vendor Zircon design-scan approval before saving costing for review.","error");return;}
 const now=new Date().toISOString();
-const existing=snapshots.find(s=>s.jobCardId===current.jobCardId);
+const existing=currentSnapshot(current.jobCardId);
 if(existing?.status==="approved"){showMessage("Approved costing is locked and cannot be overwritten.","error");return;}
-const record={...current,id:"cost-"+current.jobCardId,status:"draft",reviewNotes:$("reviewNotes").value.trim(),savedAt:existing?.savedAt||now,updatedAt:now};
+const nextVersion=Math.max(1,...snapshots.filter(s=>s.jobCardId===current.jobCardId).map(s=>Number(s.version)||1));const record={...current,id:existing?.id||"cost-"+current.jobCardId,version:existing?.version||nextVersion,isCurrent:true,status:"draft",reviewNotes:$("reviewNotes").value.trim(),savedAt:existing?.savedAt||now,updatedAt:now};
 try{await GarmentDB.save("costing",record);snapshots=await GarmentDB.getAll("costing");renderSaved();showMessage("Costing snapshot saved as Draft for review. No approval was given.","ok");}
 catch(error){showMessage("Could not save costing snapshot: "+error.message,"error");}
 });
