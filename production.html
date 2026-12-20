@@ -36,7 +36,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <main class="wrap">
 <a class="back" href="./">← Back to dashboard</a>
 <section class="intro"><h2>Production workspace</h2><p>Start by saving a design and its component recipe, then register vendors and create a new Job Card for each production lot.</p></section>
-<div class="notice"><strong>Stage 1 of 3:</strong> This update sets up designs, vendors and Job Cards. Dispatch/receipt tracking and costing will be added in the next stages. Your older production entries remain available below.</div>
+<div class="notice"><strong>Production workflow:</strong> Save designs and vendors, create Job Cards, then track component dispatches, processing, receipts and costing in one connected workspace. Older production entries remain available below.</div>
 <div class="summary"><div class="stat"><span>Saved designs</span><strong id="designCount">0</strong></div><div class="stat"><span>Registered vendors</span><strong id="vendorCount">0</strong></div><div class="stat"><span>Job Cards</span><strong id="jobCount">0</strong></div></div>
 <nav class="tabs" aria-label="Production workspace sections">
 <button class="tab active" data-tab="designs">Design Library</button><button class="tab" data-tab="vendors">Vendor Register</button><button class="tab" data-tab="production">Production &amp; Job Cards</button><button class="tab" data-tab="legacy">Older Entries</button>
@@ -292,7 +292,7 @@ if(!active.length)$("jobOverview").append(node("p","empty","No active Job Cards.
 const groups=[{key:"not-started",title:"Not Started",jobs:[]},{key:"in-production",title:"In Production",jobs:[]},{key:"partially-completed",title:"Partially Completed",jobs:[]}];
 function jobMetrics(job){
 const components=(job.components||[]).filter(c=>!c.optional);let vendorPending=0,received=0;
-components.forEach((component)=>{const index=(job.components||[]).indexOf(component);const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===index).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));const latestProcess=works.length?String(works[works.length-1].process||"").trim().toLowerCase():"";const latest=works.filter(w=>String(w.process||"").trim().toLowerCase()===latestProcess);const sent=latest.reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const returned=latest.reduce((sum,w)=>sum+(w.receipts||[]).reduce((s,r)=>s+Number(r.receivedPieces||0),0),0);vendorPending+=Math.max(0,sent-returned);received+=acceptedForComponent(job,index);});
+components.forEach((component)=>{const index=(job.components||[]).indexOf(component);const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===index).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));const latestProcess=works.length?String(works[works.length-1].process||"").trim().toLowerCase():"";const latest=works.filter(w=>String(w.process||"").trim().toLowerCase()===latestProcess);const sent=latest.reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const returned=latest.reduce((sum,w)=>sum+(w.receipts||[]).reduce((s,r)=>s+Number(r.receivedPieces||0),0),0);vendorPending+=Math.max(0,sent-returned);received+=returned;});
 const planned=Number(job.plannedPieces)||0;const withVendors=Math.min(planned,vendorPending);const receivedBack=Math.min(planned,received);const atFactory=Math.max(0,planned-withVendors-receivedBack);
 return {planned,atFactory,withVendors,receivedBack};
 }
@@ -300,7 +300,7 @@ function activeGroup(job){const metrics=jobMetrics(job);if(!(job.components||[])
 active.forEach(job=>groups.find(g=>g.key===activeGroup(job)).jobs.push(job));
 groups.forEach(group=>{const wrap=node("section","overview-group");wrap.append(node("h4","",group.title+" · "+group.jobs.length));const listNode=node("div","list");if(!group.jobs.length)listNode.append(node("p","empty","No Job Cards in this group."));group.jobs.forEach(job=>listNode.append(makeJobDashboardCard(job,jobMetrics(job))));wrap.append(listNode);$("jobOverview").append(wrap);});
 completed.forEach(job=>$("completedJobCards").append(makeJobDashboardCard(job,jobMetrics(job))));
-cancelled.forEach(job=>$("cancelledJobOverview").append(makeJobDashboardCard(job,jobMetrics(job))));
+if(cancelled.length){$("cancelledJobOverview").append(node("h4","","Cancelled / Archived"));cancelled.forEach(job=>$("cancelledJobOverview").append(makeJobDashboardCard(job,jobMetrics(job))));}
 list.forEach(j=>{
 const card=node("article","item");const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",j.jobCardNumber+" · "+j.designName),node("div","meta",safeDate(j.jobDate)+" · "+j.designCategory));
