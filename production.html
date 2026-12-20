@@ -24,7 +24,7 @@ button.secondary{background:#edf3f6;color:#245d79}button.danger{background:#fff0
 button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap}
 .form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:5px}.message{display:none;padding:11px;border-radius:8px;margin:0 0 13px;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
 .component-row{display:grid;grid-template-columns:1fr 1fr .8fr auto;gap:8px;align-items:end;padding:10px;background:#f7f9fa;border-radius:9px;margin-bottom:8px}.component-row .custom-entry{margin-top:6px}.component-row .custom-entry.hidden{display:none}
-.component-row .field{margin:0}.component-row label{font-size:10px}.component-row button{padding:10px}
+.production-tabs{margin:0 0 14px}.production-view{display:block}.production-view.hidden{display:none}.overview-groups{display:grid;gap:14px}.overview-group{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fbfcfd}.overview-group h4{margin:0 0 10px;font-size:14px}.job-dashboard-card{border:1px solid var(--line);border-radius:12px;padding:14px;background:white;cursor:pointer;transition:box-shadow .15s,border-color .15s}.job-dashboard-card:hover{border-color:#9ab9bc;box-shadow:0 4px 14px #142b3b10}.job-dashboard-card .job-card-title{font-size:14px;font-weight:bold}.job-dashboard-card .job-card-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.job-dashboard-card .metric{background:#f4f7f8;border-radius:8px;padding:8px}.job-dashboard-card .metric strong{display:block;font-size:15px;color:var(--navy)}.job-dashboard-card .metric span{font-size:10px;color:var(--muted)}.detail-back{margin:0 0 14px}.detail-card{border:0;padding:0;box-shadow:none}.detail-card>.item{margin-top:12px}@media(max-width:650px){.job-dashboard-card .job-card-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}.component-row .field{margin:0}.component-row label{font-size:10px}.component-row button{padding:10px}
 .list{display:grid;gap:9px}.job-allocation-row,.job-dispatch-row{background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px}.job-allocation-row .grid,.job-dispatch-row .grid{margin-top:8px}.job-allocation-row .field,.job-dispatch-row .field{margin-bottom:8px}.job-balance{font-size:12px;color:#315d63;font-weight:bold;margin-top:5px}.item{border:1px solid var(--line);border-radius:10px;padding:13px}.item-top{display:flex;justify-content:space-between;gap:10px;align-items:start}.item strong{font-size:14px}.meta{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.5}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.chip{background:#f0f4f6;border-radius:20px;padding:5px 8px;font-size:10px;color:#526573}
 .empty{font-size:13px;color:var(--muted);padding:12px 0}.hidden{display:none!important}.small{font-size:11px;color:var(--muted);line-height:1.5}
 .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:17px 0}.stat{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}.stat span{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.stat strong{font-size:21px;color:var(--navy)}
@@ -38,12 +38,15 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <section class="intro"><h2>Production workspace</h2><p>Start by saving a design and its component recipe, then register vendors and create a new Job Card for each production lot.</p></section>
 <div class="notice"><strong>Stage 1 of 3:</strong> This update sets up designs, vendors and Job Cards. Dispatch/receipt tracking and costing will be added in the next stages. Your older production entries remain available below.</div>
 <div class="summary"><div class="stat"><span>Saved designs</span><strong id="designCount">0</strong></div><div class="stat"><span>Registered vendors</span><strong id="vendorCount">0</strong></div><div class="stat"><span>Job Cards</span><strong id="jobCount">0</strong></div></div>
-<nav class="tabs" aria-label="Production sections">
-<button class="tab active" data-tab="jobs">Job Cards</button><button class="tab" data-tab="tracking">Component Tracking</button><button class="tab" data-tab="designs">Design Library</button><button class="tab" data-tab="vendors">Vendor Register</button><button class="tab" data-tab="legacy">Older Entries</button>
+<nav class="tabs" aria-label="Production workspace sections">
+<button class="tab active" data-tab="designs">Design Library</button><button class="tab" data-tab="vendors">Vendor Register</button><button class="tab" data-tab="production">Production &amp; Job Cards</button><button class="tab" data-tab="legacy">Older Entries</button>
 </nav>
 <div id="message" class="message" role="status" aria-live="polite"></div>
 
-<section id="jobs" class="tab-panel">
+<section id="production" class="tab-panel hidden">
+<div class="tabs production-tabs" aria-label="Production sections"><button class="tab active" data-production-view="overview">Production Overview</button><button class="tab" data-production-view="jobs">Job Cards</button><button class="tab" data-production-view="movement">Component Movement</button></div>
+<section id="production-overview" class="production-view"> <div class="panel"><div class="item-top"><div><h3>Active Production</h3><p class="small">Job Cards grouped by their current production status. Select a card to open its complete history.</p></div><button type="button" class="secondary" id="showCompletedJobs">Completed Job Cards</button></div><div id="jobOverview" class="list"><p class="empty">Loading Job Cards…</p></div><div id="completedJobOverview" class="overview-groups hidden"><h4>Completed Job Cards</h4><div id="completedJobCards" class="list"></div></div><div id="cancelledJobOverview" class="list"></div></div></section>
+<section id="production-jobs" class="production-view hidden">
 <div class="panel">
 <h3>Create a new Job Card</h3>
 <form id="jobForm">
@@ -61,17 +64,16 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <p class="small">A new Job Card should be created for every production lot, even when you repeat an existing design. The component recipe is copied into the Job Card so later design edits do not change old lots.</p>
 </form>
 </div>
-<div class="panel"><h3>Saved Job Cards</h3><div id="jobList" class="list"><p class="empty">Loading Job Cards…</p></div></div>
+<div class="panel"><h3>Job Card Details</h3><div id="jobDetailView" class="hidden"><button type="button" class="secondary" id="backToJobOverview">← Back to Production Overview</button><div id="jobDetailContent" class="list"></div></div><p id="jobDetailPlaceholder" class="empty">Select a Job Card from Production Overview to view its full details.</p></div>
 </section>
-
-<section id="tracking" class="tab-panel hidden">
+<section id="production-movement" class="production-view hidden">
 <div class="panel">
-<h3>Record component dispatch</h3>
+<h3>Component Movement &amp; Dispatch</h3>
 <p class="small">Create one dispatch record for each component sent to a vendor. Use a separate record for a later dispatch or a different work stage.</p>
 <form id="dispatchForm">
 <div class="grid">
 <div class="field"><label for="dispatchJob">Job Card *</label><select id="dispatchJob" required><option value="">Select Job Card</option></select></div>
-<div id="newLotFields" class="item" style="grid-column:1/-1;background:#f8fafb" hidden><strong>Create Job Card with this first challan</strong><div class="grid" style="margin-top:10px"><div class="field"><label for="firstJobDate">Job Card date *</label><input id="firstJobDate" type="date"></div><div class="field"><label for="firstJobNumber">Job Card number *</label><input id="firstJobNumber" maxlength="40" placeholder="e.g. JC-001"></div><div class="field"><label for="firstJobDesign">Design *</label><select id="firstJobDesign"><option value="">Select saved design</option></select></div><div class="field"><label for="firstJobPlanned">Planned quantity (pieces) *</label><input id="firstJobPlanned" type="number" min="1" step="1"></div></div><div class="field"><label for="firstJobNotes">Job Card notes</label><textarea id="firstJobNotes" maxlength="1500"></textarea></div><div class="meta" id="firstJobRecipe">Choose a design to see its saved component recipe.</div></div><div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
+<div id="newLotFields" class="item hidden" style="grid-column:1/-1;background:#f8fafb" hidden><strong>Create Job Card with this first challan</strong><div class="grid" style="margin-top:10px"><div class="field"><label for="firstJobDate">Job Card date *</label><input id="firstJobDate" type="date"></div><div class="field"><label for="firstJobNumber">Job Card number *</label><input id="firstJobNumber" maxlength="40" placeholder="e.g. JC-001"></div><div class="field"><label for="firstJobDesign">Design *</label><select id="firstJobDesign"><option value="">Select saved design</option></select></div><div class="field"><label for="firstJobPlanned">Planned quantity (pieces) *</label><input id="firstJobPlanned" type="number" min="1" step="1"></div></div><div class="field"><label for="firstJobNotes">Job Card notes</label><textarea id="firstJobNotes" maxlength="1500"></textarea></div><div class="meta" id="firstJobRecipe">Choose a design to see its saved component recipe.</div></div><div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
 <div class="field"><label for="dispatchProcess">Work stage / process *</label><input id="dispatchProcess" list="processSuggestions" maxlength="80" required placeholder="e.g. Embroidery, Zircon, Lace"><datalist id="processSuggestions"><option value="Embroidery"><option value="Zircon"><option value="Handwork"><option value="Dupatta lace + cutting"><option value="Dupatta lace"><option value="Cutting"><option value="Stitching"><option value="DMD"></datalist></div>
 <div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
@@ -94,8 +96,9 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 </div>
 <div class="panel"><h3>Component dispatches and receipts</h3><div id="workOrderList" class="list"><p class="empty">Loading dispatches…</p></div></div>
 </section>
+</section>
 
-<section id="designs" class="tab-panel hidden">
+<section id="designs" class="tab-panel">
 <div class="panel">
 <h3 id="designFormTitle">Add a design</h3>
 <form id="designForm">
@@ -147,8 +150,12 @@ $("jobDate").value=today();$("dispatchDate").value=today();$("firstJobDate").val
 function message(text,type){$("message").textContent=text;$("message").className="message show "+type;window.scrollTo({top:0,behavior:"smooth"});}
 function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
 function safeDate(v){return v||"Date not set";}
-function showTab(name){document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
-document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function showTab(name){document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("hidden",p.id!==name));}
+document.querySelectorAll(".tabs[aria-label='Production workspace sections'] .tab").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
+function showProductionView(name){document.querySelectorAll("[data-production-view]").forEach(b=>b.classList.toggle("active",b.dataset.productionView===name));document.querySelectorAll(".production-view").forEach(p=>p.classList.toggle("hidden",p.id!=="production-"+(name==="movement"?"movement":name)));if(name==="overview")renderJobs();}
+document.querySelectorAll("[data-production-view]").forEach(b=>b.addEventListener("click",()=>showProductionView(b.dataset.productionView)));
+$("showCompletedJobs").addEventListener("click",()=>{const area=$("completedJobOverview");if(area){area.classList.toggle("hidden");$("showCompletedJobs").textContent=area.classList.contains("hidden")?"Completed Job Cards":"Hide Completed Job Cards";}});
+$("backToJobOverview").addEventListener("click",()=>{ $("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");showProductionView("overview");});
 function uniqueNames(values){return [...new Set(values.map(v=>(v||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));}
 function makeRecipeSelect(label,name,options,currentValue,customLabel){
 const wrap=node("div","field");wrap.append(node("label","",label));
@@ -264,10 +271,36 @@ const required=(job.components||[]).map((component,index)=>({component,index,acc
 if(!required.length)return 0;
 return Math.min(Number(job.plannedPieces)||0,...required.map(x=>x.accepted));
 }
+function makeJobDashboardCard(job,metrics){
+const card=node("article","job-dashboard-card"),top=node("div","item-top"),info=node("div");
+info.append(node("div","job-card-title",job.jobCardNumber+" · "+job.designName),node("div","meta",safeDate(job.jobDate)+" · "+(job.designCategory||"")));
+const status=job.status==="completed"?"Completed":job.status==="cancelled"?"Cancelled":activeGroup(job)==="not-started"?"Not Started":activeGroup(job)==="in-production"?"In Production":"Partially Completed";
+top.append(info,node("span","chip",status));card.append(top);
+const grid=node("div","job-card-metrics");
+[["Planned",metrics.planned],["At factory",metrics.atFactory],["With vendors",metrics.withVendors],["Received back",metrics.receivedBack]].forEach(([label,value])=>{const item=node("div","metric");item.append(node("strong","",String(value)),node("span","",label+" (PCS)"));grid.append(item);});
+card.append(grid);card.append(node("div","meta","Click to open complete Job Card history →"));
+card.addEventListener("click",()=>{document.querySelectorAll("[data-job-detail-id]").forEach(el=>el.classList.toggle("hidden",el.dataset.jobDetailId!==job.id));$("jobDetailPlaceholder").classList.add("hidden");$("jobDetailView").classList.remove("hidden");showProductionView("jobs");});
+return card;
+}
 function renderJobs(){
-$("jobCount").textContent=state.jobs.length;$("jobList").replaceChildren();
+$("jobCount").textContent=state.jobs.length;$("jobOverview").replaceChildren();$("completedJobCards").replaceChildren();$("cancelledJobOverview").replaceChildren();$("jobDetailContent").replaceChildren();$("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");
 const list=[...state.jobs].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));
-if(!list.length)$("jobList").append(node("p","empty","No Job Cards created yet."));
+const active=list.filter(j=>j.status!=="completed"&&j.status!=="cancelled");
+const completed=list.filter(j=>j.status==="completed");
+const cancelled=list.filter(j=>j.status==="cancelled");
+if(!active.length)$("jobOverview").append(node("p","empty","No active Job Cards. Create a Job Card to begin."));
+const groups=[{key:"not-started",title:"Not Started",jobs:[]},{key:"in-production",title:"In Production",jobs:[]},{key:"partially-completed",title:"Partially Completed",jobs:[]}];
+function jobMetrics(job){
+const components=(job.components||[]).filter(c=>!c.optional);let vendorPending=0,received=0;
+components.forEach((component)=>{const index=(job.components||[]).indexOf(component);const works=state.workOrders.filter(w=>w.jobCardId===job.id&&!w.isRework&&!w.cancelled&&Number(w.componentIndex)===index).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));const latestProcess=works.length?String(works[works.length-1].process||"").trim().toLowerCase():"";const latest=works.filter(w=>String(w.process||"").trim().toLowerCase()===latestProcess);const sent=latest.reduce((sum,w)=>sum+Number(w.sentPieces||0),0);const returned=latest.reduce((sum,w)=>sum+(w.receipts||[]).reduce((s,r)=>s+Number(r.receivedPieces||0),0),0);vendorPending+=Math.max(0,sent-returned);received+=acceptedForComponent(job,index);});
+const planned=Number(job.plannedPieces)||0;const withVendors=Math.min(planned,vendorPending);const receivedBack=Math.min(planned,received);const atFactory=Math.max(0,planned-withVendors-receivedBack);
+return {planned,atFactory,withVendors,receivedBack};
+}
+function activeGroup(job){const metrics=jobMetrics(job);if(!(job.components||[]).length||!state.workOrders.some(w=>w.jobCardId===job.id&&!w.cancelled&&!w.isRework))return "not-started";if(metrics.receivedBack>0)return "partially-completed";if(metrics.withVendors>0)return "in-production";return "partially-completed";}
+active.forEach(job=>groups.find(g=>g.key===activeGroup(job)).jobs.push(job));
+groups.forEach(group=>{const wrap=node("section","overview-group");wrap.append(node("h4","",group.title+" · "+group.jobs.length));const listNode=node("div","list");if(!group.jobs.length)listNode.append(node("p","empty","No Job Cards in this group."));group.jobs.forEach(job=>listNode.append(makeJobDashboardCard(job,jobMetrics(job))));wrap.append(listNode);$("jobOverview").append(wrap);});
+completed.forEach(job=>$("completedJobCards").append(makeJobDashboardCard(job,jobMetrics(job))));
+cancelled.forEach(job=>$("cancelledJobOverview").append(makeJobDashboardCard(job,jobMetrics(job))));
 list.forEach(j=>{
 const card=node("article","item");const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",j.jobCardNumber+" · "+j.designName),node("div","meta",safeDate(j.jobDate)+" · "+j.designCategory));
@@ -369,7 +402,7 @@ if(!confirm("Cancel this Job Card? It will remain in history and will not count 
 try{await GarmentDB.save("jobCards",{...j,status:"cancelled",cancelReason:why.trim(),cancelledAt:new Date().toISOString(),updatedAt:new Date().toISOString()});await refresh();message("Job Card cancelled and retained in history.","ok");}catch(err){message("Could not cancel Job Card: "+err.message,"error");}
 });card.append(cancel);
 }
-$("jobList").append(card);
+const back=node("button","secondary detail-back","← Back to Production Overview");back.type="button";back.addEventListener("click",()=>{$("jobDetailView").classList.add("hidden");$("jobDetailPlaceholder").classList.remove("hidden");showProductionView("overview");});card.insertBefore(back,card.firstChild);card.classList.add("detail-card");card.dataset.jobDetailId=j.id;card.classList.add("hidden");$("jobDetailContent").append(card);
 });
 }
 function renderVendors(){
@@ -403,14 +436,14 @@ function editVendor(v){state.editingVendor=v.id;$("vendorName").value=v.name;$("
 $("vendorCancel").addEventListener("click",resetVendor);
 $("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),phone:$("vendorPhone").value.trim(),workTypes:$("vendorWork").value.trim(),notes:$("vendorNotes").value.trim(),active:old?old.active!==false:true,createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!record.workTypes){message("Enter the vendor name and at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function populateDispatchChoices(){
-const jobSelect=$("dispatchJob");const oldJob=jobSelect.value;jobSelect.replaceChildren(new Option("Select Job Card",""),new Option("+ Create Job Card + first challan","__new__"));
+const jobSelect=$("dispatchJob");const oldJob=jobSelect.value;jobSelect.replaceChildren(new Option("Select Job Card",""));
 [...state.jobs].sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>jobSelect.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
-if(state.jobs.some(j=>j.id===oldJob))jobSelect.value=oldJob;else if(oldJob==="__new__")jobSelect.value=oldJob;
+if(state.jobs.some(j=>j.id===oldJob))jobSelect.value=oldJob;
 $("firstJobDesign").replaceChildren(new Option("Select saved design",""));state.designs.forEach(d=>$("firstJobDesign").add(new Option(d.name+" · "+d.category,d.id)));
 const vendorSelect=$("dispatchVendor");const oldVendor=vendorSelect.value;vendorSelect.replaceChildren(new Option("Select vendor",""));
 [...state.vendors].filter(v=>v.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendorSelect.add(new Option(v.name,v.id)));
 if(state.vendors.some(v=>v.id===oldVendor))vendorSelect.value=oldVendor;
-populateComponentChoices();$("newLotFields").hidden=jobSelect.value!=="__new__";renderPurchaseAllocationChoices();
+populateComponentChoices();$("newLotFields").hidden=true;renderPurchaseAllocationChoices();
 }
 function populateComponentChoices(){
 const select=$("dispatchComponent");const old=select.value;select.replaceChildren(new Option("Select component",""));
