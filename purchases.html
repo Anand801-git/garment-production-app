@@ -175,7 +175,7 @@ async function loadPurchases(){
     const consumed=linked.reduce((sum,a)=>sum+Number(a.consumedQuantity||0),0);
     const unallocated=Math.max(0,pieces-allocated),remaining=Math.max(0,allocated-consumed);
     card.append(text("strong","",first.materialName||"Material"),
-      text("small","",(first.purchaseDate||"")+" · Supplier: "+(first.supplierName||"—")),
+      text("small","",(first.purchaseNoteNumber||"Purchase note pending")+" · "+(first.purchaseDate||"")+" · Supplier: "+(first.supplierName||"—")),
       text("div","tags",pieces+" purchased PCS · "+allocated+" allocated · "+consumed+" consumed · "+unallocated+" unallocated · "+remaining+" allocated PCS remaining · "+money(group.reduce((sum,row)=>sum+Number(row.totalAmount||0),0))));
     group.forEach(row=>{
       const line=document.createElement("div");line.className="purchase-row";
@@ -184,6 +184,10 @@ async function loadPurchases(){
       const rowConsumed=rowAllocations.reduce((sum,a)=>sum+Number(a.consumedQuantity||0),0);
       const rowUnallocated=Math.max(0,Number(row.quantity||0)-rowAllocated),rowRemaining=Math.max(0,rowAllocated-rowConsumed);
       const detail=text("small","",(row.purchaseCategory==="Unallocated"?"Unallocated":canonicalPurchaseCategory(row.purchaseCategory)||"Unallocated")+": "+row.quantity+" purchased PCS · "+rowAllocated+" allocated · "+rowConsumed+" consumed · "+rowUnallocated+" unallocated · "+rowRemaining+" allocated PCS remaining · CUT "+(row.cutPerPiece||0)+" m · "+(row.vendorName||"No vendor")+(row.jobCardNumber?" · "+row.jobCardNumber:""));
+       const allocationDetails=document.createElement("div");allocationDetails.className="tags";
+       if(rowAllocations.length){rowAllocations.forEach(a=>allocationDetails.append(text("span","tag",(a.jobCardNumber||"Job Card")+" · "+a.allocatedQuantity+" PCS allocated · "+Number(a.consumedQuantity||0)+" consumed")));}
+       else allocationDetails.append(text("span","tag","No Job Card allocation yet"));
+
       const actions=document.createElement("div");actions.className="actions";
       const edit=text("button","edit","Edit");edit.type="button";edit.addEventListener("click",()=>startEditPurchase(row));
       const del=text("button","delete","Delete");del.type="button";
@@ -194,7 +198,7 @@ async function loadPurchases(){
         catch(error){message("purchaseMessage","Could not delete purchase: "+error.message,"error");}
         finally{del.disabled=false}
       });
-      actions.append(edit,del);line.append(detail,actions);card.append(line);
+      actions.append(edit,del);line.append(detail,actions);card.append(line,allocationDetails);
     });
     box.append(card);
   });
@@ -224,6 +228,9 @@ $("purchaseForm").addEventListener("submit",async e=>{
   const batchId="batch-"+Date.now()+"-"+Math.random().toString(16).slice(2);
   try{
     const oldRecord=isEditing?await GarmentDB.get("purchases",editingPurchaseId):null;
+     const allExistingPurchases=isEditing?[]:await GarmentDB.getAll("purchases");
+     const nextPurchaseNote=isEditing?(oldRecord.purchaseNoteNumber||""):"PN-"+String(1+Math.max(0,...allExistingPurchases.map(row=>Number((String(row.purchaseNoteNumber||"").split("-")[1])||0)))).padStart(4,"0");
+
     if(isEditing&&!oldRecord)throw new Error("The purchase being edited could not be found. Refresh the page and try again.");
     const rows=purchaseItems.map(item=>({...item,category:item.category,quantity:Number(item.quantityInput?.value??item.quantity),cut:Number(item.cutInput?.value??item.cut)}));
     if(isEditing&&rows.length!==1)throw new Error("Edit one purchase allocation at a time.");
@@ -236,6 +243,7 @@ $("purchaseForm").addEventListener("submit",async e=>{
       return {
         id:isEditing?oldRecord.id:"pur-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random()),
         batchId:isEditing?(oldRecord.batchId||oldRecord.id):batchId,
+        purchaseNoteNumber:nextPurchaseNote||oldRecord?.purchaseNoteNumber||"",
         purchaseDate:date,
         supplierName:supplier,
         purchaseCategory:item.category,
@@ -251,8 +259,8 @@ $("purchaseForm").addEventListener("submit",async e=>{
         totalAmount:Number((metres*rate).toFixed(2)),
         vendorId:vendor?.id||"",
         vendorName:vendor?.name||"",
-        jobCardId:job?.id||"",
-        jobCardNumber:job?.jobCardNumber||"",
+        jobCardId:"",
+        jobCardNumber:"",
         notes:$("purchaseNotes").value.trim(),
         createdAt:oldRecord?.createdAt||now,
         updatedAt:now
