@@ -389,8 +389,7 @@ if(Number(j.completion?.manualFinalRejectedPieces||0)>0)card.append(node("div","
 if(j.completion?.shortageReason)card.append(node("div","meta","Shortage reason: "+j.completion.shortageReason));
 const reopen=node("button","secondary","Reopen for correction");reopen.type="button";reopen.addEventListener("click",async()=>{
 if(!confirm("Reopen Job Card "+j.jobCardNumber+"? Its finished stock quantity will be recalculated and removed until it is completed again."))return;
-const history=[...(j.completionHistory||[])];if(j.completion)history.push(j.completion);
-try{await GarmentDB.save("jobCards",{...j,status:"open",completion:null,completionHistory:history,reopenedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});await refresh();message("Job Card reopened. Finished stock will no longer include it until completion.","ok");}catch(err){message("Could not reopen Job Card: "+err.message,"error");}
+try{const result=await GarmentDB.reopenCompletedJobCard(j.id);await refresh();message(result.costingRevision?"Job Card reopened. A new costing revision is now marked Needs Changes; the previous approved costing remains in history.":"Job Card reopened. No current approved costing needed a revision. Finished stock will no longer include it until completion.","ok");}catch(err){message("Could not reopen Job Card: "+err.message,"error");}
 });card.append(reopen);
 }else if(j.status==="cancelled"){
 card.append(node("div","meta","Cancelled: "+(j.cancelReason||"No reason recorded")));
