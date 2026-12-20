@@ -233,7 +233,7 @@ card.append(head,node("div","meta","Required: "+planned+" pcs · CUT: "+Number(c
 const grid=node("div","grid"),purchaseWrap=node("div","field"),qtyWrap=node("div","field");
 purchaseWrap.append(node("label","","Purchase (choose one)"));const select=node("select");select.dataset.componentIndex=String(index);select.append(new Option("Select one purchase",""));
 const candidates=purchaseOptionsFor(component);
-candidates.forEach(p=>{const used=state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);const available=Math.max(0,Number(p.quantity||0)-used);select.add(new Option((p.supplierName||"Supplier")+" · "+(p.purchaseDate||"")+" · "+p.quantity+" pcs · "+available+" available",p.id));});
+candidates.forEach(p=>{const used=state.allocations.filter(a=>a.purchaseId===p.id).reduce((s,a)=>s+Number(a.allocatedQuantity||0),0);const available=Math.max(0,Number(p.quantity||0)-used);select.add(new Option((p.purchaseNoteNumber||"Legacy purchase")+" · "+(p.supplierName||"Supplier")+" · "+(p.purchaseDate||"")+" · "+p.quantity+" purchased · "+available+" unallocated PCS",p.id));});
 const qty=node("input");qty.type="number";qty.min="0";qty.step="1";qty.placeholder="Allocated pieces";qty.dataset.componentIndex=String(index);const previous=previousDraft[index]||{};select.value=previous.purchaseId||"";qty.value=previous.quantity??"";
 const balance=node("div","job-balance","Pending: "+planned+" pcs");
 purchaseWrap.append(select);qtyWrap.append(node("label","","Allocate from this purchase (PCS)"),qty,balance);grid.append(purchaseWrap,qtyWrap);card.append(grid);
@@ -394,7 +394,7 @@ for(const purchase of candidates){
 const old=state.allocations.find(a=>a.jobCardId===j.id&&Number(a.componentIndex)===index&&a.purchaseId===purchase.id);
 const other=state.allocations.filter(a=>a.purchaseId===purchase.id&&a.jobCardId!==j.id).reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
 const max=Math.max(0,Number(purchase.quantity||0)-other),current=Number(old?.allocatedQuantity||0),minimum=Number(old?.consumedQuantity||0);
-const answer=window.prompt(purchase.materialName+" · "+purchase.supplierName+" · "+purchase.purchaseDate+"\\nPurchased: "+purchase.quantity+" · Allocated to other Job Cards: "+other+"\\nQuantity for "+j.jobCardNumber+" (minimum "+minimum+", maximum "+max+"):",String(current));
+const answer=window.prompt((purchase.purchaseNoteNumber||"Legacy purchase")+" · "+purchase.materialName+" · "+purchase.supplierName+" · "+purchase.purchaseDate+"\\nPurchased: "+purchase.quantity+" · Allocated to other Job Cards: "+other+"\\nQuantity for "+j.jobCardNumber+" (minimum "+minimum+", maximum "+max+"):",String(current));
 if(answer===null)return;const quantity=Number(answer);
 if(!Number.isSafeInteger(quantity)||quantity<minimum||quantity>max){message("Enter a whole number between "+minimum+" and "+max+".","error");return;}
 if(quantity>0)desired.push({id:old?.id||"",purchaseId:purchase.id,materialId:purchase.materialId,allocatedQuantity:quantity,componentName:component.name,jobCardNumber:j.jobCardNumber});
