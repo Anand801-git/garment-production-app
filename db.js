@@ -592,6 +592,37 @@
           receipts: (workOrder.receipts || []).map(item => item.id === receiptId ? updatedReceipt : item),
           updatedAt: now
         };
+        if (!workOrder.isRework) {
+          const processKey = String(workOrder.process || "").trim().toLowerCase();
+          const componentWorks = rows.filter(item =>
+            item && !item.cancelled && !item.isRework &&
+            String(item.jobCardId) === String(workOrder.jobCardId) &&
+            Number(item.componentIndex) === Number(workOrder.componentIndex)
+          ).sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+          const groups = [];
+          componentWorks.forEach(item => {
+            const key = String(item.process || "").trim().toLowerCase();
+            if (!groups.length || groups[groups.length - 1].key !== key) groups.push({ key, works: [] });
+            groups[groups.length - 1].works.push(item);
+          });
+          const currentGroupIndex = groups.findIndex(group => group.works.some(item => item.id === workOrder.id));
+          const nextGroup = currentGroupIndex >= 0 ? groups[currentGroupIndex + 1] : null;
+          if (nextGroup) {
+            const acceptedAtCurrentStage = groups[currentGroupIndex].works.reduce((sum, item) => {
+              const source = item.id === workOrder.id ? updatedWorkOrder : item;
+              return sum + (source.receipts || []).reduce((total, receipt) => {
+                if (receipt.qualityStatus === "Approved") return total + Number(receipt.acceptedPieces || 0);
+                if (receipt.qualityStatus === "Needs rework") return total + Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0);
+                return total;
+              }, 0);
+            }, 0);
+            const alreadySentForward = nextGroup.works.reduce((sum, item) => sum + Number(item.sentPieces || 0), 0);
+            if (acceptedAtCurrentStage < alreadySentForward) {
+              fail(new Error("This receipt quantity cannot be reduced because " + alreadySentForward + " PCS have already been dispatched to the next process, while the corrected accepted total would be " + acceptedAtCurrentStage + " PCS. Correct the downstream dispatch first."));
+              return;
+            }
+          }
+        }
         workOrders.put(updatedWorkOrder);
         corrected = updatedReceipt;
         if (workOrder.isRework && workOrder.parentWorkOrderId && workOrder.parentReceiptId) {
