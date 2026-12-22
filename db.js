@@ -1058,7 +1058,7 @@
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials"];
+      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials", "jobCards"];
       const tx = db.transaction(names, "readwrite");
       const works = tx.objectStore("workOrders"), movements = tx.objectStore("stockMovements");
       const logs = tx.objectStore("activityLog"), allocations = tx.objectStore("purchaseAllocations");
@@ -1074,6 +1074,8 @@
       };
       const requests = {
         existing: works.get(record.id),
+        allWorks: works.getAll(),
+        job: tx.objectStore("jobCards").get(record.jobCardId),
         allocations: allocations.getAll(),
         movements: movements.getAll(),
         purchases: tx.objectStore("purchases").getAll(),
@@ -1085,6 +1087,32 @@
         if (--pending !== 0 || failure) return;
         try {
           if (values.existing) throw new Error("This dispatch already exists.");
+          if (!values.job) throw new Error("The linked Job Card could not be found.");
+          if (values.job.status === "completed" || values.job.status === "cancelled") throw new Error("A completed or cancelled Job Card cannot receive a new production dispatch.");
+          if (isConsumption) {
+            const currentProcess = String(record.process || "").trim().toLowerCase();
+            const componentWorks = (values.allWorks || []).filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
+            const orderedWorks = [...componentWorks].sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+            const processGroups = [];
+            orderedWorks.forEach(item => { const key = String(item.process || "").trim().toLowerCase(); if (!processGroups.length || processGroups[processGroups.length - 1].key !== key) processGroups.push({ key, works: [] }); processGroups[processGroups.length - 1].works.push(item); });
+            const sentForCurrent = componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === currentProcess).reduce((sum,item) => sum + Number(item.sentPieces || 0), 0);
+            const acceptedInProcess = key => componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === key).reduce((sum,item) => sum + (item.receipts || []).reduce((total,receipt) => {
+              if (receipt.qualityStatus === "Approved") return total + Number(receipt.acceptedPieces || 0);
+              if (receipt.qualityStatus === "Needs rework") return total + Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0);
+              return total;
+            }, 0), 0);
+            let stageAvailable;
+            if (!processGroups.length || (processGroups.length === 1 && processGroups[0].key === currentProcess)) {
+              stageAvailable = Math.max(0, Number(values.job.plannedPieces || 0) - sentForCurrent);
+            } else if (processGroups[processGroups.length - 1].key === currentProcess) {
+              const previous = processGroups[processGroups.length - 2];
+              stageAvailable = Math.max(0, acceptedInProcess(previous.key) - sentForCurrent);
+            } else {
+              if (processGroups.some(group => group.key === currentProcess)) throw new Error("This component has already moved beyond the selected process. Use the linked rework action for earlier-stage corrections.");
+              stageAvailable = Math.max(0, acceptedInProcess(processGroups[processGroups.length - 1].key) - sentForCurrent);
+            }
+            if (requestedPieces > stageAvailable) throw new Error("This dispatch exceeds the component quantity accepted at the previous stage. Available to send: " + stageAvailable + " PCS.");
+          }
           if (isConsumption && (!Number.isSafeInteger(requestedPieces) || requestedPieces < 1 || !Number.isFinite(componentCut) || componentCut < 0)) {
             throw new Error("The dispatch must have a valid whole-piece quantity and component CUT.");
           }
