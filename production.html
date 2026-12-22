@@ -502,11 +502,17 @@ $("dispatchForm").addEventListener("submit",async e=>{
  if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
  const values=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
  if(values.some(v=>!Number.isFinite(v)||v<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values.","error");return;}
- const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
- if(!material||!(Number(component.cut)>0)){message("Register this material and enter a valid CUT before dispatch.","error");return;}
- const movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for "+component.name+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+ const currentProcess=String(record.process||"").trim().toLowerCase();
+ const componentHistory=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(job.id)&&Number(w.componentIndex)===componentIndex);
+ const isLaterStage=componentHistory.some(w=>String(w.process||"").trim().toLowerCase()!==currentProcess);
+ let movement=null;
+ if(!isLaterStage){
+  const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
+  if(!material||!(Number(component.cut)>0)){message("Register this material and enter a valid CUT before the first dispatch.","error");return;}
+  movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for first dispatch of "+component.name+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+ }
  const btn=$("dispatchSave");btn.disabled=true;
- try{await GarmentDB.addWorkOrderWithStock(record,movement,[]);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully.","ok");}
+ try{await GarmentDB.addWorkOrderWithStock(record,movement,[]);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully."+(isLaterStage?" Material stock was not deducted again because this component had already left the factory.":""),"ok");}
  catch(err){message("Could not save dispatch: "+err.message,"error");}
  finally{btn.disabled=false;}
 });
