@@ -799,6 +799,7 @@
       request.onsuccess = () => {
         const previous = request.result;
         if (!previous) { fail(new Error("Purchase not found.")); return; }
+        if (previous.unusedBalanceRemoved) { fail(new Error("The unused balance of this purchase has already been removed. Its consumed history is retained.")); return; }
         const allocationRequest = allocations.getAll();
         allocationRequest.onsuccess = () => {
           const linked = (allocationRequest.result || []).filter(item => String(item.purchaseId) === String(purchaseId));
@@ -815,21 +816,24 @@
             return;
           }
           const retainedPieces = Math.ceil(usedPieces - 0.000001);
-          const retainedMetres = Number(usedMetres.toFixed(3));
-          if (retainedPieces > Number(previous.quantity || 0) + 0.0001 || retainedMetres > Number(previous.totalMaterialMetres || 0) + 0.001) {
+          const originalMetres = Number(previous.totalMaterialMetres ?? (Number(previous.quantity || 0) * Number(previous.cutPerPiece || 0)));
+          const consumedMetres = Number(usedMetres.toFixed(3));
+          if (retainedPieces > Number(previous.quantity || 0) + 0.0001 || consumedMetres > originalMetres + 0.001) {
             fail(new Error("Consumed allocation history exceeds this purchase record. The purchase was not changed."));
             return;
           }
+          const removedPieces = Math.max(0, Number(previous.quantity || 0) - retainedPieces);
+          const removedMetres = Number(Math.max(0, originalMetres - consumedMetres).toFixed(3));
           linked.forEach(item => {
             const consumed = Math.max(0, Number(item.consumedQuantity) || 0);
             const metres = Number((Number(item.consumedMetres) || 0).toFixed(3));
             if (consumed <= 0.0001 && metres <= 0.0001) allocations.delete(item.id);
             else allocations.put({ ...item, allocatedQuantity: Math.ceil(consumed - 0.000001), allocatedMetres: metres, allocatedAmount: Number((metres * rate).toFixed(2)), updatedAt: stamp });
           });
-          const retained = { ...previous, quantity: retainedPieces, totalMaterialMetres: retainedMetres, totalAmount: Number((retainedMetres * rate).toFixed(2)), partiallyRetained: true, retainedBecauseConsumed: true, updatedAt: stamp };
+          const retained = { ...previous, partiallyRetained: true, retainedBecauseConsumed: true, unusedBalanceRemoved: true, unusedRemovedQuantity: removedPieces, unusedRemovedMetres: removedMetres, unusedRemovedAt: stamp, updatedAt: stamp };
           purchases.put(retained);
-          movements.put({ id: "purchase-" + purchaseId, movementType: "purchase", materialId: retained.materialId, materialName: retained.materialName || "", quantityMetres: retainedMetres, sourceId: purchaseId, sourceType: "purchase", movementDate: retained.purchaseDate || stamp.slice(0,10), notes: "Purchase reduced to consumed quantity; unused material removed.", createdAt: previous.createdAt || stamp, updatedAt: stamp });
-          logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "updated", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Unused purchase quantity removed. " + retainedPieces + " PCS / " + retainedMetres + " metres retained because that quantity has already been consumed; linked costing and consumption history remain attached." });
+          if (removedMetres > 0.0001) movements.add({ id: "purchase-unused-removal-" + purchaseId, movementType: "adjustment", materialId: previous.materialId, materialName: previous.materialName || "", quantityMetres: -removedMetres, sourceId: purchaseId, sourceType: "purchase_unused_removal", movementDate: previous.purchaseDate || stamp.slice(0,10), reason: "Unused purchase balance removed; consumed quantity retained.", createdAt: stamp, updatedAt: stamp });
+          logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "updated", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Unused purchase balance removed from available stock. " + retainedPieces + " PCS / " + consumedMetres + " metres retained because that quantity has already been consumed; original purchase and costing history remain preserved." });
           result = { deleted: false, retained: true, purchase: retained };
         };
         allocationRequest.onerror = () => fail(allocationRequest.error || new Error("Could not check purchase allocations."));
