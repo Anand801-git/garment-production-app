@@ -77,7 +77,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
 <div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
-<div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"></div>
+<div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"><small class="meta">For later stages, the app checks accepted PCS returned from the previous stage and prevents sending more than is available.</small></div>
 </div>
 <div class="item" style="margin:12px 0;background:#f8fafb">
 <strong>Optional job-work costing details</strong>
