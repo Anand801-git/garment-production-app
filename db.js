@@ -2,7 +2,7 @@
   "use strict";
 
   const DB_NAME = "GarmentProductionCosting";
-  const DB_VERSION = 7;
+  const DB_VERSION = 8;
 
   const STORE_NAMES = [
     "production",
@@ -19,7 +19,8 @@
     "workOrders",
     "activityLog",
     "stockMovements",
-    "purchaseAllocations"
+    "purchaseAllocations",
+    "finishedStockMovements"
   ];
 
   let databasePromise;
@@ -201,12 +202,43 @@
     });
   }
 
+  async function completeJobCard(jobCard, completion) {
+    if (!jobCard || !jobCard.id || !completion) throw new Error("A Job Card and final inspection result are required.");
+    const quantity = Number(completion.acceptedPieces);
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error("Accepted finished quantity must be a whole number of PCS, zero or more.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["jobCards", "finishedStockMovements", "activityLog"], "readwrite");
+      const jobs = tx.objectStore("jobCards"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
+      const request = jobs.get(jobCard.id);
+      let result = null, failure = null;
+      request.onsuccess = () => {
+        const current = request.result;
+        if (!current) { failure = new Error("Job Card not found."); tx.abort(); return; }
+        if (current.status === "completed") { failure = new Error("This Job Card is already completed. Reopen it before completing it again."); tx.abort(); return; }
+        if (current.status === "cancelled") { failure = new Error("A cancelled Job Card cannot be completed."); tx.abort(); return; }
+        const now = new Date().toISOString();
+        const savedCompletion = { ...completion, acceptedPieces: quantity, completedAt: completion.completedAt || now };
+        result = { ...current, completion: savedCompletion, status: "completed", updatedAt: now };
+        jobs.put(result);
+        const movementId = "fg-complete-" + current.id + "-" + now;
+        movements.add({ id: movementId, movementType: "addition", quantityPieces: quantity, jobCardId: current.id, jobCardNumber: current.jobCardNumber || "", designName: current.designName || "", movementDate: now.slice(0,10), sourceType: "job_completion", sourceId: current.id, reason: "Accepted PCS passed final inspection.", createdAt: now });
+        logs.add({ id: "activity-" + Date.now() + "-fg-add-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(current.designName || current.jobCardNumber || current.id), timestamp: now, notes: "Added " + quantity + " accepted PCS to finished stock after final inspection." });
+      };
+      request.onerror = () => { failure = request.error || new Error("Could not load Job Card."); try { tx.abort(); } catch (_) {} };
+      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => reject(failure || tx.error || new Error("Job Card completion could not be saved."));
+      tx.onabort = () => reject(failure || tx.error || new Error("Job Card completion was cancelled. No partial changes were saved."));
+    });
+  }
+
   async function reopenCompletedJobCard(jobCardId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "costing", "activityLog"], "readwrite");
+      const transaction = db.transaction(["jobCards", "costing", "finishedStockMovements", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const costing = transaction.objectStore("costing");
+      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const costingRequest = costing.getAll();
@@ -262,7 +294,12 @@
           });
         }
         const history = [...(job.completionHistory || [])];
-        if (job.completion) history.push(job.completion);
+        if (job.completion) {
+          history.push(job.completion);
+          const reversalId = "fg-reopen-" + job.id + "-" + (job.completion.completedAt || now);
+          finishedMovements.add({ id: reversalId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: now.slice(0,10), sourceType: "job_reopen", sourceId: job.id, reason: "Finished stock reversed because the Job Card was reopened.", createdAt: now });
+          logs.add({ id: "activity-" + Date.now() + "-fg-reversal-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: String(reversalId), recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: now, notes: "Removed " + (Number(job.completion.acceptedPieces)||0) + " PCS from finished stock because the Job Card was reopened." });
+        }
         const reopenedJob = {
           ...job,
           status: "open",
@@ -779,9 +816,10 @@
     if (!why) throw new Error("Enter a cancellation reason.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "workOrders", "activityLog"], "readwrite");
+      const transaction = db.transaction(["jobCards", "workOrders", "finishedStockMovements", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const works = transaction.objectStore("workOrders");
+      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const worksRequest = works.getAll();
@@ -797,10 +835,10 @@
       const finish = () => {
         if (--pending !== 0 || failure) return;
         if (!job) { fail(new Error("This Job Card could not be found. Refresh and try again.")); return; }
-        if (job.status === "completed") { fail(new Error("A completed Job Card cannot be cancelled here. Use the controlled reopen/correction process.")); return; }
+        const wasCompleted = job.status === "completed";
         if (job.status === "cancelled") { fail(new Error("This Job Card is already cancelled.")); return; }
         const linked = workRows.filter(work => work && String(work.jobCardId) === String(jobCardId));
-        const withReceipts = linked.filter(work => Array.isArray(work.receipts) && work.receipts.length > 0);
+        const withReceipts = wasCompleted ? [] : linked.filter(work => Array.isArray(work.receipts) && work.receipts.length > 0);
         if (withReceipts.length) {
           const numbers = withReceipts.map(work => work.challanNumber || work.id).join(", ");
           fail(new Error("This Job Card has receipt history on challan(s): " + numbers + ". These records need a controlled correction; Job Card cancellation is blocked to protect the receipt history."));
@@ -815,6 +853,11 @@
         const stamp = new Date().toISOString();
         const updated = { ...job, status: "cancelled", cancelReason: why, cancelledAt: stamp, updatedAt: stamp };
         jobs.put(updated);
+        if (wasCompleted && job.completion) {
+          const movementId = "fg-cancel-" + job.id + "-" + stamp;
+          finishedMovements.add({ id: movementId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: stamp.slice(0,10), sourceType: "job_cancellation", sourceId: job.id, reason: "Finished stock reversed because the completed Job Card was cancelled.", createdAt: stamp });
+          logs.add({ id: "activity-" + Date.now() + "-fg-cancel-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: stamp, notes: "Removed " + (Number(job.completion.acceptedPieces)||0) + " PCS from finished stock because the completed Job Card was cancelled." });
+        }
         logs.add({
           id: "activity-" + Date.now() + "-job-cancel-" + Math.random().toString(36).slice(2, 9),
           action: "cancelled",
@@ -822,7 +865,7 @@
           recordId: String(job.id),
           recordLabel: String(job.jobCardNumber || job.id),
           timestamp: stamp,
-          notes: why + " · Job Card cancellation safeguard passed: no active dispatches or receipt history."
+          notes: why + (wasCompleted ? " · Completed Job Card cancelled and its finished stock quantity reversed." : " · Job Card cancellation safeguard passed: no active dispatches or receipt history.")
         });
       };
       jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
@@ -1627,19 +1670,22 @@
     }
     const supplied = Object.keys(backup.stores).sort();
     const expected = STORE_NAMES.slice().sort();
-    const version4Compatible = expected.filter(name => name !== "stockMovements" && name !== "purchaseAllocations").sort();
-    const version6Compatible = expected.filter(name => name !== "purchaseAllocations").sort();
-    const version3Compatible = expected.filter(name => name !== "stockMovements" && name !== "activityLog").sort();
+    const version7Compatible = expected.filter(name => name !== "finishedStockMovements").sort();
+    const version4Compatible = expected.filter(name => name !== "stockMovements" && name !== "purchaseAllocations" && name !== "finishedStockMovements").sort();
+    const version6Compatible = expected.filter(name => name !== "purchaseAllocations" && name !== "finishedStockMovements").sort();
+    const version3Compatible = expected.filter(name => name !== "stockMovements" && name !== "activityLog" && name !== "finishedStockMovements").sort();
     const matchesCurrent = supplied.length === expected.length && supplied.every((name, index) => name === expected[index]);
+    const matchesVersion7 = supplied.length === version7Compatible.length && supplied.every((name,index)=>name===version7Compatible[index]);
     const matchesVersion6 = supplied.length === version6Compatible.length && supplied.every((name,index)=>name===version6Compatible[index]);
     const matchesVersion4 = supplied.length === version4Compatible.length && supplied.every((name, index) => name === version4Compatible[index]);
     const matchesVersion3 = supplied.length === version3Compatible.length && supplied.every((name, index) => name === version3Compatible[index]);
-    if (!matchesCurrent && !matchesVersion6 && !matchesVersion4 && !matchesVersion3) {
+    if (!matchesCurrent && !matchesVersion7 && !matchesVersion6 && !matchesVersion4 && !matchesVersion3) {
       throw new Error("The backup does not contain the data sections required by this app version. No data was changed.");
     }
     if (!backup.stores.activityLog) backup.stores.activityLog = [];
     if (!backup.stores.stockMovements) backup.stores.stockMovements = [];
     if (!backup.stores.purchaseAllocations) backup.stores.purchaseAllocations = [];
+    if (!backup.stores.finishedStockMovements) backup.stores.finishedStockMovements = [];
     for (const name of STORE_NAMES) {
       const records = backup.stores[name];
       if (!Array.isArray(records)) throw new Error("The backup section " + name + " is invalid.");
@@ -1679,7 +1725,7 @@
   }
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
