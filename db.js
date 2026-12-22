@@ -1773,6 +1773,76 @@
     });
   }
 
+  async function removeMaterialWithHistory(materialId) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(["materials", "purchases", "stockMovements", "expenses", "activityLog"], "readwrite");
+      const materials = transaction.objectStore("materials");
+      const purchases = transaction.objectStore("purchases");
+      const movements = transaction.objectStore("stockMovements");
+      const expenses = transaction.objectStore("expenses");
+      const logs = transaction.objectStore("activityLog");
+      const request = materials.get(materialId);
+      request.onsuccess = () => {
+        const material = request.result;
+        if (!material) { transaction.abort(); reject(new Error("Material not found.")); return; }
+        const purchaseRequest = purchases.getAll();
+        const movementRequest = movements.getAll();
+        const expenseRequest = expenses.getAll();
+        let linkedPurchases = null, linkedMovements = null, linkedExpenses = null;
+        const finish = () => {
+          if (!linkedPurchases || !linkedMovements || !linkedExpenses) return;
+          const referenced = linkedPurchases.some(row => String(row.materialId) === String(materialId)) ||
+            linkedMovements.some(row => String(row.materialId) === String(materialId)) ||
+            linkedExpenses.some(row => String(row.materialId || row.material?.id || row.linkedMaterialId || "") === String(materialId));
+          if (referenced) {
+            material.archived = true;
+            material.archivedAt = new Date().toISOString();
+            material.updatedAt = material.archivedAt;
+            materials.put(material);
+          } else {
+            materials.delete(materialId);
+          }
+          logs.add({
+            id: "activity-" + Date.now() + "-material-" + Math.random().toString(36).slice(2, 9),
+            action: referenced ? "archived" : "deleted",
+            section: "materials",
+            recordId: String(materialId),
+            recordLabel: String(material.materialName || materialId),
+            timestamp: new Date().toISOString(),
+            notes: referenced ? "Material hidden from new use; historical purchases and stock movements retained." : "Unused material permanently deleted."
+          });
+        };
+        purchaseRequest.onsuccess = () => { linkedPurchases = purchaseRequest.result || []; finish(); };
+        movementRequest.onsuccess = () => { linkedMovements = movementRequest.result || []; finish(); };
+        expenseRequest.onsuccess = () => { linkedExpenses = expenseRequest.result || []; finish(); };
+        purchaseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(purchaseRequest.error || new Error("Could not check linked purchases.")); };
+        movementRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(movementRequest.error || new Error("Could not check stock history.")); };
+        expenseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(expenseRequest.error || new Error("Could not check linked expenses.")); };
+      };
+      request.onerror = () => reject(request.error || new Error("Could not find material."));
+      transaction.oncomplete = () => {
+        resolve(true);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
+      };
+      transaction.onerror = () => reject(transaction.error || new Error("Material could not be deleted safely."));
+      transaction.onabort = () => reject(transaction.error || new Error("Material deletion was cancelled."));
+    });
+  }
+
+  function add(storeName, record) {
+    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
+    return writeWithAudit(storeName, "add", record);
+  }
+  function save(storeName, record) {
+    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
+    return writeWithAudit(storeName, "save", record);
+  }
+  function get(storeName, id) { return runRequest(storeName, "readonly", store => store.get(id)); }
+  function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
+  function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
+
+
   window.GarmentDB = Object.freeze({
     open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
