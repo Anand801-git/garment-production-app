@@ -194,7 +194,7 @@ async function loadPurchases(){
       del.addEventListener("click",async()=>{
         if(!confirm("Delete this purchase allocation of "+row.quantity+" PCS for "+(row.materialName||"this material")+"? This cannot be undone without a backup."))return;
         del.disabled=true;
-        try{await GarmentDB.removePurchaseWithStock(row.id);await refreshDraftCosting([row.jobCardId,row.id].filter(Boolean));await loadPurchases();message("purchaseMessage","Purchase allocation deleted successfully.","ok");}
+        try{const result=await GarmentDB.removePurchaseWithStock(row.id);await refreshDraftCosting([row.jobCardId,row.id].filter(Boolean));await loadPurchases();message("purchaseMessage",result&&result.retained?"Unused quantity removed. The already-consumed "+result.purchase.quantity+" PCS were retained with their costing and consumption history.":"Purchase allocation deleted successfully because none of its material had been consumed.","ok");}
         catch(error){message("purchaseMessage","Could not delete purchase: "+error.message,"error");}
         finally{del.disabled=false}
       });
