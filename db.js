@@ -983,6 +983,7 @@
       const costings = transaction.objectStore("costing");
       const allocations = transaction.objectStore("purchaseAllocations");
       const movements = transaction.objectStore("stockMovements");
+      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.getAll();
       const purchaseRequest = purchases.getAll();
