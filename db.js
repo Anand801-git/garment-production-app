@@ -242,7 +242,8 @@
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const costingRequest = costing.getAll();
-      let job = null, costingRows = null, pending = 2, result = null, settled = false;
+      const finishedRowsRequest = finishedMovements.getAll();
+      let job = null, costingRows = null, finishedRows = null, pending = 3, result = null, settled = false;
       const fail = error => {
         if (settled) return;
         settled = true;
@@ -296,6 +297,10 @@
         const history = [...(job.completionHistory || [])];
         if (job.completion) {
           history.push(job.completion);
+          const hasJobLedger = (finishedRows || []).some(item => String(item.jobCardId) === String(job.id));
+          if (!hasJobLedger) {
+            finishedMovements.add({ id: "legacy-fg-" + job.id, movementType: "addition", quantityPieces: Math.max(0, Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: job.completion.completedAt || job.jobDate || now.slice(0,10), sourceType: "legacy_completion", sourceId: job.id, reason: "Existing completed Job Card carried forward before reopening.", createdAt: now });
+          }
           const reversalId = "fg-reopen-" + job.id + "-" + (job.completion.completedAt || now);
           finishedMovements.add({ id: reversalId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: now.slice(0,10), sourceType: "job_reopen", sourceId: job.id, reason: "Finished stock reversed because the Job Card was reopened.", createdAt: now });
           logs.add({ id: "activity-" + Date.now() + "-fg-reversal-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: String(reversalId), recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: now, notes: "Removed " + (Number(job.completion.acceptedPieces)||0) + " PCS from finished stock because the Job Card was reopened." });
@@ -324,8 +329,10 @@
       };
       jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
       costingRequest.onsuccess = () => { costingRows = costingRequest.result || []; finish(); };
+      finishedRowsRequest.onsuccess = () => { finishedRows = finishedRowsRequest.result || []; finish(); };
       jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not load the Job Card."));
       costingRequest.onerror = () => fail(costingRequest.error || new Error("Could not load costing history."));
+      finishedRowsRequest.onerror = () => fail(finishedRowsRequest.error || new Error("Could not load finished stock history."));
       transaction.oncomplete = () => {
         if (settled) return;
         settled = true;
