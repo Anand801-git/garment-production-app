@@ -714,6 +714,7 @@
       const purchases = transaction.objectStore("purchases");
       const allocations = transaction.objectStore("purchaseAllocations");
       const movements = transaction.objectStore("stockMovements");
+      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       let settled = false;
       const fail = error => {
@@ -975,7 +976,7 @@
     }
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "purchaseAllocations", "stockMovements", "finishedStockMovements", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const purchases = transaction.objectStore("purchases");
       const workOrders = transaction.objectStore("workOrders");
@@ -989,8 +990,9 @@
       const costingRequest = costings.getAll();
       const allocationRequest = allocations.getAll();
       const movementRequest = movements.getAll();
-      let pending = 6;
-      let jobRows, purchaseRows, workRows, costingRows, allocationRows, movementRows;
+      const finishedMovementRequest = finishedMovements.getAll();
+      let pending = 7;
+      let jobRows, purchaseRows, workRows, costingRows, allocationRows, movementRows, finishedMovementRows;
       const fail = error => {
         try { transaction.abort(); } catch (_) {}
         reject(error || new Error("The Job Card correction could not be saved."));
@@ -1011,7 +1013,8 @@
           ...workRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: workOrders, record: item, section: "workOrders" })),
           ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" })),
           ...allocationRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: allocations, record: item, section: "purchaseAllocations" })),
-          ...movementRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: movements, record: item, section: "stockMovements" }))
+          ...movementRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: movements, record: item, section: "stockMovements" })),
+          ...finishedMovementRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: finishedMovements, record: item, section: "finishedStockMovements" }))
         ];
         linked.forEach(item => {
           if (String(item.record.jobCardNumber || "") === String(jobCard.jobCardNumber || "")) return;
@@ -1033,10 +1036,10 @@
           recordId: String(jobCard.id),
           recordLabel: String(jobCard.jobCardNumber),
           timestamp: new Date().toISOString(),
-          notes: auditChangeNotes(current,jobCard,"Job Card details corrected; linked purchases, dispatches, costing, purchase allocations and stock movement references were synchronized.")
+          notes: auditChangeNotes(current,jobCard,"Job Card details corrected; linked purchases, dispatches, costing, purchase allocations, material stock and finished stock movement references were synchronized.")
         });
       };
-      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }], [movementRequest, value => { movementRows = value || []; }]].forEach(([request, assign]) => {
+      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }], [movementRequest, value => { movementRows = value || []; }], [finishedMovementRequest, value => { finishedMovementRows = value || []; }]].forEach(([request, assign]) => {
         request.onsuccess = () => { assign(request.result); finish(); };
         request.onerror = () => fail(request.error);
       });
