@@ -715,11 +715,12 @@
           const linked = (allocationRequest.result || []).filter(a => a.purchaseId === record.id);
           const allocated = linked.reduce((sum,a)=>sum+Number(a.allocatedQuantity||0),0);
           const consumedMetres = linked.reduce((sum,a)=>sum+Number(a.consumedMetres||0),0);
+          const consumedPieces = linked.reduce((sum,a)=>sum+Number(a.consumedQuantity||0),0);
           const previousRate = Number(previous?.ratePerMetre ?? previous?.unitRate ?? 0);
           const nextRate = Number(record.ratePerMetre ?? record.unitRate ?? 0);
           const previousCut = Number(previous?.cutPerPiece || 0);
           const nextCut = Number(record.cutPerPiece || 0);
-          if (consumedMetres > 0.0001 && (Math.abs(nextRate - previousRate) > 0.000001 || Math.abs(nextCut - previousCut) > 0.000001)) {
+          if ((consumedMetres > 0.0001 || consumedPieces > 0.0001) && (Math.abs(nextRate - previousRate) > 0.000001 || Math.abs(nextCut - previousCut) > 0.000001)) {
             transaction.abort();
             reject(new Error("This purchase has already been consumed in production. Its rate and CUT are locked so existing material costing and consumption history cannot change."));
             return;
