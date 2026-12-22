@@ -787,306 +787,58 @@
   }
 
   async function removePurchaseWithStock(purchaseId) {
-    const db=await openDatabase();
-    return new Promise((resolve,reject)=>{
-      const tx=db.transaction(["purchases","purchaseAllocations","stockMovements","activityLog"],"readwrite");
-      const purchases=tx.objectStore("purchases"),allocations=tx.objectStore("purchaseAllocations"),movements=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog");
-      const request=purchases.get(purchaseId);
-      request.onsuccess=()=>{
-        const previous=request.result;
-        if(!previous){tx.abort();reject(new Error("Purchase not found."));return;}
-        const allocationRequest=allocations.getAll();
-        allocationRequest.onsuccess=()=>{
-          if((allocationRequest.result||[]).some(a=>a.purchaseId===purchaseId)){tx.abort();reject(new Error("This purchase has Job Card allocations. Remove or adjust those allocations before deleting the purchase."));return;}
-          purchases.delete(purchaseId);movements.delete("purchase-"+purchaseId);
-          logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,9),action:"deleted",section:"purchases",recordId:String(purchaseId),recordLabel:String(previous.materialName||purchaseId),timestamp:new Date().toISOString()});
-        };
-        allocationRequest.onerror=()=>{tx.abort();reject(allocationRequest.error||new Error("Could not check purchase allocations."));};
-      };
-      request.onerror=()=>reject(request.error||new Error("Could not find the purchase."));
-      tx.oncomplete=()=>{resolve(purchaseId);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
-      tx.onerror=()=>reject(tx.error||new Error("Purchase and stock could not be deleted."));
-      tx.onabort=()=>reject(tx.error||new Error("Purchase deletion was cancelled."));
-    });
-  }
-
-  async function cancelJobCardSafely(jobCardId, reason) {
-    if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
-    const why = String(reason || "").trim();
-    if (!why) throw new Error("Enter a cancellation reason.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "workOrders", "finishedStockMovements", "activityLog"], "readwrite");
-      const jobs = transaction.objectStore("jobCards");
-      const works = transaction.objectStore("workOrders");
-      const finishedMovements = transaction.objectStore("finishedStockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const jobRequest = jobs.get(jobCardId);
-      const worksRequest = works.getAll();
-      let job = null;
-      let workRows = null;
-      let pending = 2;
-      let failure = null;
-      const fail = error => {
-        if (failure) return;
-        failure = error instanceof Error ? error : new Error(String(error));
-        try { transaction.abort(); } catch (_) { reject(failure); }
-      };
-      const finish = () => {
-        if (--pending !== 0 || failure) return;
-        if (!job) { fail(new Error("This Job Card could not be found. Refresh and try again.")); return; }
-        const wasCompleted = job.status === "completed";
-        if (job.status === "cancelled") { fail(new Error("This Job Card is already cancelled.")); return; }
-        const linked = workRows.filter(work => work && String(work.jobCardId) === String(jobCardId));
-        const withReceipts = wasCompleted ? [] : linked.filter(work => Array.isArray(work.receipts) && work.receipts.length > 0);
-        if (withReceipts.length) {
-          const numbers = withReceipts.map(work => work.challanNumber || work.id).join(", ");
-          fail(new Error("This Job Card has receipt history on challan(s): " + numbers + ". These records need a controlled correction; Job Card cancellation is blocked to protect the receipt history."));
-          return;
-        }
-        const active = wasCompleted ? [] : linked.filter(work => !work.cancelled);
-        if (active.length) {
-          const numbers = active.map(work => work.challanNumber || work.id).join(", ");
-          fail(new Error("Cancel the outstanding dispatch(es) first using each challan's “Cancel dispatch and reverse stock” action: " + numbers + ". This restores material consumption and stock before the Job Card can be cancelled."));
-          return;
-        }
-        const stamp = new Date().toISOString();
-        const updated = { ...job, status: "cancelled", cancelReason: why, cancelledAt: stamp, updatedAt: stamp };
-        jobs.put(updated);
-        if (wasCompleted && job.completion) {
-          const movementId = "fg-cancel-" + job.id + "-" + stamp;
-          finishedMovements.add({ id: movementId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: stamp.slice(0,10), sourceType: "job_cancellation", sourceId: job.id, reason: "Finished stock reversed because the completed Job Card was cancelled.", createdAt: stamp });
-          logs.add({ id: "activity-" + Date.now() + "-fg-cancel-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: stamp, notes: "Removed " + (Number(job.completion.acceptedPieces)||0) + " PCS from finished stock because the completed Job Card was cancelled." });
-        }
-        logs.add({
-          id: "activity-" + Date.now() + "-job-cancel-" + Math.random().toString(36).slice(2, 9),
-          action: "cancelled",
-          section: "jobCards",
-          recordId: String(job.id),
-          recordLabel: String(job.jobCardNumber || job.id),
-          timestamp: stamp,
-          notes: why + (wasCompleted ? " · Completed Job Card cancelled and its finished stock quantity reversed." : " · Job Card cancellation safeguard passed: no active dispatches or receipt history.")
-        });
-      };
-      jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
-      worksRequest.onsuccess = () => { workRows = worksRequest.result || []; finish(); };
-      jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not load the Job Card."));
-      worksRequest.onerror = () => fail(worksRequest.error || new Error("Could not verify the linked dispatch history."));
-      transaction.oncomplete = () => {
-        resolve(true);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
-      };
-      transaction.onerror = () => reject(failure || transaction.error || new Error("Job Card cancellation could not be saved safely."));
-      transaction.onabort = () => reject(failure || transaction.error || new Error("Job Card cancellation was stopped. No partial changes were saved."));
-    });
-  }
-
-  async function removeUnusedJobCard(jobCardId) {
-    if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const linkedStores = ["workOrders", "purchases", "costing", "approvals", "purchaseAllocations", "stockMovements", "finishedStockMovements", "production"];
-      const transaction = db.transaction(["jobCards", ...linkedStores, "activityLog"], "readwrite");
-      const jobs = transaction.objectStore("jobCards");
-      const logs = transaction.objectStore("activityLog");
-      let failure = null;
-      let completed = false;
-      const fail = error => {
-        if (failure) return;
-        failure = error instanceof Error ? error : new Error(String(error));
-        try { transaction.abort(); } catch (_) { reject(failure); }
-      };
-      const jobRequest = jobs.get(jobCardId);
-      jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not find the Job Card."));
-      jobRequest.onsuccess = () => {
-        const job = jobRequest.result;
-        if (!job) { fail(new Error("This Job Card could not be found. Refresh the page and try again.")); return; }
-        if (job.status === "completed") {
-          fail(new Error("A completed Job Card cannot be deleted because it may have added accepted pieces to finished stock. Keep it in history or use the correction/reopen process."));
-          return;
-        }
-        let pending = linkedStores.length;
-        const checkDone = () => {
-          if (--pending !== 0 || failure) return;
-          jobs.delete(jobCardId);
-          logs.add({
-            id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-            action: "deleted",
-            section: "jobCards",
-            recordId: String(jobCardId),
-            recordLabel: String(job.jobCardNumber || jobCardId),
-            timestamp: new Date().toISOString(),
-            notes: "Unused Job Card permanently deleted; no linked production, purchase, costing or stock records were found."
-          });
-        };
-        linkedStores.forEach(storeName => {
-          const request = transaction.objectStore(storeName).getAll();
-          request.onerror = () => fail(request.error || new Error("Could not verify linked " + storeName + " records."));
-          request.onsuccess = () => {
-            if (failure) return;
-            const linked = (request.result || []).filter(record => record && String(record.jobCardId) === String(jobCardId));
-            if (linked.length) {
-              fail(new Error("This Job Card cannot be deleted because it has linked " + storeName + " records. Cancel it instead so its production history is preserved."));
-              return;
-            }
-            checkDone();
-          };
-        });
-      };
-      transaction.oncomplete = () => { completed = true; resolve(true); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error)); };
-      transaction.onerror = () => { if (!failure) reject(transaction.error || new Error("The Job Card could not be deleted safely.")); };
-      transaction.onabort = () => { if (!completed) reject(failure || transaction.error || new Error("Job Card deletion was cancelled.")); };
-    });
-  }
-
-  async function updateJobCardWithLinkedNumber(jobCard) {
-    if (!jobCard || !jobCard.id || !String(jobCard.jobCardNumber || "").trim()) {
-      throw new Error("A Job Card and its number are required.");
-    }
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["jobCards", "purchases", "workOrders", "costing", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
-      const jobs = transaction.objectStore("jobCards");
-      const purchases = transaction.objectStore("purchases");
-      const workOrders = transaction.objectStore("workOrders");
-      const costings = transaction.objectStore("costing");
-      const allocations = transaction.objectStore("purchaseAllocations");
-      const movements = transaction.objectStore("stockMovements");
-      const logs = transaction.objectStore("activityLog");
-      const jobRequest = jobs.getAll();
-      const purchaseRequest = purchases.getAll();
-      const workRequest = workOrders.getAll();
-      const costingRequest = costings.getAll();
-      const allocationRequest = allocations.getAll();
-      const movementRequest = movements.getAll();
-      let pending = 6;
-      let jobRows, purchaseRows, workRows, costingRows, allocationRows, movementRows;
-      const fail = error => {
-        try { transaction.abort(); } catch (_) {}
-        reject(error || new Error("The Job Card correction could not be saved."));
-      };
-      const finish = () => {
-        pending -= 1;
-        if (pending !== 0) return;
-        const current = jobRows.find(item => item.id === jobCard.id);
-        if (!current) { fail(new Error("Job Card not found.")); return; }
-        const number = String(jobCard.jobCardNumber).trim().toLowerCase();
-        if (jobRows.some(item => item.id !== jobCard.id && String(item.jobCardNumber || "").trim().toLowerCase() === number)) {
-          fail(new Error("That Job Card number is already in use."));
-          return;
-        }
-        jobs.put(jobCard);
-        const linked = [
-          ...purchaseRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: purchases, record: item, section: "purchases" })),
-          ...workRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: workOrders, record: item, section: "workOrders" })),
-          ...costingRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: costings, record: item, section: "costing" })),
-          ...allocationRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: allocations, record: item, section: "purchaseAllocations" })),
-          ...movementRows.filter(item => item.jobCardId === jobCard.id).map(item => ({ store: movements, record: item, section: "stockMovements" }))
-        ];
-        linked.forEach(item => {
-          if (String(item.record.jobCardNumber || "") === String(jobCard.jobCardNumber || "")) return;
-          item.store.put({ ...item.record, jobCardNumber: jobCard.jobCardNumber, updatedAt: jobCard.updatedAt || new Date().toISOString() });
-          logs.add({
-            id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
-            action: "updated",
-            section: item.section,
-            recordId: String(item.record.id),
-            recordLabel: String(jobCard.jobCardNumber),
-            timestamp: new Date().toISOString(),
-            notes: "Linked Job Card number updated to match the corrected Job Card."
-          });
-        });
-        logs.add({
-          id: "activity-" + Date.now() + "-job-number-" + Math.random().toString(36).slice(2, 9),
-          action: "updated",
-          section: "jobCards",
-          recordId: String(jobCard.id),
-          recordLabel: String(jobCard.jobCardNumber),
-          timestamp: new Date().toISOString(),
-          notes: auditChangeNotes(current,jobCard,"Job Card details corrected; linked purchases, dispatches, costing, purchase allocations and stock movement references were synchronized.")
-        });
-      };
-      [[jobRequest, value => { jobRows = value || []; }], [purchaseRequest, value => { purchaseRows = value || []; }], [workRequest, value => { workRows = value || []; }], [costingRequest, value => { costingRows = value || []; }], [allocationRequest, value => { allocationRows = value || []; }], [movementRequest, value => { movementRows = value || []; }]].forEach(([request, assign]) => {
-        request.onsuccess = () => { assign(request.result); finish(); };
-        request.onerror = () => fail(request.error);
-      });
-      transaction.oncomplete = () => {
-        resolve(jobCard);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("The Job Card correction could not be saved."));
-      transaction.onabort = () => reject(transaction.error || new Error("The Job Card correction was cancelled."));
-    });
-  }
-
-  async function removeMaterialWithHistory(materialId) {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(["materials", "purchases", "stockMovements", "expenses", "activityLog"], "readwrite");
-      const materials = transaction.objectStore("materials");
-      const purchases = transaction.objectStore("purchases");
-      const movements = transaction.objectStore("stockMovements");
-      const expenses = transaction.objectStore("expenses");
-      const logs = transaction.objectStore("activityLog");
-      const request = materials.get(materialId);
+      const tx = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const purchases = tx.objectStore("purchases"), allocations = tx.objectStore("purchaseAllocations");
+      const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
+      let result = null, failure = null;
+      const fail = error => { failure = error instanceof Error ? error : new Error(String(error)); try { tx.abort(); } catch (_) {} };
+      const request = purchases.get(purchaseId);
       request.onsuccess = () => {
-        const material = request.result;
-        if (!material) { transaction.abort(); reject(new Error("Material not found.")); return; }
-        const purchaseRequest = purchases.getAll();
-        const movementRequest = movements.getAll();
-        const expenseRequest = expenses.getAll();
-        let linkedPurchases = null, linkedMovements = null, linkedExpenses = null;
-        const finish = () => {
-          if (!linkedPurchases || !linkedMovements || !linkedExpenses) return;
-          const referenced = linkedPurchases.some(row => String(row.materialId) === String(materialId)) ||
-            linkedMovements.some(row => String(row.materialId) === String(materialId)) ||
-            linkedExpenses.some(row => String(row.materialId || row.material?.id || row.linkedMaterialId || "") === String(materialId));
-          if (referenced) {
-            material.archived = true;
-            material.archivedAt = new Date().toISOString();
-            material.updatedAt = material.archivedAt;
-            materials.put(material);
-          } else {
-            materials.delete(materialId);
+        const previous = request.result;
+        if (!previous) { fail(new Error("Purchase not found.")); return; }
+        const allocationRequest = allocations.getAll();
+        allocationRequest.onsuccess = () => {
+          const linked = (allocationRequest.result || []).filter(item => String(item.purchaseId) === String(purchaseId));
+          const usedPieces = linked.reduce((sum,item) => sum + Math.max(0, Number(item.consumedQuantity) || 0), 0);
+          const usedMetres = linked.reduce((sum,item) => sum + Math.max(0, Number(item.consumedMetres) || 0), 0);
+          const rate = Number(previous.ratePerMetre ?? previous.unitRate ?? 0);
+          const stamp = new Date().toISOString();
+          if (usedPieces <= 0.0001 && usedMetres <= 0.0001) {
+            linked.forEach(item => allocations.delete(item.id));
+            purchases.delete(purchaseId);
+            movements.delete("purchase-" + purchaseId);
+            logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "deleted", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Purchase removed because none of its allocated material had been consumed. Unused quantity was removed from stock." });
+            result = { deleted: true, retained: false, purchaseId };
+            return;
           }
-          logs.add({
-            id: "activity-" + Date.now() + "-material-" + Math.random().toString(36).slice(2, 9),
-            action: referenced ? "archived" : "deleted",
-            section: "materials",
-            recordId: String(materialId),
-            recordLabel: String(material.materialName || materialId),
-            timestamp: new Date().toISOString(),
-            notes: referenced ? "Material hidden from new use; historical purchases and stock movements retained." : "Unused material permanently deleted."
+          const retainedPieces = Math.ceil(usedPieces - 0.000001);
+          const retainedMetres = Number(usedMetres.toFixed(3));
+          if (retainedPieces > Number(previous.quantity || 0) + 0.0001 || retainedMetres > Number(previous.totalMaterialMetres || 0) + 0.001) {
+            fail(new Error("Consumed allocation history exceeds this purchase record. The purchase was not changed."));
+            return;
+          }
+          linked.forEach(item => {
+            const consumed = Math.max(0, Number(item.consumedQuantity) || 0);
+            const metres = Number((Number(item.consumedMetres) || 0).toFixed(3));
+            if (consumed <= 0.0001 && metres <= 0.0001) allocations.delete(item.id);
+            else allocations.put({ ...item, allocatedQuantity: Math.ceil(consumed - 0.000001), allocatedMetres: metres, allocatedAmount: Number((metres * rate).toFixed(2)), updatedAt: stamp });
           });
+          const retained = { ...previous, quantity: retainedPieces, totalMaterialMetres: retainedMetres, totalAmount: Number((retainedMetres * rate).toFixed(2)), partiallyRetained: true, retainedBecauseConsumed: true, updatedAt: stamp };
+          purchases.put(retained);
+          movements.put({ id: "purchase-" + purchaseId, movementType: "purchase", materialId: retained.materialId, materialName: retained.materialName || "", quantityMetres: retainedMetres, sourceId: purchaseId, sourceType: "purchase", movementDate: retained.purchaseDate || stamp.slice(0,10), notes: "Purchase reduced to consumed quantity; unused material removed.", createdAt: previous.createdAt || stamp, updatedAt: stamp });
+          logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "updated", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Unused purchase quantity removed. " + retainedPieces + " PCS / " + retainedMetres + " metres retained because that quantity has already been consumed; linked costing and consumption history remain attached." });
+          result = { deleted: false, retained: true, purchase: retained };
         };
-        purchaseRequest.onsuccess = () => { linkedPurchases = purchaseRequest.result || []; finish(); };
-        movementRequest.onsuccess = () => { linkedMovements = movementRequest.result || []; finish(); };
-        expenseRequest.onsuccess = () => { linkedExpenses = expenseRequest.result || []; finish(); };
-        purchaseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(purchaseRequest.error || new Error("Could not check linked purchases.")); };
-        movementRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(movementRequest.error || new Error("Could not check stock history.")); };
-        expenseRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(expenseRequest.error || new Error("Could not check linked expenses.")); };
+        allocationRequest.onerror = () => fail(allocationRequest.error || new Error("Could not check purchase allocations."));
       };
-      request.onerror = () => reject(request.error || new Error("Could not find material."));
-      transaction.oncomplete = () => {
-        resolve(true);
-        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
-      };
-      transaction.onerror = () => reject(transaction.error || new Error("Material could not be deleted safely."));
-      transaction.onabort = () => reject(transaction.error || new Error("Material deletion was cancelled."));
+      request.onerror = () => fail(request.error || new Error("Could not find the purchase."));
+      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error)); };
+      tx.onerror = () => reject(failure || tx.error || new Error("Purchase and stock could not be updated safely."));
+      tx.onabort = () => reject(failure || tx.error || new Error("Purchase removal was cancelled. No partial changes were saved."));
     });
   }
-
-  function add(storeName, record) {
-    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
-    return writeWithAudit(storeName, "add", record);
-  }
-  function save(storeName, record) {
-    if (!record || typeof record !== "object" || !record.id) return Promise.reject(new Error("Each record must have a unique id."));
-    return writeWithAudit(storeName, "save", record);
-  }
-  function get(storeName, id) { return runRequest(storeName, "readonly", store => store.get(id)); }
-  function getAll(storeName) { return runRequest(storeName, "readonly", store => store.getAll()); }
-  function remove(storeName, id) { return writeWithAudit(storeName, "delete", id); }
 
   async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
