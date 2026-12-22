@@ -833,7 +833,40 @@
           });
           const retained = { ...previous, partiallyRetained: true, retainedBecauseConsumed: true, unusedBalanceRemoved: true, unusedRemovedQuantity: removedPieces, unusedRemovedMetres: removedMetres, unusedRemovedAt: stamp, updatedAt: stamp };
           purchases.put(retained);
-          if (removedMetres > 0.0001) movements.add({ id: "purchase-unused-removal-" + purchaseId, movementType: "adjustment", materialId: previous.materialId, materialName: previous.materialName || "", quantityMetres: -removedMetres, sourceId: purchaseId, sourceType: "purchase_unused_removal", movementDate: previous.purchaseDate || stamp.slice(0,10), reason: "Unused purchase balance removed; consumed quantity retained.", createdAt: stamp, updatedAt: stamp });
+          if (removedMetres > 0.0001) {
+            const movementRequest = movements.get("purchase-" + purchaseId);
+            movementRequest.onsuccess = () => {
+              if (!movementRequest.result) {
+                movements.add({
+                  id: "purchase-" + purchaseId,
+                  movementType: "purchase",
+                  materialId: previous.materialId,
+                  materialName: previous.materialName || "",
+                  quantityMetres: originalMetres,
+                  sourceId: purchaseId,
+                  sourceType: "purchase",
+                  movementDate: previous.purchaseDate || stamp.slice(0,10),
+                  notes: "Purchase retained as historical stock entry because part of it was consumed.",
+                  createdAt: previous.createdAt || stamp,
+                  updatedAt: stamp
+                });
+              }
+              movements.add({
+                id: "purchase-unused-removal-" + purchaseId,
+                movementType: "adjustment",
+                materialId: previous.materialId,
+                materialName: previous.materialName || "",
+                quantityMetres: -removedMetres,
+                sourceId: purchaseId,
+                sourceType: "purchase_unused_removal",
+                movementDate: previous.purchaseDate || stamp.slice(0,10),
+                reason: "Unused purchase balance removed; consumed quantity retained.",
+                createdAt: stamp,
+                updatedAt: stamp
+              });
+            };
+            movementRequest.onerror = () => fail(movementRequest.error || new Error("Could not preserve the original purchase stock history."));
+          }
           logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "updated", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Unused purchase balance removed from available stock. " + retainedPieces + " PCS / " + consumedMetres + " metres retained because that quantity has already been consumed; original purchase and costing history remain preserved." });
           result = { deleted: false, retained: true, purchase: retained };
         };
