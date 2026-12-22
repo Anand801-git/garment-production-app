@@ -1104,7 +1104,7 @@
       const logs = tx.objectStore("activityLog"), allocations = tx.objectStore("purchaseAllocations");
       const additions = Array.isArray(newAllocations) ? newAllocations : [];
       const isConsumption = Boolean(movement && movement.movementType === "consumption");
-      const requestedPieces = isConsumption ? Number(record.sentPieces) : 0;
+      const requestedPieces = Number(record.sentPieces);
       const componentCut = isConsumption ? Number(record.cut) : 0;
       let failure = null, settled = false;
       const fail = error => {
@@ -1129,7 +1129,7 @@
           if (values.existing) throw new Error("This dispatch already exists.");
           if (!values.job) throw new Error("The linked Job Card could not be found.");
           if (values.job.status === "completed" || values.job.status === "cancelled") throw new Error("A completed or cancelled Job Card cannot receive a new production dispatch.");
-          if (isConsumption) {
+          {
             const currentProcess = String(record.process || "").trim().toLowerCase();
             const componentWorks = (values.allWorks || []).filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
             const orderedWorks = [...componentWorks].sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
@@ -1153,8 +1153,11 @@
             }
             if (requestedPieces > stageAvailable) throw new Error("This dispatch exceeds the component quantity accepted at the previous stage. Available to send: " + stageAvailable + " PCS.");
           }
-          if (isConsumption && (!Number.isSafeInteger(requestedPieces) || requestedPieces < 1 || !Number.isFinite(componentCut) || componentCut < 0)) {
-            throw new Error("The dispatch must have a valid whole-piece quantity and component CUT.");
+          if (!Number.isSafeInteger(requestedPieces) || requestedPieces < 1) {
+            throw new Error("The dispatch must have a valid whole-piece quantity.");
+          }
+          if (isConsumption && (!Number.isFinite(componentCut) || componentCut < 0)) {
+            throw new Error("The initial material dispatch must have a valid component CUT.");
           }
           if (isConsumption) {
             const material = values.materials.find(item => String(item.id) === String(movement.materialId));
