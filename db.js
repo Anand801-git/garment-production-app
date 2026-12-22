@@ -671,6 +671,7 @@
       previousRequest.onsuccess = () => {
         const previous = previousRequest.result || null;
         if (isNew && previous) { transaction.abort(); reject(new Error("This purchase already exists.")); return; }
+        if (previous && previous.unusedBalanceRemoved) { transaction.abort(); reject(new Error("This purchase has already had its unused balance removed. Keep its original purchase record unchanged to protect consumption and costing history.")); return; }
         const allocationRequest = allocations.getAll();
         allocationRequest.onsuccess = () => {
           const linked = (allocationRequest.result || []).filter(a => a.purchaseId === record.id);
