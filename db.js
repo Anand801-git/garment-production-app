@@ -818,7 +818,9 @@
           }
           const retainedPieces = Math.ceil(usedPieces - 0.000001);
           const originalMetres = Number(previous.totalMaterialMetres ?? (Number(previous.quantity || 0) * Number(previous.cutPerPiece || 0)));
-          const consumedMetres = Number(usedMetres.toFixed(3));
+          const legacyCut = Number(previous.cutPerPiece || 0);
+          const effectiveConsumedMetres = usedMetres > 0.0001 ? usedMetres : Number((usedPieces * legacyCut).toFixed(3));
+          const consumedMetres = Number(effectiveConsumedMetres.toFixed(3));
           if (retainedPieces > Number(previous.quantity || 0) + 0.0001 || consumedMetres > originalMetres + 0.001) {
             fail(new Error("Consumed allocation history exceeds this purchase record. The purchase was not changed."));
             return;
