@@ -844,7 +844,7 @@
           fail(new Error("This Job Card has receipt history on challan(s): " + numbers + ". These records need a controlled correction; Job Card cancellation is blocked to protect the receipt history."));
           return;
         }
-        const active = linked.filter(work => !work.cancelled);
+        const active = wasCompleted ? [] : linked.filter(work => !work.cancelled);
         if (active.length) {
           const numbers = active.map(work => work.challanNumber || work.id).join(", ");
           fail(new Error("Cancel the outstanding dispatch(es) first using each challan's “Cancel dispatch and reverse stock” action: " + numbers + ". This restores material consumption and stock before the Job Card can be cancelled."));
