@@ -885,7 +885,7 @@
     if (jobCardId === undefined || jobCardId === null || String(jobCardId).trim() === "") throw new Error("A valid Job Card is required.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const linkedStores = ["workOrders", "purchases", "costing", "approvals", "purchaseAllocations", "stockMovements", "production"];
+      const linkedStores = ["workOrders", "purchases", "costing", "approvals", "purchaseAllocations", "stockMovements", "finishedStockMovements", "production"];
       const transaction = db.transaction(["jobCards", ...linkedStores, "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const logs = transaction.objectStore("activityLog");
