@@ -901,9 +901,11 @@
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const worksRequest = works.getAll();
+      const finishedRowsRequest = finishedMovements.getAll();
       let job = null;
       let workRows = null;
-      let pending = 2;
+      let finishedRows = null;
+      let pending = 3;
       let failure = null;
       const fail = error => {
         if (failure) return;
@@ -932,6 +934,10 @@
         const updated = { ...job, status: "cancelled", cancelReason: why, cancelledAt: stamp, updatedAt: stamp };
         jobs.put(updated);
         if (wasCompleted && job.completion) {
+          const hasJobLedger = (finishedRows || []).some(item => String(item.jobCardId) === String(job.id));
+          if (!hasJobLedger) {
+            finishedMovements.add({ id: "legacy-fg-" + job.id, movementType: "addition", quantityPieces: Math.max(0, Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: job.completion.completedAt || job.jobDate || stamp.slice(0,10), sourceType: "legacy_completion", sourceId: job.id, reason: "Existing completed Job Card carried forward before cancellation.", createdAt: stamp });
+          }
           const movementId = "fg-cancel-" + job.id + "-" + stamp;
           finishedMovements.add({ id: movementId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: stamp.slice(0,10), sourceType: "job_cancellation", sourceId: job.id, reason: "Finished stock reversed because the completed Job Card was cancelled.", createdAt: stamp });
           logs.add({ id: "activity-" + Date.now() + "-fg-cancel-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: stamp, notes: "Removed " + (Number(job.completion.acceptedPieces)||0) + " PCS from finished stock because the completed Job Card was cancelled." });
@@ -948,8 +954,10 @@
       };
       jobRequest.onsuccess = () => { job = jobRequest.result || null; finish(); };
       worksRequest.onsuccess = () => { workRows = worksRequest.result || []; finish(); };
+      finishedRowsRequest.onsuccess = () => { finishedRows = finishedRowsRequest.result || []; finish(); };
       jobRequest.onerror = () => fail(jobRequest.error || new Error("Could not load the Job Card."));
       worksRequest.onerror = () => fail(worksRequest.error || new Error("Could not verify the linked dispatch history."));
+      finishedRowsRequest.onerror = () => fail(finishedRowsRequest.error || new Error("Could not load finished stock history."));
       transaction.oncomplete = () => {
         resolve(true);
         maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error));
