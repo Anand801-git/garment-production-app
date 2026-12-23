@@ -238,6 +238,7 @@
       const transaction = db.transaction(["jobCards", "costing", "finishedStockMovements", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const costing = transaction.objectStore("costing");
+      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const costingRequest = costing.getAll();
@@ -762,7 +763,6 @@
       const purchases = transaction.objectStore("purchases");
       const allocations = transaction.objectStore("purchaseAllocations");
       const movements = transaction.objectStore("stockMovements");
-      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       let settled = false;
       const fail = error => {
