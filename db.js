@@ -1235,7 +1235,7 @@
               if (!Number.isFinite(cut) || cut < 0) throw new Error("The initial material dispatch must have a valid component CUT.");
               const material = materials.find(item => String(item.id) === String(movement.materialId));
               if (!material) throw new Error("The selected material could not be found in the stock register.");
-              const materialMoves = allMovements.filter(item => String(item.materialId) === String(movement.materialId));
+              const materialMoves = (values.stockMovements || []).filter(item => String(item.materialId) === String(movement.materialId));
               const recordedPurchaseIds = new Set(materialMoves.filter(item => item.sourceType === "purchase").map(item => String(item.sourceId)));
               const legacyPurchases = purchases.filter(item => String(item.materialId) === String(movement.materialId) && !recordedPurchaseIds.has(String(item.id)));
               const opening = Number(material.openingQuantity) || 0;
