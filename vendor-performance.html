@@ -25,12 +25,12 @@
 <div class="field"><label for="processFilter">Work process</label><select id="processFilter"><option value="">All processes</option></select></div>
 <div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div><div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
 </div>
-<div class="actions"><button id="exportButton" type="button" class="secondary">Download vendor report (CSV)</button><button id="refreshButton" type="button">Refresh records</button></div>
+<div class="actions"><button id="exportButton" type="button" class="secondary">Download vendor report (CSV)</button><button id="refreshButton" type="button">Refresh records</button></div><div class="filters" style="margin-top:14px"><div class="field"><label for="overdueDays">Selected vendor overdue threshold (days)</label><input id="overdueDays" type="number" min="1" max="365" step="1" value="30" disabled></div><div class="field" style="display:flex;align-items:end"><button id="saveOverdueDays" type="button" class="secondary" disabled>Save vendor threshold</button></div></div><p class="hint">A pending challan becomes overdue when its remaining pieces have been with the vendor for the selected number of days. Each vendor can have a different threshold; the default is 30 days.</p>
 <p class="hint">Acceptance rate uses only receipts marked Approved or Needs rework. Pending quality reviews are excluded from the reviewed-piece calculation.</p>
 </section>
 <section class="panel">
 <h3>Vendor performance summary</h3>
-<div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Work processes</th><th>Dispatches</th><th>Pieces sent</th><th>Pieces received</th><th>Accepted</th><th>Rejected</th><th>Outstanding</th><th>Acceptance rate</th><th>Avg. return time</th></tr></thead><tbody id="vendorRows"><tr><td colspan="10" class="empty">Loading vendor records…</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Work processes</th><th>Dispatches</th><th>Pieces sent</th><th>Pieces received</th><th>Accepted</th><th>Rejected</th><th>Outstanding</th><th>Overdue PCS</th><th>Overdue challans</th><th>Acceptance rate</th><th>Avg. return time</th></tr></thead><tbody id="vendorRows"><tr><td colspan="12" class="empty">Loading vendor records…</td></tr></tbody></table></div>
 </section>
 <section class="panel">
 <h3>Selected vendor work history</h3>
@@ -56,6 +56,7 @@ const percent=(a,b)=>b?((a/b)*100).toFixed(1)+"%":"—";
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
 function reviewed(receipt){return receipt.qualityStatus==="Approved"||receipt.qualityStatus==="Needs rework";}
 function received(work){return (work.receipts||[]).reduce((sum,r)=>sum+num(r.receivedPieces),0);}
+function pendingAge(work){if(!work.dispatchDate)return 0;const start=new Date(String(work.dispatchDate).slice(0,10)+"T00:00:00");const now=new Date();const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());const days=Math.floor((today-start)/86400000);return Number.isFinite(days)?Math.max(0,days):0;}
 function summary(vendor,items){
 const sent=items.reduce((s,w)=>s+num(w.sentPieces),0);
 const got=items.reduce((s,w)=>s+received(w),0);
@@ -64,12 +65,15 @@ const accepted=reviewedReceipts.reduce((s,x)=>s+num(x.receipt.acceptedPieces),0)
 const rejected=reviewedReceipts.reduce((s,x)=>s+num(x.receipt.rejectedPieces),0);
 const reviewedQty=accepted+rejected;
 const outstanding=items.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
+const overdueThreshold=Number.isInteger(Number(vendor.overdueDays))&&Number(vendor.overdueDays)>=1&&Number(vendor.overdueDays)<=365?Number(vendor.overdueDays):30;
+const overdueItems=items.filter(w=>Math.max(0,num(w.sentPieces)-received(w))>0&&pendingAge(w)>=overdueThreshold);
+const overduePieces=overdueItems.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
 const days=[];
 items.forEach(w=>(w.receipts||[]).forEach(r=>{
 if(w.dispatchDate&&r.receiptDate){const start=new Date(w.dispatchDate+"T00:00:00"),end=new Date(r.receiptDate+"T00:00:00");const d=(end-start)/86400000;if(Number.isFinite(d)&&d>=0)days.push({days:d,qty:num(r.receivedPieces)});}
 }));
 const avgDays=days.length?days.reduce((s,x)=>s+x.days*x.qty,0)/Math.max(1,days.reduce((s,x)=>s+x.qty,0)):null;
-return {vendor,items,sent,got,accepted,rejected,reviewedQty,outstanding,rate:percent(accepted,reviewedQty),avgDays,processes:[...new Set(items.map(w=>canonicalWorkType(w.process)).filter(Boolean))].sort()};
+return {vendor,items,sent,got,accepted,rejected,reviewedQty,outstanding,overduePieces,overdueChallans:overdueItems.length,overdueThreshold,rate:percent(accepted,reviewedQty),avgDays,processes:[...new Set(items.map(w=>canonicalWorkType(w.process)).filter(Boolean))].sort()};
 }
 function currentRows(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
@@ -83,14 +87,16 @@ $("vendorRows").replaceChildren();
 if(!rows.length){$("vendorRows").append(node("tr","",""));const td=node("td","empty","No vendor records match this filter.");td.colSpan=10;$("vendorRows").replaceChildren(td);}
 rows.forEach(row=>{
 const tr=node("tr");const name=node("td");name.append(node("strong","",row.vendor.name||"Unnamed vendor"));if(row.vendor.phone)name.append(node("span","sub",row.vendor.phone));
-const cells=[name,node("td","",row.processes.join(", ")||"—"),node("td","",fmt(row.items.length)),node("td","",fmt(row.sent)),node("td","",fmt(row.got)),node("td","",fmt(row.accepted)),node("td","",fmt(row.rejected)),node("td","",fmt(row.outstanding)),node("td","",row.rate),node("td","",row.avgDays===null?"—":row.avgDays.toFixed(1)+" days")];
+const cells=[name,node("td","",row.processes.join(", ")||"—"),node("td","",fmt(row.items.length)),node("td","",fmt(row.sent)),node("td","",fmt(row.got)),node("td","",fmt(row.accepted)),node("td","",fmt(row.rejected)),node("td","",fmt(row.outstanding)),node("td","",fmt(row.overduePieces)),node("td","",fmt(row.overdueChallans)),node("td","",row.rate),node("td","",row.avgDays===null?"—":row.avgDays.toFixed(1)+" days")];
 cells.forEach(cell=>tr.append(cell));$("vendorRows").append(tr);
 });
 const all=works;const totalSent=all.reduce((s,w)=>s+num(w.sentPieces),0),totalOut=all.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
 const allReviewed=all.flatMap(w=>(w.receipts||[]).filter(reviewed));const allAccepted=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces),0),allQty=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces)+num(r.rejectedPieces),0);
 $("vendorTotal").textContent=fmt(vendors.length);$("dispatchTotal").textContent=fmt(all.length);$("outstandingTotal").textContent=fmt(totalOut);$("acceptanceTotal").textContent=percent(allAccepted,allQty);
-renderHistory();
+renderOverdueEditor();renderHistory();
 }
+function renderOverdueEditor(){const vendor=vendors.find(v=>String(v.id)===$("vendorFilter").value);const input=$("overdueDays"),button=$("saveOverdueDays");input.disabled=!vendor;button.disabled=!vendor;input.value=vendor?String(Number.isInteger(Number(vendor.overdueDays))&&Number(vendor.overdueDays)>=1&&Number(vendor.overdueDays)<=365?Number(vendor.overdueDays):30):"30";}
+async function saveOverdueThreshold(){const vendor=vendors.find(v=>String(v.id)===$("vendorFilter").value);if(!vendor)return;const days=Number($("overdueDays").value);if(!Number.isSafeInteger(days)||days<1||days>365){$("message").textContent="Enter a whole number from 1 to 365 days.";$("message").className="message show error";return;}const button=$("saveOverdueDays");button.disabled=true;try{const updated={...vendor,overdueDays:days,updatedAt:new Date().toISOString()};await GarmentDB.save("vendors",updated);vendors=vendors.map(v=>String(v.id)===String(updated.id)?updated:v);render();$("message").textContent="Overdue threshold saved for "+(vendor.name||"this vendor")+".";$("message").className="message show";}catch(error){$("message").textContent="Could not save vendor threshold: "+error.message;$("message").className="message show error";}finally{button.disabled=false;}}
 function renderHistory(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
 const box=$("history");box.replaceChildren();
@@ -107,8 +113,8 @@ box.append(card);
 }
 function csvCell(value){return '"'+String(value??"").replace(/"/g,'""')+'"';}
 function exportCsv(){
-const headers=["Vendor","Phone","Processes","Dispatch records","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Acceptance rate","Average return days"];
-const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.items.length,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
+const headers=["Vendor","Phone","Processes","Dispatch records","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Overdue pieces","Overdue challans","Overdue threshold days","Acceptance rate","Average return days"];
+const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.items.length,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.overduePieces,r.overdueChallans,r.overdueThreshold,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
 const csv="\uFEFF"+[headers,...rows].map(row=>row.map(csvCell).join(",")).join("\r\n");
 const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="vendor-performance-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
@@ -122,6 +128,6 @@ const processes=[...new Set(works.map(w=>canonicalWorkType(w.process)).filter(Bo
 render();
 }catch(error){$("message").textContent="Could not load vendor history: "+error.message;$("message").className="message show error";}
 }
-["vendorFilter","processFilter","fromDate","toDate"].forEach(id=>$(id).addEventListener("change",render));$("refreshButton").addEventListener("click",load);$("exportButton").addEventListener("click",exportCsv);
+["vendorFilter","processFilter","fromDate","toDate"].forEach(id=>$(id).addEventListener("change",render));$("refreshButton").addEventListener("click",load);$("exportButton").addEventListener("click",exportCsv);$("saveOverdueDays").addEventListener("click",saveOverdueThreshold);
 load();
 </script><script src="./labels.js"></script>\n</body></html>
