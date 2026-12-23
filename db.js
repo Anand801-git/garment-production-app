@@ -1714,7 +1714,7 @@
     const nextNotes=String(changes.notes||"").trim();
     if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate) || !nextNumber || nextNumber.length>50 || !nextVendorId || nextNotes.length>1000) throw new Error("Enter a valid date, physical challan number, registered vendor and notes (maximum 1,000 characters).");
     const dateObject=new Date(nextDate+"T00:00:00");
-    if (!Number.isFinite(dateObject.getTime()) || dateObject.toISOString().slice(0,10)!==nextDate) throw new Error("The challan date is invalid.");
+    if (!Number.isFinite(dateObject.getTime()) || dateObject.getFullYear()<1000) throw new Error("The challan date is invalid.");
     const fyStart=dateObject.getMonth()>=3?dateObject.getFullYear():dateObject.getFullYear()-1;
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
@@ -1728,9 +1728,9 @@
         if(--pending!==0||failure)return;
         try{
           const all=values.allWorks||[];
-          const group=all.filter(item=>!item.isRework&&!item.cancelled&&String(item.challanId||"")===String(challanId));
-          if(!group.length)throw new Error("This challan could not be found or has already been cancelled.");
-          if(group.some(item=>item.isRework||item.cancelled))throw new Error("A cancelled or rework record cannot be edited as a shared challan.");
+          const group=all.filter(item=>!item.isRework&&String(item.challanId||"")===String(challanId));
+          if(!group.length)throw new Error("This challan could not be found.");
+          if(group.some(item=>item.cancelled))throw new Error("A cancelled component row exists in this challan. No shared edit was applied; review its cancellation history first.");
           const first=group[0];
           if(group.some(item=>String(item.erpReference||"")!==String(first.erpReference||"")||String(item.challanNumber||"")!==String(first.challanNumber||"")||String(item.vendorId||"")!==String(first.vendorId||"")||String(item.process||"")!==String(first.process||"")||String(item.dispatchDate||"")!==String(first.dispatchDate||""))) throw new Error("The saved component rows do not agree on their shared challan details. No changes were made; please review the records.");
           const vendor=(values.allVendors||[]).find(item=>String(item.id)===nextVendorId);
