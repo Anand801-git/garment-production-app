@@ -71,13 +71,15 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <p class="small">Create one dispatch record for each component sent to a vendor. Use a separate record for a later dispatch or a different work stage.</p>
 <form id="dispatchForm">
 <div class="grid">
-<div class="field"><label for="dispatchJob">Job Card *</label><select id="dispatchJob" required><option value="">Select Job Card</option></select></div>
-<div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
 <div class="field"><label for="dispatchProcess">Work stage / process *</label><select id="dispatchProcess" required><option value="">Select approved process</option></select></div>
-<div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
+<div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div>
+<div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
-<div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
-<div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"><small class="meta">For later stages, the app checks accepted PCS returned from the previous stage and prevents sending more than is available.</small></div>
+<div class="field"><label for="dispatchChallan">Physical challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter the number written on the vendor challan"></div>
+<div class="field"><label>Internal ERP reference</label><input id="dispatchErpReference" readonly value="Generated when saved"></div>
+</div>
+<div class="field"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><label>Designs / Job Cards in this challan</label><button type="button" class="secondary" id="addDispatchDesign">+ Add design</button></div><div id="dispatchDesignRows" class="list"></div><p class="small">Choose each Job Card once. All its components are included together. Every design in this physical challan must have the same PCS quantity.</p></div>
+<div class="item" style="margin:12px 0;background:#f8fafb"><strong>Optional job-work costing details</strong><p class="meta">Enter agreed rates for this dispatch. Final charges will use accepted quantities and recorded stone counts.</p><div class="grid" style="margin-top:10px">
 </div>
 <div class="item" style="margin:12px 0;background:#f8fafb">
 <strong>Optional job-work costing details</strong>
@@ -469,51 +471,66 @@ $("vendorCancel").addEventListener("click",resetVendor);
 $("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),ownerName:$("vendorOwner").value.trim(),phone:old?.phone||"",workTypes:selectedVendorWorkTypes.join(", "),notes:$("vendorNotes").value.trim(),active:old?old.active!==false:true,createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!selectedVendorWorkTypes.length){message("Enter the vendor name and select at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function populateDispatchChoices(){
  populateApprovedProcessChoices();
- const jobSelect=$("dispatchJob"),oldJob=jobSelect.value;
- jobSelect.replaceChildren(new Option("Select Job Card",""));
- [...state.jobs].filter(j=>j.status!=="cancelled").sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>jobSelect.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
- if(state.jobs.some(j=>j.id===oldJob&&j.status!=="cancelled"))jobSelect.value=oldJob;
  const vendorSelect=$("dispatchVendor"),oldVendor=vendorSelect.value;
  vendorSelect.replaceChildren(new Option("Select vendor",""));
  [...state.vendors].filter(v=>v.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendorSelect.add(new Option(v.name,v.id)));
  if(state.vendors.some(v=>v.id===oldVendor))vendorSelect.value=oldVendor;
- populateComponentChoices();
+ if(!$("dispatchDesignRows").children.length)addDispatchDesignRow();
+ populateDispatchDesignChoices();
 }
-function populateComponentChoices(){
- const select=$("dispatchComponent"),old=select.value;
- select.replaceChildren(new Option("Select component",""));
- const job=state.jobs.find(j=>j.id===$("dispatchJob").value);
- (job?.components||[]).forEach((c,i)=>select.add(new Option(c.name+" · "+(c.materialName||"Material not selected"),String(i))));
- if((job?.components||[]).some((c,i)=>String(i)===old))select.value=old;
+function addDispatchDesignRow(){
+ const card=node("div","item dispatch-design-row");card.style.display="grid";card.style.gridTemplateColumns="minmax(220px,2fr) minmax(120px,1fr) auto";card.style.gap="10px";card.style.alignItems="end";
+ const jobWrap=node("div","field"),jobLabel=node("label","","Job Card / design *"),jobSelect=node("select");jobSelect.required=true;jobSelect.add(new Option("Select Job Card",""));jobWrap.append(jobLabel,jobSelect);
+ const qtyWrap=node("div","field"),qtyLabel=node("label","","Pieces for this design *"),qty=node("input");qty.type="number";qty.min="1";qty.step="1";qty.required=true;qty.placeholder="e.g. 120";qtyWrap.append(qtyLabel,qty);
+ const remove=node("button","secondary","Remove");remove.type="button";remove.addEventListener("click",()=>{if($("dispatchDesignRows").children.length<=1){message("A challan must contain at least one design.","error");return;}card.remove();});
+ card.append(jobWrap,qtyWrap,remove);$("dispatchDesignRows").append(card);populateDispatchDesignChoices();
 }
-$("dispatchJob").addEventListener("change",populateComponentChoices);
+function populateDispatchDesignChoices(){
+ [...$("dispatchDesignRows").querySelectorAll(".dispatch-design-row")].forEach(card=>{
+  const select=card.querySelector("select"),old=select.value;select.replaceChildren(new Option("Select Job Card",""));
+  [...state.jobs].filter(j=>j.status!=="cancelled").sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>select.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
+  if(state.jobs.some(j=>j.id===old&&j.status!=="cancelled"))select.value=old;
+ });
+}
+$("addDispatchDesign").addEventListener("click",addDispatchDesignRow);
 $("dispatchForm").addEventListener("submit",async e=>{
  e.preventDefault();
- const job=state.jobs.find(j=>j.id===$("dispatchJob").value);
- const componentIndex=Number($("dispatchComponent").value),component=job?.components?.[componentIndex];
- const qty=Number($("dispatchQty").value),challan=$("dispatchChallan").value.trim();
- if(!job){message("Choose an existing Job Card first. Create a new Job Card in the Job Card section before making its challan.","error");return;}
- if(!component){message("Choose a component for this challan.","error");return;}
- if(!Number.isSafeInteger(qty)||qty<1){message("Pieces sent must be a whole number greater than zero.","error");return;}
- if(!challan){message("Enter the challan number.","error");return;}
- if(state.workOrders.some(w=>(w.challanNumber||"").toLowerCase()===challan.toLowerCase())){message("This challan number is already recorded.","error");return;}
- const now=new Date().toISOString();
- const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),workflowPath:$("dispatchPath").value,scanApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,embroideryRatePerAcceptedPiece:Number($("dispatchEmbroideryRate").value||0),zirconStoneCount:Number($("dispatchZirconStones").value||0),zirconRatePerStone:Number($("dispatchZirconRate").value||0),handworkRatePerAcceptedPiece:Number($("dispatchHandworkRate").value||0),additionalFixedCharge:Number($("dispatchExtraCharge").value||0),notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
- if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
- const values=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
- if(values.some(v=>!Number.isFinite(v)||v<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values.","error");return;}
- const currentProcess=String(record.process||"").trim().toLowerCase();
- const componentHistory=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(job.id)&&Number(w.componentIndex)===componentIndex);
- const isLaterStage=componentHistory.some(w=>String(w.process||"").trim().toLowerCase()!==currentProcess);
- let movement=null;
- if(!isLaterStage){
-  const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
-  if(!material||!(Number(component.cut)>0)){message("Register this material and enter a valid CUT before the first dispatch.","error");return;}
-  movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for first dispatch of "+component.name+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+ const vendor=state.vendors.find(v=>v.id===$("dispatchVendor").value),process=$("dispatchProcess").value.trim(),dispatchDate=$("dispatchDate").value,challan=$("dispatchChallan").value.trim();
+ const designRows=[...$("dispatchDesignRows").querySelectorAll(".dispatch-design-row")].map(card=>({job:state.jobs.find(j=>j.id===card.querySelector("select").value),qty:Number(card.querySelector("input").value)}));
+ if(!vendor||!process||!dispatchDate||!challan){message("Complete the work stage, vendor, dispatch date and physical challan number.","error");return;}
+ if(!designRows.length||designRows.some(row=>!row.job)){message("Choose a Job Card for every design row.","error");return;}
+ if(designRows.some(row=>!Number.isSafeInteger(row.qty)||row.qty<1)){message("Enter a whole PCS quantity greater than zero for every design.","error");return;}
+ if(new Set(designRows.map(row=>String(row.job.id))).size!==designRows.length){message("Choose each Job Card only once in a physical challan.","error");return;}
+ if(new Set(designRows.map(row=>row.qty)).size!==1){message("All designs in one challan must have the same PCS quantity.","error");return;}
+ const fyDate=new Date(dispatchDate+"T00:00:00"),fyStart=fyDate.getMonth()>=3?fyDate.getFullYear():fyDate.getFullYear()-1;
+ const sameStageNumber=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.challanNumber||"").trim().toLowerCase()===challan.toLowerCase()&&Number(w.financialYearStart??(()=>{const d=new Date(String(w.dispatchDate||"").slice(0,10)+"T00:00:00");return Number.isFinite(d.getTime())?(d.getMonth()>=3?d.getFullYear():d.getFullYear()-1):-1;})())===fyStart&&processKey(w.process)===processKey(process));
+ if(sameStageNumber.length){message("This physical challan number is already used for this work stage in the same financial year. It cannot be reused for another dispatch or vendor.","error");return;}
+ for(const row of designRows){
+  const existing=state.workOrders.find(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(row.job.id)&&processKey(w.process)===processKey(process)&&String(w.vendorId)!==String(vendor.id));
+  if(existing){message("The design "+row.job.designName+" is already assigned to another vendor for this work stage. Keep the same vendor for all components at this stage.","error");return;}
+  if(!Array.isArray(row.job.components)||!row.job.components.length){message("The Job Card "+row.job.jobCardNumber+" has no components to dispatch.","error");return;}
+ }
+ const path=$("dispatchPath").value,now=new Date().toISOString(),challanId=uid("challan"),erpReference="ERP-"+fyStart+"-"+challanId.slice(-8).toUpperCase();
+ const rates={embroideryRatePerAcceptedPiece:Number($("dispatchEmbroideryRate").value||0),zirconStoneCount:Number($("dispatchZirconStones").value||0),zirconRatePerStone:Number($("dispatchZirconRate").value||0),handworkRatePerAcceptedPiece:Number($("dispatchHandworkRate").value||0),additionalFixedCharge:Number($("dispatchExtraCharge").value||0)};
+ if(Object.values(rates).some(v=>!Number.isFinite(v)||v<0)||!Number.isSafeInteger(rates.zirconStoneCount)){message("Enter valid non-negative costing values.","error");return;}
+ const records=[],movements=[];
+ for(const row of designRows)for(let componentIndex=0;componentIndex<row.job.components.length;componentIndex++){
+  const component=row.job.components[componentIndex],record={id:uid("dispatch"),challanId,erpReference,financialYearStart:fyStart,jobCardId:row.job.id,jobCardNumber:row.job.jobCardNumber,designName:row.job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process,workflowPath:path,scanApproval:path==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:path==="separate_zircon"?"Pending approval":"Not applicable",vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate,challanNumber:challan,sentPieces:row.qty,...rates,notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
+  const history=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(row.job.id)&&Number(w.componentIndex)===componentIndex);
+  const isLaterStage=history.some(w=>processKey(w.process)!==processKey(process));let movement=null;
+  if(!isLaterStage){
+   const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
+   if(!material||!(Number(component.cut)>0)){message("Register the material and enter a valid CUT for "+row.job.jobCardNumber+" · "+component.name+" before its first dispatch.","error");return;}
+   movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-row.qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:row.job.id,jobCardNumber:row.job.jobCardNumber,componentIndex,componentName:component.name,movementDate:dispatchDate,notes:"Material used for first dispatch of "+component.name+" · "+process+" · "+challan,createdAt:now,updatedAt:now};
+  }
+  records.push(record);movements.push(movement);
  }
  const btn=$("dispatchSave");btn.disabled=true;
- try{await GarmentDB.addWorkOrderWithStock(record,movement,[]);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully."+(isLaterStage?" Material stock was not deducted again because this component had already left the factory.":""),"ok");}
- catch(err){message("Could not save dispatch: "+err.message,"error");}
+ try{
+  await GarmentDB.addWorkOrdersWithStock(records,movements);$("dispatchErpReference").value=erpReference;
+  $("dispatchForm").reset();$("dispatchDate").value=today();$("dispatchDesignRows").replaceChildren();addDispatchDesignRow();populateDispatchChoices();await refresh();
+  message("Physical challan "+challan+" saved as "+erpReference+" with "+records.length+" component dispatch records. Stock and purchase allocations were checked together.","ok");
+ }catch(err){message("Could not save the complete challan: "+err.message,"error");}
  finally{btn.disabled=false;}
 });
 async function createReworkDispatch(workOrderId,receiptId){
