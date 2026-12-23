@@ -1331,6 +1331,62 @@
     });
   }
 
+  async function cancelWorkOrdersWithStock(workOrderIds, reason) {
+    if (!Array.isArray(workOrderIds) || !workOrderIds.length || !String(reason || "").trim()) throw new Error("Select a challan and enter a cancellation reason.");
+    const ids = [...new Set(workOrderIds.map(String))];
+    if (ids.length !== workOrderIds.length) throw new Error("The challan contains duplicate component references.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["workOrders","stockMovements","purchaseAllocations","activityLog"],"readwrite");
+      const works=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),allocations=tx.objectStore("purchaseAllocations"),logs=tx.objectStore("activityLog");
+      let failure=null,settled=false;
+      const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
+      const requests={allWorks:works.getAll(),allMovements:movements.getAll(),allAllocations:allocations.getAll()};
+      const values={};let pending=Object.keys(requests).length;
+      const finish=()=>{
+        if(--pending!==0||failure)return;
+        try{
+          const selected=ids.map(id=>(values.allWorks||[]).find(item=>String(item.id)===id));
+          if(selected.some(item=>!item))throw new Error("One of the challan component records could not be found.");
+          if(selected.some(item=>item.cancelled||item.isRework||(item.receipts||[]).length))throw new Error("A challan with a return, rework record or previous cancellation cannot be cancelled as a whole.");
+          const allocationTotals=new Map(),reversals=[],now=new Date().toISOString();
+          selected.forEach(record=>{
+            (record.allocationConsumption||[]).forEach(item=>{
+              const current=allocationTotals.get(String(item.allocationId))||{metres:0,quantity:0};
+              current.metres+=Number(item.consumedMetres||0);current.quantity+=Number(item.consumedQuantity||0);
+              allocationTotals.set(String(item.allocationId),current);
+            });
+            const movementId="consumption-"+record.id;
+            const original=(values.allMovements||[]).find(item=>String(item.id)===movementId);
+            if((record.allocationConsumption||[]).length&&!original)throw new Error("The original material deduction for "+(record.challanNumber||record.id)+" is missing. Nothing was cancelled.");
+            if(original&&!original.reversedAt)reversals.push({record,original});
+          });
+          for(const [allocationId,total] of allocationTotals){
+            const allocation=(values.allAllocations||[]).find(item=>String(item.id)===allocationId);
+            if(!allocation)throw new Error("A purchase allocation linked to this challan is missing. Nothing was cancelled.");
+            if(Number(allocation.consumedQuantity||0)+0.0001<total.quantity||Number(allocation.consumedMetres||0)+0.0001<total.metres)throw new Error("The purchase allocation no longer matches this challan's recorded consumption. Nothing was cancelled.");
+            allocation.consumedMetres=Math.max(0,Number((Number(allocation.consumedMetres||0)-total.metres).toFixed(3)));
+            allocation.consumedQuantity=Math.max(0,Number((Number(allocation.consumedQuantity||0)-total.quantity).toFixed(3)));
+            allocation.updatedAt=now;allocations.put(allocation);
+          }
+          reversals.forEach(({record,original})=>{
+            movements.add({id:"reversal-consumption-"+record.id,movementType:"adjustment",materialId:original.materialId,materialName:original.materialName,quantityMetres:Math.abs(Number(original.quantityMetres||0)),sourceId:record.id,sourceType:"workOrderCancellation",movementDate:now.slice(0,10),notes:"Reversal of cancelled dispatch "+(record.challanNumber||record.id)+" · "+String(reason).trim(),createdAt:now,updatedAt:now});
+            original.reversedAt=now;movements.put(original);
+          });
+          selected.forEach(record=>{
+            record.cancelled=true;record.cancelReason=String(reason).trim();record.cancelledAt=now;record.updatedAt=now;works.put(record);
+            logs.add({id:"activity-"+Date.now()+"-cancel-"+Math.random().toString(36).slice(2,9),action:"cancelled",section:"workOrders",recordId:String(record.id),recordLabel:String(record.erpReference||record.challanNumber||record.id),timestamp:now,notes:String(reason).trim()});
+          });
+          logs.add({id:"activity-"+Date.now()+"-challan-cancel-"+Math.random().toString(36).slice(2,9),action:"cancelled",section:"challans",recordId:String(selected[0].challanId||selected[0].id),recordLabel:String(selected[0].erpReference||selected[0].challanNumber||selected[0].id),timestamp:now,notes:String(reason).trim()});
+        }catch(error){fail(error);}
+      };
+      Object.entries(requests).forEach(([key,request])=>{request.onsuccess=()=>{values[key]=request.result;finish();};request.onerror=()=>fail(request.error||new Error("Could not verify all challan stock and allocation records."));});
+      tx.oncomplete=()=>{if(settled)return;settled=true;resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("The challan could not be cancelled safely."));};
+      tx.onabort=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Challan cancellation was cancelled; no rows were changed."));};
+    });
+  }
+
   async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db = await openDatabase();
@@ -2207,7 +2263,7 @@
 
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, cancelWorkOrdersWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
