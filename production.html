@@ -527,8 +527,8 @@ $("dispatchForm").addEventListener("submit",async e=>{
  }
  const btn=$("dispatchSave");btn.disabled=true;
  try{
-  await GarmentDB.addWorkOrdersWithStock(records,movements);$("dispatchErpReference").value=erpReference;
-  $("dispatchForm").reset();$("dispatchDate").value=today();$("dispatchDesignRows").replaceChildren();addDispatchDesignRow();populateDispatchChoices();await refresh();
+  await GarmentDB.addWorkOrdersWithStock(records,movements);
+  $("dispatchForm").reset();$("dispatchErpReference").value=erpReference;$("dispatchDate").value=today();$("dispatchDesignRows").replaceChildren();addDispatchDesignRow();populateDispatchChoices();await refresh();
   message("Physical challan "+challan+" saved as "+erpReference+" with "+records.length+" component dispatch records. Stock and purchase allocations were checked together.","ok");
  }catch(err){message("Could not save the complete challan: "+err.message,"error");}
  finally{btn.disabled=false;}
