@@ -1706,6 +1706,76 @@
       tx.oncomplete=()=>{resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};tx.onerror=()=>reject(tx.error||new Error("Could not update purchase allocations."));tx.onabort=()=>reject(tx.error||new Error("Allocation update was cancelled."));
     });
   }
+  async function updateChallanDetails(challanId, changes) {
+    if (!challanId || !changes || typeof changes !== "object") throw new Error("A valid challan and its corrected details are required.");
+    const nextDate=String(changes.dispatchDate||"").trim();
+    const nextNumber=String(changes.challanNumber||"").trim();
+    const nextVendorId=String(changes.vendorId||"").trim();
+    const nextNotes=String(changes.notes||"").trim();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate) || !nextNumber || nextNumber.length>50 || !nextVendorId || nextNotes.length>1000) throw new Error("Enter a valid date, physical challan number, registered vendor and notes (maximum 1,000 characters).");
+    const dateObject=new Date(nextDate+"T00:00:00");
+    if (!Number.isFinite(dateObject.getTime()) || dateObject.toISOString().slice(0,10)!==nextDate) throw new Error("The challan date is invalid.");
+    const fyStart=dateObject.getMonth()>=3?dateObject.getFullYear():dateObject.getFullYear()-1;
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["workOrders","vendors","activityLog"],"readwrite");
+      const works=tx.objectStore("workOrders"),vendors=tx.objectStore("vendors"),logs=tx.objectStore("activityLog");
+      let failure=null,settled=false;
+      const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
+      const requests={allWorks:works.getAll(),allVendors:vendors.getAll()};
+      const values={};let pending=Object.keys(requests).length;
+      const finish=()=>{
+        if(--pending!==0||failure)return;
+        try{
+          const all=values.allWorks||[];
+          const group=all.filter(item=>!item.isRework&&!item.cancelled&&String(item.challanId||"")===String(challanId));
+          if(!group.length)throw new Error("This challan could not be found or has already been cancelled.");
+          if(group.some(item=>item.isRework||item.cancelled))throw new Error("A cancelled or rework record cannot be edited as a shared challan.");
+          const first=group[0];
+          if(group.some(item=>String(item.erpReference||"")!==String(first.erpReference||"")||String(item.challanNumber||"")!==String(first.challanNumber||"")||String(item.vendorId||"")!==String(first.vendorId||"")||String(item.process||"")!==String(first.process||"")||String(item.dispatchDate||"")!==String(first.dispatchDate||""))) throw new Error("The saved component rows do not agree on their shared challan details. No changes were made; please review the records.");
+          const vendor=(values.allVendors||[]).find(item=>String(item.id)===nextVendorId);
+          if(!vendor)throw new Error("The selected vendor is no longer in the Vendor Register.");
+          const hasReturns=group.some(item=>(item.receipts||[]).length>0);
+          if(hasReturns&&nextVendorId!==String(first.vendorId||""))throw new Error("The vendor cannot be changed after any component in this challan has a return.");
+          const processKey=String(first.process||"").trim().toLowerCase();
+          const duplicate=all.some(item=>{
+            if(item.cancelled||item.isRework||group.some(row=>String(row.id)===String(item.id)))return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey)return false;
+            const existingDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const existingFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(existingDate.getTime())?(existingDate.getMonth()>=3?existingDate.getFullYear():existingDate.getFullYear()-1):-1;
+            return existingFy===fyStart;
+          });
+          if(duplicate)throw new Error("That physical challan number is already used for this work stage in the same financial year.");
+          if(nextVendorId!==String(first.vendorId||"")){
+            const jobIds=new Set(group.map(item=>String(item.jobCardId)));
+            const conflict=all.find(item=>!item.cancelled&&!item.isRework&&!group.some(row=>String(row.id)===String(item.id))&&jobIds.has(String(item.jobCardId))&&String(item.process||"").trim().toLowerCase()===processKey&&String(item.vendorId||"")!==nextVendorId);
+            if(conflict)throw new Error("One of these designs already has another active dispatch with a different vendor for this work stage.");
+          }
+          const now=new Date().toISOString();
+          group.forEach(previous=>{
+            const fields=[];
+            if(String(previous.vendorId||"")!==nextVendorId)fields.push("vendor");
+            if(String(previous.dispatchDate||"")!==nextDate)fields.push("dispatch date / financial year");
+            if(String(previous.challanNumber||"").trim()!==nextNumber)fields.push("physical challan number");
+            if(String(previous.notes||"")!==nextNotes)fields.push("notes");
+            const history=[...(previous.dispatchEditHistory||[])];
+            if(fields.length)history.push({at:now,changedFields:fields,previousVendorId:previous.vendorId||null,previousVendorName:previous.vendorName||"",newVendorId:vendor.id,newVendorName:vendor.name||"",previousDispatchDate:previous.dispatchDate||"",newDispatchDate:nextDate,previousChallanNumber:previous.challanNumber||"",newChallanNumber:nextNumber});
+            works.put({...previous,vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate:nextDate,financialYearStart:fyStart,challanNumber:nextNumber,notes:nextNotes,dispatchEditHistory:history,updatedAt:now});
+            all.filter(item=>item.isRework&&String(item.parentWorkOrderId)===String(previous.id)).forEach(rework=>{
+              works.put({...rework,challanNumber:nextNumber,updatedAt:now});
+            });
+          });
+          logs.add({id:"activity-"+Date.now()+"-challan-edit-"+Math.random().toString(36).slice(2,9),action:"updated",section:"challans",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Shared challan details updated for "+group.length+" component rows. Dispatch quantities, component records, process, receipts, stock movements and internal ERP reference were preserved."});
+          logs.add({id:"activity-"+Date.now()+"-challan-work-"+Math.random().toString(36).slice(2,9),action:"updated",section:"workOrders",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Physical challan "+first.challanNumber+" updated to "+nextNumber+"; vendor "+(first.vendorName||"")+"; date "+first.dispatchDate+" → "+nextDate+"."});
+        }catch(error){fail(error);}
+      };
+      Object.entries(requests).forEach(([key,request])=>{request.onsuccess=()=>{values[key]=request.result;finish();};request.onerror=()=>fail(request.error||new Error("Could not load challan details and vendor records."));});
+      tx.oncomplete=()=>{if(settled)return;settled=true;resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      tx.onerror=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("The complete challan could not be updated."));};
+      tx.onabort=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Challan editing was cancelled. No component rows were changed."));};
+    });
+  }
+
   async function updateWorkOrderDispatchDetails(record) {
     if (!record || !record.id) throw new Error("A valid dispatch record is required.");
     const db = await openDatabase();
@@ -2263,7 +2333,7 @@
 
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, cancelWorkOrdersWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, updateChallanDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, cancelWorkOrdersWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
