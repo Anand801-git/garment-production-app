@@ -1635,6 +1635,96 @@
     });
   }
 
+  async function addMaterialStockAdjustment(record) {
+    if (!record || !record.id || !record.materialId) throw new Error("Choose a material and enter a valid stock correction.");
+    const quantity = Number(record.quantityMetres);
+    if (!Number.isFinite(quantity) || Math.abs(quantity) < 0.000001) throw new Error("Enter a non-zero stock correction quantity.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["materials", "purchases", "stockMovements", "activityLog"], "readwrite");
+      const materials = tx.objectStore("materials"), purchases = tx.objectStore("purchases");
+      const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
+      let failure = null, result = null, material = null, purchaseRows = null, movementRows = null;
+      const fail = error => { failure = error instanceof Error ? error : new Error(String(error)); try { tx.abort(); } catch (_) {} };
+      const finish = () => {
+        if (!material || !purchaseRows || !movementRows || failure) return;
+        if (material.missing) { fail(new Error("Material not found. Refresh and try again.")); return; }
+        const recorded = new Set(movementRows.filter(item => item.sourceType === "purchase").map(item => String(item.sourceId)));
+        const legacy = purchaseRows.filter(item => String(item.materialId) === String(material.id) && !recorded.has(String(item.id)))
+          .reduce((sum, item) => sum + Number(item.totalMaterialMetres ?? (Number(item.quantity || 0) * Number(item.cutPerPiece || 0))), 0);
+        const current = Number(material.openingQuantity || 0) + legacy + movementRows.filter(item => String(item.materialId) === String(material.id)).reduce((sum, item) => sum + Number(item.quantityMetres || 0), 0);
+        if (current + quantity < -0.0001) { fail(new Error("This correction would make available stock negative. The stock was not changed.")); return; }
+        const now = new Date().toISOString();
+        result = { ...record, quantityMetres: Number(quantity.toFixed(3)), materialName: material.materialName || record.materialName || "", movementType: "adjustment", sourceType: "manual", createdAt: record.createdAt || now, updatedAt: now };
+        movements.add(result);
+        logs.add({ id: "activity-" + Date.now() + "-material-adjust-" + Math.random().toString(36).slice(2,9), action: "created", section: "stockMovements", recordId: String(result.id), recordLabel: String(material.materialName || material.id), timestamp: now, notes: "Manual stock correction: " + result.quantityMetres + " " + (material.unit || "unit") + ". " + String(result.reason || "") });
+      };
+      const mr = materials.get(record.materialId), pr = purchases.getAll(), sr = movements.getAll();
+      mr.onsuccess = () => { material = mr.result || { missing: true }; finish(); };
+      pr.onsuccess = () => { purchaseRows = pr.result || []; finish(); };
+      sr.onsuccess = () => { movementRows = sr.result || []; finish(); };
+      mr.onerror = () => fail(mr.error || new Error("Could not read material."));
+      pr.onerror = () => fail(pr.error || new Error("Could not read purchases."));
+      sr.onerror = () => fail(sr.error || new Error("Could not read material stock history."));
+      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => reject(failure || tx.error || new Error("Stock correction could not be saved."));
+      tx.onabort = () => reject(failure || tx.error || new Error("Stock correction was cancelled. No changes were saved."));
+    });
+  }
+
+  async function migrateLegacyFinishedStock() {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["jobCards", "finishedStockMovements", "activityLog"], "readwrite");
+      const jobs = tx.objectStore("jobCards"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
+      const jr = jobs.getAll(), mr = movements.getAll();
+      let jobRows = null, movementRows = null, result = 0, failure = null;
+      const finish = () => {
+        if (!jobRows || !movementRows || failure) return;
+        const linked = new Set(movementRows.filter(item => item && item.jobCardId !== undefined && item.jobCardId !== null).map(item => String(item.jobCardId)));
+        const now = new Date().toISOString();
+        jobRows.filter(job => job && job.status === "completed" && job.completion && !linked.has(String(job.id))).forEach(job => {
+          const id = "legacy-fg-" + job.id;
+          movements.add({ id, movementType: "addition", quantityPieces: Math.max(0, Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: job.completion.completedAt || job.jobDate || now.slice(0,10), sourceType: "legacy_completion", sourceId: job.id, reason: "Existing completed Job Card carried forward into finished stock ledger.", createdAt: now });
+          logs.add({ id: "activity-" + Date.now() + "-legacy-fg-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: id, recordLabel: String(job.designName || job.jobCardNumber || job.id), timestamp: now, notes: "Legacy completed Job Card added to the finished stock ledger." });
+          linked.add(String(job.id)); result += 1;
+        });
+      };
+      jr.onsuccess = () => { jobRows = jr.result || []; finish(); };
+      mr.onsuccess = () => { movementRows = mr.result || []; finish(); };
+      jr.onerror = () => { failure = jr.error || new Error("Could not read Job Cards."); try { tx.abort(); } catch (_) {} };
+      mr.onerror = () => { failure = mr.error || new Error("Could not read finished stock history."); try { tx.abort(); } catch (_) {} };
+      tx.oncomplete = () => { resolve(result); if (result) maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => reject(failure || tx.error || new Error("Legacy finished stock could not be migrated."));
+      tx.onabort = () => reject(failure || tx.error || new Error("Finished stock migration was cancelled."));
+    });
+  }
+
+  async function addFinishedStockAdjustment(record) {
+    if (!record || !record.id || !String(record.designName || "").trim()) throw new Error("Choose a design and enter a valid finished stock correction.");
+    const quantity = Number(record.quantityPieces), reason = String(record.reason || "").trim();
+    if (!Number.isSafeInteger(quantity) || quantity === 0 || !reason) throw new Error("Enter a non-zero whole PCS quantity and a reason.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["finishedStockMovements", "activityLog"], "readwrite");
+      const movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
+      const request = movements.getAll();
+      let result = null, failure = null;
+      request.onsuccess = () => {
+        const current = (request.result || []).filter(item => String(item.designName || "Unnamed design") === String(record.designName)).reduce((sum, item) => sum + Number(item.quantityPieces || 0), 0);
+        if (current + quantity < 0) { failure = new Error("This correction would make finished stock negative. The stock was not changed."); try { tx.abort(); } catch (_) {} return; }
+        const now = new Date().toISOString();
+        result = { ...record, quantityPieces: quantity, movementType: "adjustment", jobCardId: "", jobCardNumber: "", sourceType: "manual", createdAt: record.createdAt || now };
+        movements.add(result);
+        logs.add({ id: "activity-" + Date.now() + "-fg-adjust-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: String(result.id), recordLabel: String(result.designName), timestamp: now, notes: "Manual finished stock correction: " + quantity + " PCS. " + reason });
+      };
+      request.onerror = () => { failure = request.error || new Error("Could not read finished stock history."); try { tx.abort(); } catch (_) {} };
+      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => reject(failure || tx.error || new Error("Finished stock correction could not be saved."));
+      tx.onabort = () => reject(failure || tx.error || new Error("Finished stock correction was cancelled. No changes were saved."));
+    });
+  }
+
   async function requestPersistentStorage() {
     if (!navigator.storage || !navigator.storage.persist) return { supported: false, granted: false };
     return { supported: true, granted: await navigator.storage.persist() };
@@ -1939,7 +2029,7 @@
 
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
