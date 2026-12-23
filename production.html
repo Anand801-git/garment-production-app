@@ -606,7 +606,18 @@ function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
 if(!list.length){$("workOrderList").append(node("p","empty","No component dispatches recorded yet."));return;}
+const displayedChallans=new Set();
 list.forEach(w=>{
+if(w.challanId&&!displayedChallans.has(String(w.challanId))){
+ displayedChallans.add(String(w.challanId));
+ const group=state.workOrders.filter(item=>String(item.challanId)===String(w.challanId));
+ const header=node("article","item");header.style.border="1px solid #b8c8d4";header.style.background="#f4f8fb";
+ header.append(node("strong","",w.erpReference||"Consolidated challan"),node("div","meta","Physical CN: "+w.challanNumber+" · "+(canonicalWorkType(w.process)||w.process)+" · "+w.vendorName+" · "+safeDate(w.dispatchDate)));
+ const designs=[...new Set(group.map(item=>item.designName+" ("+item.jobCardNumber+")"))];
+ header.append(node("div","meta",designs.length+" design(s) · "+group.length+" component dispatch row(s) · "+group.reduce((sum,item)=>sum+Number(item.sentPieces||0),0)+" component PCS recorded"));
+ header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
+ $("workOrderList").append(header);
+}
 const received=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const accepted=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0);
 const rejected=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
@@ -627,7 +638,7 @@ card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")))
 }
 
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
-if(!w.isRework&&!w.cancelled){
+if(!w.isRework&&!w.cancelled&&!w.challanId){
 const editButton=node("button","secondary","Edit dispatch details");editButton.type="button";editButton.style.marginTop="10px";
 editButton.addEventListener("click",()=>{
 if(card.querySelector(".dispatch-edit-form"))return;
@@ -682,7 +693,7 @@ card.append(history);
 }
 }
 
-if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!(w.receipts||[]).length){
+if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!w.challanId&&!(w.receipts||[]).length){
 const cancelButton=node("button","danger","Cancel dispatch and reverse stock");cancelButton.type="button";cancelButton.style.marginTop="10px";
 cancelButton.addEventListener("click",async()=>{
 const reason=window.prompt("Why are you cancelling this dispatch? This reason will be saved in Activity History.");
