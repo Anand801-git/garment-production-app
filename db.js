@@ -1153,6 +1153,152 @@
   }
 
 
+  async function addWorkOrdersWithStock(records, movements) {
+    if (!Array.isArray(records) || !records.length) throw new Error("Add at least one component row to the challan.");
+    if (!Array.isArray(movements) || movements.length !== records.length) throw new Error("Each component row must have a matching stock movement entry (or null).");
+    const ids = new Set();
+    records.forEach(record => {
+      if (!record || !record.id || ids.has(String(record.id))) throw new Error("Every component dispatch must have a unique ID.");
+      ids.add(String(record.id));
+      if (!Number.isSafeInteger(Number(record.sentPieces)) || Number(record.sentPieces) < 1) throw new Error("Every component row must have a valid whole-piece quantity.");
+    });
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials", "jobCards"];
+      const tx = db.transaction(names, "readwrite");
+      const works = tx.objectStore("workOrders"), stock = tx.objectStore("stockMovements");
+      const logs = tx.objectStore("activityLog"), allocationStore = tx.objectStore("purchaseAllocations");
+      let failure = null, settled = false;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { tx.abort(); } catch (_) {}
+      };
+      const requests = {
+        existingWorks: works.getAll(),
+        allocations: allocationStore.getAll(),
+        stockMovements: stock.getAll(),
+        purchases: tx.objectStore("purchases").getAll(),
+        materials: tx.objectStore("materials").getAll(),
+        jobs: tx.objectStore("jobCards").getAll()
+      };
+      const values = {};
+      let pending = Object.keys(requests).length;
+      const finish = () => {
+        if (--pending !== 0 || failure) return;
+        try {
+          const existingIds = new Set((values.existingWorks || []).map(item => String(item.id)));
+          if (records.some(record => existingIds.has(String(record.id)))) throw new Error("One of the component dispatch records already exists.");
+          const allWorks = [...(values.existingWorks || [])];
+          const allAllocations = [...(values.allocations || [])];
+          const allMovements = [...(values.stockMovements || [])];
+          const jobs = values.jobs || [], materials = values.materials || [], purchases = values.purchases || [];
+          const pendingMaterialUse = new Map();
+          const stamp = new Date().toISOString();
+
+          records.forEach((record, index) => {
+            const job = jobs.find(item => String(item.id) === String(record.jobCardId));
+            if (!job) throw new Error("The linked Job Card for " + (record.jobCardNumber || "a component row") + " could not be found.");
+            if (job.status === "completed" || job.status === "cancelled") throw new Error("A completed or cancelled Job Card cannot receive a new production dispatch.");
+            const requestedPieces = Number(record.sentPieces);
+            const process = String(record.process || "").trim().toLowerCase();
+            const componentWorks = allWorks.filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
+            const orderedWorks = [...componentWorks].sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+            const processGroups = [];
+            orderedWorks.forEach(item => {
+              const key = String(item.process || "").trim().toLowerCase();
+              if (!processGroups.length || processGroups[processGroups.length - 1].key !== key) processGroups.push({key,works:[]});
+              processGroups[processGroups.length - 1].works.push(item);
+            });
+            const sentForCurrent = componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === process).reduce((sum,item) => sum + Number(item.sentPieces || 0),0);
+            const acceptedInProcess = key => componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === key).reduce((sum,item) => sum + (item.receipts || []).reduce((total,receipt) => {
+              if (receipt.qualityStatus === "Approved") return total + Number(receipt.acceptedPieces || 0);
+              if (receipt.qualityStatus === "Needs rework") return total + Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0);
+              return total;
+            },0),0);
+            let stageAvailable;
+            if (!processGroups.length || (processGroups.length === 1 && processGroups[0].key === process)) {
+              stageAvailable = Math.max(0,Number(job.plannedPieces || 0) - sentForCurrent);
+            } else if (processGroups[processGroups.length - 1].key === process) {
+              stageAvailable = Math.max(0,acceptedInProcess(processGroups[processGroups.length - 2].key) - sentForCurrent);
+            } else {
+              if (processGroups.some(group => group.key === process)) throw new Error("This component has already moved beyond the selected process. Use the linked rework action for earlier-stage corrections.");
+              stageAvailable = Math.max(0,acceptedInProcess(processGroups[processGroups.length - 1].key) - sentForCurrent);
+            }
+            if (requestedPieces > stageAvailable) throw new Error("Dispatch for " + (record.jobCardNumber || "a Job Card") + " · " + (record.componentName || "component") + " exceeds the available quantity. Available: " + stageAvailable + " PCS.");
+
+            const movement = movements[index];
+            const consumes = Boolean(movement && movement.movementType === "consumption");
+            if (movement && String(movement.sourceId) !== String(record.id)) throw new Error("A stock movement is linked to the wrong component row.");
+            if (consumes) {
+              const cut = Number(record.cut);
+              if (!Number.isFinite(cut) || cut < 0) throw new Error("The initial material dispatch must have a valid component CUT.");
+              const material = materials.find(item => String(item.id) === String(movement.materialId));
+              if (!material) throw new Error("The selected material could not be found in the stock register.");
+              const materialMoves = allMovements.filter(item => String(item.materialId) === String(movement.materialId));
+              const recordedPurchaseIds = new Set(materialMoves.filter(item => item.sourceType === "purchase").map(item => String(item.sourceId)));
+              const legacyPurchases = purchases.filter(item => String(item.materialId) === String(movement.materialId) && !recordedPurchaseIds.has(String(item.id)));
+              const opening = Number(material.openingQuantity) || 0;
+              const ledgerBalance = materialMoves.reduce((sum,item) => sum + Number(item.quantityMetres || 0),0);
+              const legacyBalance = legacyPurchases.reduce((sum,item) => sum + Number(item.totalMaterialMetres ?? (Number(item.quantity || 0) * Number(item.cutPerPiece || 0))),0);
+              const alreadyRequested = pendingMaterialUse.get(String(movement.materialId)) || 0;
+              const required = Number((requestedPieces * cut).toFixed(3));
+              const available = opening + ledgerBalance + legacyBalance - alreadyRequested;
+              if (available + 0.0001 < required) throw new Error("Insufficient " + (material.materialName || "material") + " stock for this challan. Required: " + required + "; available after other rows: " + Math.max(0,available).toFixed(3) + ".");
+              pendingMaterialUse.set(String(movement.materialId),alreadyRequested + required);
+
+              const componentRows = allAllocations.filter(item => String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
+              if (componentRows.some(item => String(item.materialId) !== String(movement.materialId))) throw new Error("Every purchase allocated to this component must match the material being consumed.");
+              let remainingPieces = requestedPieces;
+              const allocationConsumption = [];
+              componentRows.sort((a,b) => (a.purchaseDate || "").localeCompare(b.purchaseDate || "") || (a.createdAt || "").localeCompare(b.createdAt || ""));
+              for (const row of componentRows) {
+                if (remainingPieces <= 0) break;
+                const availablePieces = Math.max(0,Number(row.allocatedQuantity || 0) - Number(row.consumedQuantity || 0));
+                const takePieces = Math.min(availablePieces,remainingPieces);
+                if (takePieces > 0) {
+                  const takeMetres = Number((takePieces * cut).toFixed(3));
+                  row.consumedMetres = Number((Number(row.consumedMetres || 0) + takeMetres).toFixed(3));
+                  row.consumedQuantity = Number((Number(row.consumedQuantity || 0) + takePieces).toFixed(3));
+                  row.updatedAt = stamp;
+                  allocationConsumption.push({allocationId:row.id,consumedMetres:takeMetres,consumedQuantity:takePieces});
+                  remainingPieces -= takePieces;
+                }
+              }
+              if (remainingPieces > 0) throw new Error(componentRows.length ? "The challan exceeds the remaining allocated purchase PCS for " + (record.jobCardNumber || "this Job Card") + ". Allocate more purchased pieces first." : "Allocate a recorded purchase to " + (record.jobCardNumber || "this Job Card") + " before dispatching material.");
+              if (allocationConsumption.length) record.allocationConsumption = allocationConsumption;
+            }
+            allWorks.push(record);
+            if (movement) allMovements.push(movement);
+          });
+
+          allAllocations.forEach(item => {
+            if (records.some(record => Array.isArray(record.allocationConsumption) && record.allocationConsumption.some(entry => entry.allocationId === item.id))) allocationStore.put(item);
+          });
+          records.forEach((record,index) => {
+            works.add(record);
+            const movement = movements[index];
+            if (movement) stock.add(movement);
+            logs.add({id:"activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber || record.challanNumber || record.id),timestamp:stamp});
+            if (movement) logs.add({id:"activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName || movement.id),timestamp:stamp});
+          });
+        } catch (error) { fail(error); }
+      };
+      Object.entries(requests).forEach(([key,request]) => {
+        request.onsuccess = () => { values[key] = request.result; finish(); };
+        request.onerror = () => fail(request.error || new Error("Could not verify every challan component, stock balance and purchase allocation."));
+      });
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(records);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:",error));
+      };
+      tx.onerror = () => { if (settled) return; settled = true; reject(failure || tx.error || new Error("The complete challan could not be saved.")); };
+      tx.onabort = () => { if (settled) return; settled = true; reject(failure || tx.error || new Error("The complete challan was cancelled; no component rows were saved.")); };
+    });
+  }
+
   async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db = await openDatabase();
@@ -2029,7 +2175,7 @@
 
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
