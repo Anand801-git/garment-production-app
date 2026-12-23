@@ -1211,6 +1211,8 @@
             if (job.status === "completed" || job.status === "cancelled") throw new Error("A completed or cancelled Job Card cannot receive a new production dispatch.");
             const requestedPieces = Number(record.sentPieces);
             const process = String(record.process || "").trim().toLowerCase();
+            const designStageWorks = allWorks.filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && String(item.process || "").trim().toLowerCase() === process);
+            if (designStageWorks.some(item => String(item.vendorId) !== String(record.vendorId))) throw new Error("All components of this design must stay with the same vendor for the selected work stage.");
             const componentWorks = allWorks.filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
             const orderedWorks = [...componentWorks].sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
             const processGroups = [];
