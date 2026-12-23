@@ -1754,14 +1754,7 @@
           }
           const now=new Date().toISOString();
           group.forEach(previous=>{
-            const fields=[];
-            if(String(previous.vendorId||"")!==nextVendorId)fields.push("vendor");
-            if(String(previous.dispatchDate||"")!==nextDate)fields.push("dispatch date / financial year");
-            if(String(previous.challanNumber||"").trim()!==nextNumber)fields.push("physical challan number");
-            if(String(previous.notes||"")!==nextNotes)fields.push("notes");
-            const history=[...(previous.dispatchEditHistory||[])];
-            if(fields.length)history.push({at:now,changedFields:fields,previousVendorId:previous.vendorId||null,previousVendorName:previous.vendorName||"",newVendorId:vendor.id,newVendorName:vendor.name||"",previousDispatchDate:previous.dispatchDate||"",newDispatchDate:nextDate,previousChallanNumber:previous.challanNumber||"",newChallanNumber:nextNumber});
-            works.put({...previous,vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate:nextDate,financialYearStart:fyStart,challanNumber:nextNumber,notes:nextNotes,dispatchEditHistory:history,updatedAt:now});
+            works.put({...previous,vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate:nextDate,financialYearStart:fyStart,challanNumber:nextNumber,notes:nextNotes,updatedAt:now});
             all.filter(item=>item.isRework&&String(item.parentWorkOrderId)===String(previous.id)).forEach(rework=>{
               works.put({...rework,challanNumber:nextNumber,updatedAt:now});
             });
