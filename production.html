@@ -501,6 +501,8 @@ $("dispatchForm").addEventListener("submit",async e=>{
  if(new Set(designRows.map(row=>String(row.job.id))).size!==designRows.length){message("Choose each Job Card only once in a physical challan.","error");return;}
  if(new Set(designRows.map(row=>row.qty)).size!==1){message("All designs in one challan must have the same PCS quantity.","error");return;}
  const fyDate=new Date(dispatchDate+"T00:00:00"),fyStart=fyDate.getMonth()>=3?fyDate.getFullYear():fyDate.getFullYear()-1;
+ const todayDate=new Date(),currentFyStart=todayDate.getMonth()>=3?todayDate.getFullYear():todayDate.getFullYear()-1;
+ if(fyStart<currentFyStart&&!window.confirm("This dispatch date belongs to a previous financial year (FY "+fyStart+"–"+(fyStart+1)+"). Do you want to continue with this older date?"))return;
  const sameStageNumber=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.challanNumber||"").trim().toLowerCase()===challan.toLowerCase()&&Number(w.financialYearStart??(()=>{const d=new Date(String(w.dispatchDate||"").slice(0,10)+"T00:00:00");return Number.isFinite(d.getTime())?(d.getMonth()>=3?d.getFullYear():d.getFullYear()-1):-1;})())===fyStart&&processKey(w.process)===processKey(process));
  if(sameStageNumber.length){message("This physical challan number is already used for this work stage in the same financial year. It cannot be reused for another dispatch or vendor.","error");return;}
  for(const row of designRows){
