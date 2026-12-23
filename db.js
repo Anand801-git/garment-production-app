@@ -238,7 +238,6 @@
       const transaction = db.transaction(["jobCards", "costing", "finishedStockMovements", "activityLog"], "readwrite");
       const jobs = transaction.objectStore("jobCards");
       const costing = transaction.objectStore("costing");
-      const finishedMovements = transaction.objectStore("finishedStockMovements");
       const logs = transaction.objectStore("activityLog");
       const jobRequest = jobs.get(jobCardId);
       const costingRequest = costing.getAll();
@@ -869,6 +868,10 @@
           const legacyCut = Number(previous.cutPerPiece || 0);
           const effectiveConsumedMetres = usedMetres > 0.0001 ? usedMetres : Number((usedPieces * legacyCut).toFixed(3));
           const consumedMetres = Number(effectiveConsumedMetres.toFixed(3));
+          if (usedPieces > 0.0001 && usedMetres <= 0.0001 && legacyCut <= 0.0001 && originalMetres > 0.0001) {
+            fail(new Error("This older purchase has consumed PCS but no recorded consumed metres or usable CUT. Its unused balance cannot be calculated safely, so the purchase was left unchanged."));
+            return;
+          }
           if (retainedPieces > Number(previous.quantity || 0) + 0.0001 || consumedMetres > originalMetres + 0.001) {
             fail(new Error("Consumed allocation history exceeds this purchase record. The purchase was not changed."));
             return;
