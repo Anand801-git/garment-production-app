@@ -1196,7 +1196,12 @@
           }
           const previousRef = (values.existingLogs || []).some(item => String(item.section) === "challans" && String(item.recordLabel) === String(first.erpReference));
           if (previousRef || (values.existingWorks || []).some(item => String(item.erpReference || "") === String(first.erpReference))) throw new Error("This internal ERP reference has already been used. Generate a new challan reference.");
-          const sameNumber = (values.existingWorks || []).some(item => !item.cancelled && !item.isRework && String(item.challanNumber || "").trim().toLowerCase() === String(first.challanNumber || "").trim().toLowerCase() && Number(item.financialYearStart ?? -1) === Number(first.financialYearStart) && String(item.process || "").trim().toLowerCase() === String(first.process || "").trim().toLowerCase());
+          const sameNumber = (values.existingWorks || []).some(item => {
+            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase()) return false;
+            const date = new Date(String(item.dispatchDate || "").slice(0,10) + "T00:00:00");
+            const itemFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(date.getTime()) ? (date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1) : -1;
+            return itemFy === Number(first.financialYearStart);
+          });
           if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
           const allWorks = [...(values.existingWorks || [])];
           const allAllocations = [...(values.allocations || [])];
