@@ -1,0 +1,41 @@
+name: ERP JavaScript syntax checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [stock-finished-goods-workflow]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check database script
+        run: node --check db.js
+      - name: Check inline page scripts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files = [
+              "index.html", "production.html", "purchases.html",
+              "stock.html", "finished-stock.html", "stock-history.html",
+              "finished-stock-history.html"
+          ]
+          for filename in files:
+              html = Path(filename).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.I | re.S)
+              for number, script in enumerate(scripts, 1):
+                  target = Path("/tmp") / f"{Path(filename).stem}-{number}.js"
+                  target.write_text(script, encoding="utf-8")
+                  print(f"Checking {filename} inline script {number}")
+                  import subprocess
+                  subprocess.run(["node", "--check", str(target)], check=True)
+          PY

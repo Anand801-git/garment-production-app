@@ -1,7 +1,7 @@
-const CACHE_NAME = "garment-production-v93";
+const CACHE_NAME = "garment-production-v94";
 const APP_FILES = [
   "./", "./index.html", "./manifest.json", "./icon.svg", "./db.js", "./labels.js",
-  "./settings.html", "./materials-purchases.html", "./vendor-performance.html", "./production.html", "./materials.html", "./purchases.html", "./stock.html", "./finished-stock.html", "./costing.html", "./reports.html", "./approvals.html", "./backup.html", "./activity.html", "./pending.html", "./exports.html", "./search.html", "./data-health.html"
+  "./settings.html", "./materials-purchases.html", "./vendor-performance.html", "./production.html", "./materials.html", "./purchases.html", "./stock.html", "./stock-history.html", "./finished-stock.html", "./finished-stock-history.html", "./costing.html", "./reports.html", "./approvals.html", "./backup.html", "./activity.html", "./pending.html", "./exports.html", "./search.html", "./data-health.html"
 ];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)).then(() => self.skipWaiting()));

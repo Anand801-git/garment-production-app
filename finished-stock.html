@@ -1,64 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#142b3b">
-<meta name="description" content="Finished goods stock from completed Job Cards.">
-<title>Finished Goods Stock Register</title>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#142b3b"><title>Finished Goods Stock</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f3f6f8;color:#243746}header{background:#142b3b;color:white;padding:22px 18px}.inner,main{width:min(100% - 32px,1100px);margin:auto}header h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;font-size:13px;margin:0}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.7px;margin-bottom:9px}main{padding:22px 0 40px}.back{display:inline-block;margin-bottom:18px;color:#245d79;text-decoration:none;font-size:14px}.intro{margin-bottom:18px}.intro h2{margin:0 0 6px;font-size:21px}.intro p{margin:0;color:#70818e;font-size:14px;line-height:1.5}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.summary-card,.panel{background:white;border:1px solid #e5ebef;border-radius:12px}.summary-card{padding:14px}.summary-card span{display:block;color:#71818c;font-size:11px;margin-bottom:6px}.summary-card strong{font-size:21px;color:#142b3b}.panel{padding:18px;box-shadow:0 3px 12px rgba(20,43,59,.04)}.toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px}.toolbar h3{font-size:16px;margin:0}.toolbar input{width:min(100%,320px);border:1px solid #d7e0e6;border-radius:8px;padding:10px 12px;font:inherit;font-size:13px}.refresh{border:0;border-radius:8px;padding:10px 13px;background:#142b3b;color:white;font-weight:bold;font-size:12px;cursor:pointer}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:680px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #edf1f3;font-size:12px;vertical-align:middle}th{color:#70818e;font-size:11px;background:#f8fafb}td strong{font-size:13px}.sub{display:block;color:#84919a;font-size:11px;margin-top:4px}.approved{display:inline-block;padding:5px 8px;border-radius:20px;font-size:10px;font-weight:bold;background:#e7f2ed;color:#28664b}.empty{color:#7a8993;font-size:13px;padding:20px 4px}.note{margin-top:14px;background:#f5f8fa;border-radius:9px;padding:12px;color:#647784;font-size:11px;line-height:1.6}.error{color:#9b3528}@media(max-width:650px){.summary{grid-template-columns:1fr 1fr}.summary-card:last-child{grid-column:1/-1}.toolbar{align-items:stretch;flex-direction:column}.toolbar input{width:100%}}
-</style>
-</head>
-<body>
-<header><div class="inner"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Finished Goods Stock Register</h1><p>Track ready-to-sell suits from approved production batches.</p></div></header>
-<main>
-<a class="back" href="./">← Back to dashboard</a>
-<section class="intro"><h2>Available finished stock</h2><p>Completed Job Cards contribute automatically. Reopened or cancelled Job Cards are excluded.</p></section>
-<section class="summary">
-<div class="summary-card"><span>Completed Job Cards</span><strong id="batchCount">0</strong></div>
-<div class="summary-card"><span>Total accepted suits in stock</span><strong id="stockCount">0</strong></div>
-<div class="summary-card"><span>Garment styles</span><strong id="styleCount">0</strong></div>
-</section>
-<section class="panel">
-<div class="toolbar"><h3>Finished stock by batch</h3><input id="search" type="search" placeholder="Search style or batch reference" aria-label="Search finished stock"><button class="refresh" id="refresh" type="button">Refresh stock</button></div>
-<div class="table-wrap"><table><thead><tr><th>Production date</th><th>Batch / job reference</th><th>Garment / style</th><th>Accepted pieces in stock</th><th>Status</th></tr></thead><tbody id="stockRows"><tr><td colspan="5" class="empty">Loading completed Job Cards…</td></tr></tbody></table></div>
-<div class="note"><strong>V1 stock rule:</strong> Finished stock equals the accepted pieces from completed Job Cards. Rejected pieces are not included. Sales, dispatches and other outgoing quantities are not deducted in this version; those can be added in a later version. No production records are changed.</div>
-</section>
-</main>
-<script src="./db.js"></script>
-<script>
-const $=id=>document.getElementById(id);let approvedBatches=[];
-const fmt=value=>Number(value||0).toLocaleString("en-IN");
-function cell(row,value){const td=document.createElement("td");td.textContent=value;row.append(td);return td}
-async function loadFinishedStock(){
- const jobs=await GarmentDB.getAll("jobCards");
- approvedBatches=jobs.filter(job=>job.status==="completed"&&job.completion)
-  .map(job=>({id:job.id,productionDate:job.completion.completedAt||job.jobDate,batchReference:job.jobCardNumber,garmentName:job.designName,acceptedPieces:Number(job.completion.acceptedPieces)||0,status:"completed"}))
-  .sort((a,b)=>(b.productionDate||"").localeCompare(a.productionDate||""));
- $("batchCount").textContent=fmt(approvedBatches.length);
- $("stockCount").textContent=fmt(approvedBatches.reduce((sum,entry)=>sum+(Number(entry.acceptedPieces)||0),0));
- $("styleCount").textContent=new Set(approvedBatches.map(entry=>(entry.garmentName||"").trim().toLowerCase()).filter(Boolean)).size;
- render();
-}
-function render(){
- const query=$("search").value.trim().toLowerCase(),body=$("stockRows");body.replaceChildren();
- const rows=approvedBatches.filter(entry=>((entry.garmentName||"")+" "+(entry.batchReference||"")).toLowerCase().includes(query));
- if(!rows.length){const row=document.createElement("tr"),td=cell(row,approvedBatches.length?"No matching batches found.":"No completed Job Cards yet. Accepted pieces will appear here when a Job Card is completed.");td.colSpan=5;td.className="empty";body.append(row);return}
- rows.forEach(entry=>{
-  const row=document.createElement("tr");
-  cell(row,entry.productionDate||"—");
-  cell(row,entry.batchReference||"—");
-  const style=cell(row,"");const strong=document.createElement("strong");strong.textContent=entry.garmentName||"Unnamed style";style.append(strong);
-  cell(row,fmt(entry.acceptedPieces));
-  const status=cell(row,"");const badge=document.createElement("span");badge.className="approved";badge.textContent="Job Card completed";status.append(badge);
-  body.append(row);
- });
-}
-function showError(error){const body=$("stockRows"),row=document.createElement("tr"),td=cell(row,"Could not load finished stock: "+error.message);td.colSpan=5;td.className="empty error";body.replaceChildren(row)}
-$("search").addEventListener("input",render);
-$("refresh").addEventListener("click",()=>loadFinishedStock().catch(showError));
-loadFinishedStock().catch(showError);
-</script>
-<script src="./labels.js"></script>\n</body>
-</html>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f3f6f8;color:#243746}header{background:#142b3b;color:white;padding:22px 18px}.inner,main{width:min(100% - 32px,1100px);margin:auto}header h1{font-size:24px;margin:0 0 7px}header p{color:#c6d4dc;font-size:13px;margin:0}.eyebrow{color:#9fc4c8;font-size:11px;letter-spacing:1.7px;margin-bottom:9px}main{padding:22px 0 40px}.back{display:inline-block;margin-bottom:18px;color:#245d79;text-decoration:none;font-size:14px}.intro{margin-bottom:18px}.intro h2{margin:0 0 6px;font-size:21px}.intro p{margin:0;color:#70818e;font-size:14px;line-height:1.5}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.summary-card,.panel{background:white;border:1px solid #e5ebef;border-radius:12px}.summary-card{padding:14px}.summary-card span{display:block;color:#71818c;font-size:11px;margin-bottom:6px}.summary-card strong{font-size:21px;color:#142b3b}.panel{padding:18px;box-shadow:0 3px 12px rgba(20,43,59,.04)}.toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px}.toolbar h3{font-size:16px;margin:0}.toolbar input{width:min(100%,320px);border:1px solid #d7e0e6;border-radius:8px;padding:10px 12px;font:inherit;font-size:13px}.button{display:inline-block;border:0;border-radius:8px;padding:10px 13px;background:#142b3b;color:white;text-decoration:none;font-weight:bold;font-size:12px;cursor:pointer}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:580px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #edf1f3;font-size:12px}th{color:#70818e;font-size:11px;background:#f8fafb}.empty{color:#7a8993;font-size:13px;padding:20px 4px}.note{margin-top:14px;background:#f5f8fa;border-radius:9px;padding:12px;color:#647784;font-size:11px;line-height:1.6}@media(max-width:650px){.summary{grid-template-columns:1fr 1fr}.summary-card:last-child{grid-column:1/-1}.toolbar{align-items:stretch;flex-direction:column}.toolbar input{width:100%}}
+</style></head><body><header><div class="inner"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Finished Goods Stock</h1><p>Individual pieces accepted at final inspection.</p></div></header><main><a class="back" href="./">← Back to dashboard</a><section class="intro"><h2>Available finished stock</h2><p>Only PCS approved at final inspection are added. The pack-of-four sales rule does not restrict stock quantities.</p></section>
+<section class="summary"><div class="summary-card"><span>Available finished PCS</span><strong id="total">0</strong></div><div class="summary-card"><span>Designs in stock</span><strong id="designs">0</strong></div><div class="summary-card"><span>Stock movements</span><strong id="movementCount">0</strong></div></section>
+<section class="panel"><h3 style="margin:0 0 14px">Record a finished stock correction</h3><form id="correctionForm"><div class="toolbar"><select id="designChoice" required style="width:100%;max-width:420px;border:1px solid #d7e0e6;border-radius:8px;padding:10px 12px;font:inherit"><option value="">Select design</option></select><input id="correctionQty" type="number" step="1" required placeholder="PCS to add or deduct (use minus to deduct)"></div><input id="correctionReason" required maxlength="500" placeholder="Reason for correction (required)" style="width:100%;border:1px solid #d7e0e6;border-radius:8px;padding:10px 12px;font:inherit;margin-bottom:12px"><button class="button" type="submit">Save correction</button><p id="correctionMessage" class="note" role="status" style="display:none"></p></form></section>
+<section class="panel"><div class="toolbar"><h3>Available stock by design</h3><input id="search" type="search" placeholder="Search design or Job Card"></div><div class="table-wrap"><table><thead><tr><th>Design</th><th>Available PCS</th><th>Last movement</th><th>Job Card references</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="empty">Loading finished stock…</td></tr></tbody></table></div><p class="note">Stock is calculated from the finished-goods movement ledger. Reopening or cancelling a completed Job Card creates a reversal; completing it again adds the latest accepted PCS. No sales or outward deduction is included.</p><p><a class="button" href="./finished-stock-history.html">View finished stock history</a></p></section></main>
+<script src="./db.js"></script><script>
+const $=id=>document.getElementById(id);let stock=[];
+const fmt=n=>Number(n||0).toLocaleString("en-IN");
+function render(){const q=$("search").value.trim().toLowerCase(),body=$("rows");body.replaceChildren();const list=stock.filter(x=>(x.designName+" "+x.refs).toLowerCase().includes(q));if(!list.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=4;td.className="empty";td.textContent="No finished stock found.";tr.append(td);body.append(tr);return}list.forEach(x=>{const tr=document.createElement("tr");[x.designName,fmt(x.quantity),x.lastDate||"—",x.refs||"—"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td)});body.append(tr)})}
+async function load(){await GarmentDB.migrateLegacyFinishedStock();const [moves,jobs]=await Promise.all([GarmentDB.getAll("finishedStockMovements"),GarmentDB.getAll("jobCards")]);const designs=[...new Set([...jobs.map(j=>j.designName),...moves.map(m=>m.designName)].filter(Boolean))].sort();const select=$("designChoice");select.replaceChildren(new Option("Select design",""));designs.forEach(name=>select.add(new Option(name,name)));const map=new Map();moves.forEach(m=>{const key=String(m.designName||"Unnamed design");if(!map.has(key))map.set(key,{designName:key,quantity:0,lastDate:"",refs:new Set()});const x=map.get(key);x.quantity+=Number(m.quantityPieces)||0;if(m.jobCardNumber)x.refs.add(m.jobCardNumber);if((m.movementDate||"")>x.lastDate)x.lastDate=m.movementDate||""});stock=[...map.values()].map(x=>({...x,refs:[...x.refs].join(", ")})).filter(x=>x.quantity!==0).sort((a,b)=>a.designName.localeCompare(b.designName));$("total").textContent=fmt(stock.reduce((s,x)=>s+x.quantity,0));$("designs").textContent=stock.length;$("movementCount").textContent=moves.length;render()}
+$("correctionForm").addEventListener("submit",async e=>{e.preventDefault();const designName=$("designChoice").value,quantity=Number($("correctionQty").value),reason=$("correctionReason").value.trim();if(!designName||!Number.isSafeInteger(quantity)||quantity===0||!reason){$("correctionMessage").style.display="block";$("correctionMessage").textContent="Select a design, enter a non-zero whole PCS quantity and provide a reason.";return}const current=stock.find(x=>x.designName===designName)?.quantity||0;if(current+quantity<0){$("correctionMessage").style.display="block";$("correctionMessage").textContent="This correction would make finished stock negative.";return}const now=new Date().toISOString();try{await GarmentDB.addFinishedStockAdjustment({id:"fg-adjust-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),quantityPieces:quantity,designName,movementDate:now.slice(0,10),reason,createdAt:now});$("correctionForm").reset();$("correctionMessage").style.display="block";$("correctionMessage").textContent="Finished stock correction saved.";await load()}catch(err){$("correctionMessage").style.display="block";$("correctionMessage").textContent="Could not save correction: "+err.message}});
+
+$("search").addEventListener("input",render);load().catch(e=>{$("rows").innerHTML="";const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=4;td.className="empty";td.textContent="Could not load finished stock: "+e.message;tr.append(td);$("rows").append(tr)});
+</script><script src="./labels.js"></script></body></html>
