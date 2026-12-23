@@ -602,6 +602,34 @@ await refresh();message("Approval updated: "+status+". Earlier decisions remain 
 }
 catch(err){message("Could not update approval: "+err.message,"error");}
 }
+function editSharedChallan(challanId, group, header){
+if(header.querySelector(".shared-challan-edit-form"))return;
+const first=group[0];if(!first||group.some(item=>item.cancelled||item.isRework)){message("This challan cannot be edited because it contains cancelled or rework rows.","error");return;}
+const hasReturns=group.some(item=>(item.receipts||[]).length>0);
+const form=node("form","shared-challan-edit-form");form.style.marginTop="12px";form.style.padding="12px";form.style.background="#fff";form.style.border="1px solid #dce5e9";form.style.borderRadius="9px";
+const grid=node("div","grid");
+function field(label,type,name,value){const wrap=node("div","field");wrap.append(node("label","",label));const input=node("input");input.type=type;input.name=name;input.value=value??"";input.required=true;wrap.append(input);grid.append(wrap);return input;}
+const vendorWrap=node("div","field");vendorWrap.append(node("label","","Vendor / worker *"));const vendorSelect=node("select");vendorSelect.name="vendorId";vendorSelect.required=true;vendorSelect.append(new Option("Select vendor",""));
+[...state.vendors].sort((a,b)=>(a.name||"").localeCompare(b.name||"")).forEach(v=>vendorSelect.add(new Option((v.name||"Unnamed vendor")+(v.active===false?" (inactive — historical)":""),v.id)));
+vendorSelect.value=first.vendorId||"";vendorSelect.disabled=hasReturns;vendorWrap.append(vendorSelect);grid.append(vendorWrap);
+field("Dispatch date *","date","dispatchDate",first.dispatchDate||today());
+const numberInput=field("Physical challan number (CN) *","text","challanNumber",first.challanNumber||"");numberInput.maxLength=50;
+form.append(grid);
+const notesWrap=node("div","field");notesWrap.append(node("label","","Shared challan notes"));const notesInput=node("textarea");notesInput.name="notes";notesInput.maxLength=1000;notesInput.value=first.notes||"";notesWrap.append(notesInput);form.append(notesWrap);
+form.append(node("p","small",hasReturns?"At least one component has a return: vendor and work stage are locked. Date, physical number and notes can still be corrected. Dispatch quantities cannot be reduced here, so accepted and returned quantities remain protected.":"All component rows will be updated together. The internal ERP reference, work stage, quantities, receipts and stock movements will remain unchanged."));
+const actions=node("div","actions");const save=node("button","","Save shared challan changes");save.type="submit";const cancel=node("button","secondary","Cancel");cancel.type="button";cancel.addEventListener("click",()=>form.remove());actions.append(save,cancel);form.append(actions);
+form.addEventListener("submit",async event=>{
+event.preventDefault();
+const selectedVendor=state.vendors.find(v=>String(v.id)===String(vendorSelect.value));const dispatchDate=form.elements.dispatchDate.value;const challanNumber=form.elements.challanNumber.value.trim();const notesValue=notesInput.value.trim();
+if(!selectedVendor||!dispatchDate||!challanNumber){message("Choose a registered vendor and enter the date and physical challan number.","error");return;}
+if(hasReturns&&selectedVendor.id!==first.vendorId){message("Vendor cannot be changed after a return has been recorded.","error");return;}
+if(!confirm("Update the shared details on all "+group.length+" component rows? Quantities, receipts, stock movements and internal ERP reference will remain unchanged."))return;
+save.disabled=true;
+try{await GarmentDB.updateChallanDetails(challanId,{vendorId:selectedVendor.id,dispatchDate,challanNumber,notes:notesValue});await refresh();message("Shared challan updated across all component rows. Its internal ERP reference and production/stock history were preserved.","ok");}
+catch(err){message("Could not update the complete challan: "+err.message,"error");save.disabled=false;}
+});
+header.append(form);
+}
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
@@ -616,6 +644,9 @@ if(w.challanId&&!displayedChallans.has(String(w.challanId))){
  const designs=[...new Set(group.map(item=>item.designName+" ("+item.jobCardNumber+")"))];
  header.append(node("div","meta",designs.length+" design(s) · "+group.length+" component dispatch row(s) · "+group.reduce((sum,item)=>sum+Number(item.sentPieces||0),0)+" component PCS recorded"));
  header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
+ if(group.length&&group.every(item=>!item.cancelled&&!item.isRework)){
+  const editAll=node("button","secondary","Edit shared challan details");editAll.type="button";editAll.style.marginTop="10px";editAll.addEventListener("click",()=>editSharedChallan(w.challanId,group,header));header.append(editAll);
+ }
  const canCancel=group.length>0&&group.every(item=>!item.cancelled&&!item.isRework&&!(item.receipts||[]).length);
  if(canCancel){
   const cancelAll=node("button","danger","Cancel entire challan and restore stock");cancelAll.type="button";cancelAll.style.marginTop="10px";
