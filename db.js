@@ -1534,36 +1534,31 @@
       const movements = transaction.objectStore("stockMovements");
       const logs = transaction.objectStore("activityLog");
       const allocations = transaction.objectStore("purchaseAllocations");
+      let failure = null, settled = false;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { transaction.abort(); } catch (_) {}
+      };
       const request = workOrders.get(workOrderId);
       request.onsuccess = () => {
         const record = request.result;
-        if (!record) { transaction.abort(); reject(new Error("Dispatch not found.")); return; }
-        if (record.cancelled) { transaction.abort(); reject(new Error("This dispatch is already cancelled.")); return; }
-        if ((record.receipts || []).length) { transaction.abort(); reject(new Error("A dispatch with receipts cannot be cancelled here. Please use a controlled correction.")); return; }
-        if (record.isRework) { transaction.abort(); reject(new Error("Rework dispatches must be handled through the rework workflow.")); return; }
-        record.cancelled = true;
-        record.cancelReason = String(reason || "").trim();
-        record.cancelledAt = new Date().toISOString();
-        record.updatedAt = record.cancelledAt;
-        workOrders.put(record);
-        (record.allocationConsumption || []).forEach(item => {
-          const allocationRequest = allocations.get(item.allocationId);
-          allocationRequest.onsuccess = () => {
-            const allocation = allocationRequest.result;
-            if (!allocation) return;
-            allocation.consumedMetres = Math.max(0, Number((Number(allocation.consumedMetres || 0) - Number(item.consumedMetres || 0)).toFixed(3)));
-            allocation.consumedQuantity = Math.max(0, Number((Number(allocation.consumedQuantity || 0) - Number(item.consumedQuantity || 0)).toFixed(3)));
-            allocation.updatedAt = new Date().toISOString();
-            allocations.put(allocation);
-          };
-          allocationRequest.onerror = () => { try { transaction.abort(); } catch (_) {} reject(allocationRequest.error || new Error("Could not restore the cancelled dispatch allocation.")); };
-        });
+        if (!record) { fail(new Error("Dispatch not found.")); return; }
+        if (record.cancelled) { fail(new Error("This dispatch is already cancelled.")); return; }
+        if ((record.receipts || []).length) { fail(new Error("A dispatch with receipts cannot be cancelled here. Please use a controlled correction.")); return; }
+        if (record.isRework) { fail(new Error("Rework dispatches must be handled through the rework workflow.")); return; }
+
+        const consumptionRows = Array.isArray(record.allocationConsumption) ? record.allocationConsumption : [];
         const movementId = "consumption-" + record.id;
         const movementRequest = movements.get(movementId);
         movementRequest.onsuccess = () => {
-          const originalMovement = movementRequest.result;
+          const originalMovement = movementRequest.result || null;
+          if (consumptionRows.length && !originalMovement) {
+            fail(new Error("The original material stock deduction for this dispatch is missing. Nothing was cancelled or restored; please review the stock history first."));
+            return;
+          }
           if (originalMovement && !originalMovement.reversedAt) {
-            const reversal = {
+            movements.add({
               id: "reversal-" + movementId,
               movementType: "adjustment",
               materialId: originalMovement.materialId,
@@ -1575,30 +1570,68 @@
               notes: "Reversal of cancelled dispatch " + (record.challanNumber || record.id) + (reason ? " · " + String(reason).trim() : ""),
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString()
-            };
-            movements.add(reversal);
+            });
             originalMovement.reversedAt = new Date().toISOString();
             movements.put(originalMovement);
           }
+
+          let pending = consumptionRows.length;
+          const finishCancellation = () => {
+            if (pending !== 0 || failure) return;
+            const now = new Date().toISOString();
+            record.cancelled = true;
+            record.cancelReason = String(reason || "").trim();
+            record.cancelledAt = now;
+            record.updatedAt = now;
+            workOrders.put(record);
+            logs.add({
+              id: "activity-" + Date.now() + "-cancel-" + Math.random().toString(36).slice(2, 9),
+              action: "cancelled",
+              section: "workOrders",
+              recordId: String(record.id),
+              recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
+              timestamp: now,
+              notes: String(reason || "").trim()
+            });
+          };
+          if (!pending) { finishCancellation(); return; }
+          consumptionRows.forEach(item => {
+            const allocationRequest = allocations.get(item.allocationId);
+            allocationRequest.onsuccess = () => {
+              const allocation = allocationRequest.result;
+              if (!allocation) {
+                fail(new Error("A purchase allocation linked to this dispatch is missing. Nothing was cancelled or restored; please review the allocation history first."));
+                return;
+              }
+              allocation.consumedMetres = Math.max(0, Number((Number(allocation.consumedMetres || 0) - Number(item.consumedMetres || 0)).toFixed(3)));
+              allocation.consumedQuantity = Math.max(0, Number((Number(allocation.consumedQuantity || 0) - Number(item.consumedQuantity || 0)).toFixed(3)));
+              allocation.updatedAt = new Date().toISOString();
+              allocations.put(allocation);
+              pending -= 1;
+              finishCancellation();
+            };
+            allocationRequest.onerror = () => fail(allocationRequest.error || new Error("Could not restore the cancelled dispatch allocation."));
+          });
         };
-        movementRequest.onerror = () => reject(movementRequest.error || new Error("Could not check the material deduction."));
-        logs.add({
-          id: "activity-" + Date.now() + "-cancel-" + Math.random().toString(36).slice(2, 9),
-          action: "cancelled",
-          section: "workOrders",
-          recordId: String(record.id),
-          recordLabel: String(record.jobCardNumber || record.challanNumber || record.id),
-          timestamp: new Date().toISOString(),
-          notes: String(reason || "").trim()
-        });
+        movementRequest.onerror = () => fail(movementRequest.error || new Error("Could not check the material deduction."));
       };
-      request.onerror = () => reject(request.error || new Error("Could not find the dispatch."));
+      request.onerror = () => fail(request.error || new Error("Could not find the dispatch."));
       transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
         resolve(true);
         maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup could not be created:", error));
       };
-      transaction.onerror = () => reject(transaction.error || new Error("Dispatch cancellation and stock reversal failed."));
-      transaction.onabort = () => reject(transaction.error || new Error("Dispatch cancellation was stopped."));
+      transaction.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure || transaction.error || new Error("Dispatch cancellation and stock reversal failed."));
+      };
+      transaction.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure || transaction.error || new Error("Dispatch cancellation was stopped. No partial changes were saved."));
+      };
     });
   }
 
