@@ -1714,7 +1714,8 @@
     const nextNotes=String(changes.notes||"").trim();
     if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextDate) || !nextNumber || nextNumber.length>50 || !nextVendorId || nextNotes.length>1000) throw new Error("Enter a valid date, physical challan number, registered vendor and notes (maximum 1,000 characters).");
     const dateObject=new Date(nextDate+"T00:00:00");
-    if (!Number.isFinite(dateObject.getTime()) || dateObject.getFullYear()<1000) throw new Error("The challan date is invalid.");
+    const dateParts=nextDate.split("-").map(Number);
+    if (!Number.isFinite(dateObject.getTime()) || dateObject.getFullYear()<1000 || dateObject.getFullYear()!==dateParts[0] || dateObject.getMonth()+1!==dateParts[1] || dateObject.getDate()!==dateParts[2]) throw new Error("The challan date is invalid.");
     const fyStart=dateObject.getMonth()>=3?dateObject.getFullYear():dateObject.getFullYear()-1;
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
