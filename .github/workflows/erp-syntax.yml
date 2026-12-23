@@ -31,7 +31,7 @@ jobs:
           ]
           for filename in files:
               html = Path(filename).read_text(encoding="utf-8")
-              scripts = re.findall(r"<script(?![^>]*\\bsrc=)[^>]*>(.*?)</script>", html, re.I | re.S)
+              scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.I | re.S)
               for number, script in enumerate(scripts, 1):
                   target = Path("/tmp") / f"{Path(filename).stem}-{number}.js"
                   target.write_text(script, encoding="utf-8")
