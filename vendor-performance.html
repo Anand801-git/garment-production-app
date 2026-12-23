@@ -84,7 +84,7 @@ return selectedVendors.map(v=>summary(v,filtered.filter(w=>String(w.vendorId)===
 function render(){
 const rows=currentRows();filteredRows=rows;
 $("vendorRows").replaceChildren();
-if(!rows.length){$("vendorRows").append(node("tr","",""));const td=node("td","empty","No vendor records match this filter.");td.colSpan=10;$("vendorRows").replaceChildren(td);}
+if(!rows.length){$("vendorRows").append(node("tr","",""));const td=node("td","empty","No vendor records match this filter.");td.colSpan=12;$("vendorRows").replaceChildren(td);}
 rows.forEach(row=>{
 const tr=node("tr");const name=node("td");name.append(node("strong","",row.vendor.name||"Unnamed vendor"));if(row.vendor.phone)name.append(node("span","sub",row.vendor.phone));
 const cells=[name,node("td","",row.processes.join(", ")||"—"),node("td","",fmt(row.items.length)),node("td","",fmt(row.sent)),node("td","",fmt(row.got)),node("td","",fmt(row.accepted)),node("td","",fmt(row.rejected)),node("td","",fmt(row.outstanding)),node("td","",fmt(row.overduePieces)),node("td","",fmt(row.overdueChallans)),node("td","",row.rate),node("td","",row.avgDays===null?"—":row.avgDays.toFixed(1)+" days")];
