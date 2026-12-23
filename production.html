@@ -616,6 +616,19 @@ if(w.challanId&&!displayedChallans.has(String(w.challanId))){
  const designs=[...new Set(group.map(item=>item.designName+" ("+item.jobCardNumber+")"))];
  header.append(node("div","meta",designs.length+" design(s) · "+group.length+" component dispatch row(s) · "+group.reduce((sum,item)=>sum+Number(item.sentPieces||0),0)+" component PCS recorded"));
  header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
+ const canCancel=group.length>0&&group.every(item=>!item.cancelled&&!item.isRework&&!(item.receipts||[]).length);
+ if(canCancel){
+  const cancelAll=node("button","danger","Cancel entire challan and restore stock");cancelAll.type="button";cancelAll.style.marginTop="10px";
+  cancelAll.addEventListener("click",async()=>{
+   const reason=window.prompt("Why are you cancelling this complete physical challan? Its internal ERP reference will remain retired.");
+   if(reason===null)return;if(!reason.trim()){message("Please enter a cancellation reason.","error");return;}
+   if(!confirm("Cancel all "+group.length+" component rows together? Stock and purchase allocations will be restored in one operation."))return;
+   cancelAll.disabled=true;
+   try{await GarmentDB.cancelWorkOrdersWithStock(group.map(item=>item.id),reason.trim());await refresh();message("The complete challan was cancelled and its material stock/allocation deductions were reversed.","ok");}
+   catch(err){message("Could not cancel the complete challan: "+err.message,"error");cancelAll.disabled=false;}
+  });
+  header.append(cancelAll);
+ }
  $("workOrderList").append(header);
 }
 const received=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
