@@ -1203,10 +1203,25 @@
             return itemFy === Number(first.financialYearStart);
           });
           if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
+          if (!first.challanId || !first.erpReference || !String(first.challanNumber || "").trim() || !String(first.vendorId || "").trim() || !String(first.process || "").trim() || !String(first.dispatchDate || "").trim()) throw new Error("The physical challan is missing its internal reference, physical number, vendor, date or work stage.");
+          const jobs = values.jobs || [];
+          const rowsByJob = new Map();
+          records.forEach(record => {
+            const job = jobs.find(item => String(item.id) === String(record.jobCardId));
+            if (!job || !Array.isArray(job.components) || !job.components.length) throw new Error("A selected Job Card has no valid component recipe.");
+            if (!rowsByJob.has(String(record.jobCardId))) rowsByJob.set(String(record.jobCardId), []);
+            rowsByJob.get(String(record.jobCardId)).push(record);
+          });
+          rowsByJob.forEach((rows, jobId) => {
+            const job = jobs.find(item => String(item.id) === jobId);
+            const indices = rows.map(item => Number(item.componentIndex));
+            if (rows.length !== job.components.length || new Set(indices).size !== job.components.length || job.components.some((component,index) => !indices.includes(index))) throw new Error("Every component of " + (job.jobCardNumber || "the selected Job Card") + " must be included exactly once in this challan.");
+            if (new Set(rows.map(item => Number(item.sentPieces))).size !== 1) throw new Error("All components of one design must be dispatched in the same PCS quantity.");
+          });
           const allWorks = [...(values.existingWorks || [])];
           const allAllocations = [...(values.allocations || [])];
           const allMovements = [...(values.stockMovements || [])];
-          const jobs = values.jobs || [], materials = values.materials || [], purchases = values.purchases || [];
+          const materials = values.materials || [], purchases = values.purchases || [];
           const pendingMaterialUse = new Map();
           const stamp = new Date().toISOString();
 
