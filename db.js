@@ -1176,6 +1176,7 @@
       };
       const requests = {
         existingWorks: works.getAll(),
+        existingLogs: logs.getAll(),
         allocations: allocationStore.getAll(),
         stockMovements: stock.getAll(),
         purchases: tx.objectStore("purchases").getAll(),
@@ -1189,6 +1190,14 @@
         try {
           const existingIds = new Set((values.existingWorks || []).map(item => String(item.id)));
           if (records.some(record => existingIds.has(String(record.id)))) throw new Error("One of the component dispatch records already exists.");
+          const first = records[0];
+          if (records.some(record => String(record.challanId) !== String(first.challanId) || String(record.erpReference) !== String(first.erpReference) || String(record.challanNumber).trim().toLowerCase() !== String(first.challanNumber).trim().toLowerCase() || String(record.vendorId) !== String(first.vendorId) || String(record.dispatchDate) !== String(first.dispatchDate) || String(record.process).trim().toLowerCase() !== String(first.process).trim().toLowerCase() || Number(record.financialYearStart) !== Number(first.financialYearStart))) {
+            throw new Error("Every component row in one physical challan must share the same reference, challan number, vendor, date and work stage.");
+          }
+          const previousRef = (values.existingLogs || []).some(item => String(item.section) === "challans" && String(item.recordLabel) === String(first.erpReference));
+          if (previousRef || (values.existingWorks || []).some(item => String(item.erpReference || "") === String(first.erpReference))) throw new Error("This internal ERP reference has already been used. Generate a new challan reference.");
+          const sameNumber = (values.existingWorks || []).some(item => !item.cancelled && !item.isRework && String(item.challanNumber || "").trim().toLowerCase() === String(first.challanNumber || "").trim().toLowerCase() && Number(item.financialYearStart ?? -1) === Number(first.financialYearStart) && String(item.process || "").trim().toLowerCase() === String(first.process || "").trim().toLowerCase());
+          if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
           const allWorks = [...(values.existingWorks || [])];
           const allAllocations = [...(values.allocations || [])];
           const allMovements = [...(values.stockMovements || [])];
@@ -1275,6 +1284,7 @@
           allAllocations.forEach(item => {
             if (records.some(record => Array.isArray(record.allocationConsumption) && record.allocationConsumption.some(entry => entry.allocationId === item.id))) allocationStore.put(item);
           });
+          logs.add({id:"activity-" + Date.now() + "-challan-" + Math.random().toString(36).slice(2,9),action:"created",section:"challans",recordId:String(first.challanId),recordLabel:String(first.erpReference),timestamp:stamp,notes:"Physical challan " + String(first.challanNumber) + " · " + String(first.process) + " · " + String(first.vendorName || "")});
           records.forEach((record,index) => {
             works.add(record);
             const movement = movements[index];
