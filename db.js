@@ -1218,7 +1218,7 @@
           const previousRef = (values.existingLogs || []).some(item => String(item.section) === "challans" && String(item.recordLabel) === String(first.erpReference));
           if (previousRef || (values.existingWorks || []).some(item => String(item.erpReference || "") === String(first.erpReference))) throw new Error("This internal ERP reference has already been used. Generate a new challan reference.");
           const sameNumber = (values.existingWorks || []).some(item => {
-            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase()) return false;
+            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase() || String(item.vendorId || "") === String(first.vendorId || "")) return false;
             const date = new Date(String(item.dispatchDate || "").slice(0,10) + "T00:00:00");
             const itemFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(date.getTime()) ? (date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1) : -1;
             return itemFy === Number(first.financialYearStart);
@@ -1881,7 +1881,7 @@
           const processKey=String(first.process||"").trim().toLowerCase();
           const duplicate=all.some(item=>{
             if(item.cancelled||item.isRework||group.some(row=>String(row.id)===String(item.id)))return false;
-            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey)return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey||String(item.vendorId||"")===nextVendorId)return false;
             const existingDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
             const existingFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(existingDate.getTime())?(existingDate.getMonth()>=3?existingDate.getFullYear():existingDate.getFullYear()-1):-1;
             return existingFy===fyStart;
