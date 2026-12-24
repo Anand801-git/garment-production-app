@@ -517,18 +517,21 @@
         throw new Error("The linked rework challan is missing or inconsistent. Nothing was closed.");
       }
       const returned = (rework.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      const returnedRejected = (rework.receipts || []).reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
       const outstanding = Math.max(0, Number(rework.sentPieces || 0) - returned);
+      const finalRejected = returnedRejected + outstanding;
       const now = new Date().toISOString();
       const updatedOriginal = { ...original, receipts: original.receipts.map(item => item.id === receiptId ? {
         ...item, reworkClosed: true, reworkClosedAt: now,
-        reworkFinalRejectedPieces: outstanding, reworkStatus: "Closed"
+        reworkFinalRejectedPieces: finalRejected, reworkUnreturnedPieces: outstanding,
+        reworkReturnedPieces: returned, reworkRejectedPieces: finalRejected, reworkStatus: "Closed"
       } : item), updatedAt: now };
-      const updatedRework = { ...rework, reworkClosed: true, reworkClosedAt: now, updatedAt: now };
+      const updatedRework = { ...rework, reworkClosed: true, reworkClosedAt: now, reworkFinalRejectedPieces: finalRejected, reworkUnreturnedPieces: outstanding, updatedAt: now };
       works.put(updatedOriginal);
       works.put(updatedRework);
-      reworkActivity(logs, "updated", updatedOriginal, "Rework closed. " + outstanding + " unreturned PCS marked finally rejected.", now);
-      reworkActivity(logs, "updated", updatedRework, "Linked rework challan closed with original receipt.", now);
-      return { outstanding, returned };
+      reworkActivity(logs, "updated", updatedOriginal, "Rework closed. " + returnedRejected + " returned rejected PCS and " + outstanding + " unreturned PCS marked finally rejected (" + finalRejected + " total).", now);
+      reworkActivity(logs, "updated", updatedRework, "Linked rework challan closed with original receipt. Final rejected PCS: " + finalRejected + ".", now);
+      return { outstanding, returned, returnedRejected, finalRejected };
     });
   }
 
