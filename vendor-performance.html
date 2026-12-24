@@ -104,13 +104,33 @@ function renderHistory(){
 const vendorId=$("vendorFilter").value,process=$("processFilter").value;
 const box=$("history");box.replaceChildren();
 if(!vendorId){box.append(node("div","empty","Choose a vendor above to view its dispatch and receipt history."));return;}
-const items=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return String(w.vendorId)===vendorId&&(!process||processKey(w.process)===processKey(process))&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);}).sort((a,b)=>String(b.dispatchDate||"").localeCompare(String(a.dispatchDate||"")));
-if(!items.length){box.append(node("div","empty","No dispatch records found for this vendor and process."));return;}
-items.forEach(w=>{
-const card=node("article","work");card.append(node("strong","",(w.jobCardNumber||"Job Card")+" · "+(w.componentName||"Component")+" · CN "+(w.challanNumber||"—")));
-card.append(node("p","", "Process: "+(w.process?canonicalWorkType(w.process):"—")+" · Design: "+(w.designName||"—")+" · Dispatched: "+(w.dispatchDate||"—")+" · Sent: "+fmt(w.sentPieces)+" · Received: "+fmt(received(w))+" · Balance: "+fmt(Math.max(0,num(w.sentPieces)-received(w)))));
-(w.receipts||[]).forEach(r=>card.append(node("p","", "Receipt "+(r.receiptDate||"—")+": "+fmt(r.receivedPieces)+" received · "+fmt(r.acceptedPieces)+" accepted · "+fmt(r.rejectedPieces)+" rejected · Quality: "+(r.qualityStatus||"Pending review")+(r.billNumber?" · BN "+r.billNumber:""))));
-if(w.notes)card.append(node("p","", "Notes: "+w.notes));
+const items=works.filter(w=>{const date=String(w.dispatchDate||"").slice(0,10);return String(w.vendorId)===vendorId&&(!process||processKey(w.process)===processKey(process))&&(!$("fromDate").value||date>=$("fromDate").value)&&(!$("toDate").value||date<=$("toDate").value);});
+const groups=new Map();
+items.forEach(work=>{const key=String(work.challanId||work.id);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(work);});
+const sorted=[...groups.values()].sort((a,b)=>String(b[0].dispatchDate||"").localeCompare(String(a[0].dispatchDate||"")));
+if(!sorted.length){box.append(node("div","empty","No challan records found for this vendor and process."));return;}
+sorted.forEach(group=>{
+const first=group[0],card=node("article","work");
+const title=(first.erpReference?first.erpReference+" · ":"")+(first.challanNumber?"CN "+first.challanNumber:"Internal challan")+" · "+(canonicalWorkType(first.process)||"Work stage");
+card.append(node("strong","",title));
+card.append(node("p","","Vendor: "+(first.vendorName||"—")+" · Date: "+(first.dispatchDate||"—")+" · Designs: "+new Set(group.map(w=>String(w.jobCardId))).size+" · Component rows: "+group.length));
+const designGroups=new Map();
+group.forEach(work=>{const key=String(work.jobCardId);if(!designGroups.has(key))designGroups.set(key,[]);designGroups.get(key).push(work);});
+designGroups.forEach(rows=>{
+const design=node("div","", "");
+design.style.borderTop="1px solid #edf1f3";design.style.paddingTop="8px";design.style.marginTop="8px";
+const job=jobs.find(item=>String(item.id)===String(rows[0].jobCardId));
+design.append(node("strong","", (job?.jobCardNumber||rows[0].jobCardNumber||"Job Card")+" · "+(job?.designName||rows[0].designName||"Design")+" · "+fmt(rows[0].sentPieces)+" PCS"));
+rows.forEach(work=>{
+const pending=Math.max(0,num(work.sentPieces)-received(work));
+design.append(node("p","","Component: "+(work.componentName||"—")+" · Sent "+fmt(work.sentPieces)+" · Received "+fmt(received(work))+" · Pending "+fmt(pending)+(work.isRework?" · Rework":"")));
+(work.receipts||[]).forEach(receipt=>{
+design.append(node("p","","↳ "+(receipt.receiptDate||"—")+": "+fmt(receipt.receivedPieces)+" received · "+fmt(receipt.acceptedPieces)+" accepted · "+fmt(receipt.rejectedPieces)+" rejected · "+(receipt.qualityStatus||"Pending review")+(receipt.billNumber?" · BN "+receipt.billNumber:"")));
+});
+});
+card.append(design);
+});
+if(first.notes)card.append(node("p","","Notes: "+first.notes));
 box.append(card);
 });
 }
