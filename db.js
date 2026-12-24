@@ -438,7 +438,7 @@
       }
       const receiptDate = String(receiptRecord.receiptDate || "");
       const parsedReceiptDate = new Date(receiptDate + "T00:00:00");
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.toISOString().slice(0,10) !== receiptDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.toISOString().slice(0,10) !== receiptDate) {
         throw new Error("Enter a valid receipt date.");
       }
       const now = new Date().toISOString();
