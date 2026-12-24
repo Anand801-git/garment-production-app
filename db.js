@@ -2291,6 +2291,20 @@
       });
     });
 
+    (stores.attachments || []).forEach(attachment => {
+      if (attachment.attachmentType === "challan" || attachment.challanId) {
+        const challanRows = (stores.workOrders || []).filter(work => !work.isRework && String(work.challanId || "") === String(attachment.challanId || ""));
+        if (!attachment.challanId || !challanRows.length) add("Attachments", attachment.id, "linked challan was not found.");
+        const linkedJobs = Array.isArray(attachment.jobCardIds) ? attachment.jobCardIds : [];
+        linkedJobs.forEach(jobId => {
+          if (!jobs.has(String(jobId))) add("Attachments", attachment.id, "linked Job Card " + String(jobId) + " was not found.");
+          else if (challanRows.length && !challanRows.some(work => String(work.jobCardId) === String(jobId))) add("Attachments", attachment.id, "linked Job Card does not belong to the attached challan.");
+        });
+        if (attachment.dataUrl && typeof attachment.dataUrl !== "string") add("Attachments", attachment.id, "document data is invalid.");
+        if (attachment.size !== undefined && (!Number.isSafeInteger(Number(attachment.size)) || Number(attachment.size) < 0 || Number(attachment.size) > 4 * 1024 * 1024)) add("Attachments", attachment.id, "document size is outside the supported limit.");
+      }
+    });
+
     (stores.costing || []).forEach(record => {
       if (record.jobCardId && !jobs.has(String(record.jobCardId))) add("Costing", record.id, "linked Job Card was not found.");
     });
