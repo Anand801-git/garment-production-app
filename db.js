@@ -438,7 +438,7 @@
       }
       const receiptDate = String(receiptRecord.receiptDate || "");
       const parsedReceiptDate = new Date(receiptDate + "T00:00:00");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.toISOString().slice(0,10) !== receiptDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.getFullYear()!==Number(receiptDate.slice(0,4)) || parsedReceiptDate.getMonth()+1!==Number(receiptDate.slice(5,7)) || parsedReceiptDate.getDate()!==Number(receiptDate.slice(8,10))) {
         throw new Error("Enter a valid receipt date.");
       }
       const now = new Date().toISOString();
@@ -543,7 +543,7 @@
     const rejectedPieces = Number(correction?.rejectedPieces);
     const receiptDateValue = String(correction?.receiptDate || "");
     const receiptDateParsed = new Date(receiptDateValue + "T00:00:00");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.toISOString().slice(0,10) !== receiptDateValue) throw new Error("Enter a valid receipt date.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.getFullYear()!==Number(receiptDateValue.slice(0,4)) || receiptDateParsed.getMonth()+1!==Number(receiptDateValue.slice(5,7)) || receiptDateParsed.getDate()!==Number(receiptDateValue.slice(8,10))) throw new Error("Enter a valid receipt date.");
     if (![receivedPieces, acceptedPieces, rejectedPieces].every(Number.isSafeInteger) ||
         receivedPieces < 1 || acceptedPieces < 0 || rejectedPieces < 0 ||
         acceptedPieces + rejectedPieces !== receivedPieces) {
@@ -1227,7 +1227,7 @@
           if (!first.challanId || !first.erpReference || !String(first.challanNumber || "").trim() || !String(first.vendorId || "").trim() || !String(first.process || "").trim() || !String(first.dispatchDate || "").trim()) throw new Error("The physical challan is missing its internal reference, physical number, vendor, date or work stage.");
           const challanDateText=String(first.dispatchDate||"");
           const challanDate=new Date(challanDateText+"T00:00:00");
-          if(challanDateText.length!==10||challanDateText[4]!=="-"||challanDateText[7]!=="-"||!challanDateText.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9")||Number.isNaN(challanDate.getTime())||challanDate.getFullYear()<1000||challanDate.toISOString().slice(0,10)!==challanDateText)throw new Error("The challan date is invalid.");
+          if(challanDateText.length!==10||challanDateText[4]!=="-"||challanDateText[7]!=="-"||!challanDateText.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9")||Number.isNaN(challanDate.getTime())||challanDate.getFullYear()<1000||challanDate.getFullYear()!==Number(challanDateText.slice(0,4))||challanDate.getMonth()+1!==Number(challanDateText.slice(5,7))||challanDate.getDate()!==Number(challanDateText.slice(8,10)))throw new Error("The challan date is invalid.");
           const expectedFinancialYear=challanDate.getMonth()>=3?challanDate.getFullYear():challanDate.getFullYear()-1;
           if(!Number.isInteger(Number(first.financialYearStart))||Number(first.financialYearStart)!==expectedFinancialYear)throw new Error("The challan financial year must match its dispatch date (1 April to 31 March).");
           const jobs = values.jobs || [];
