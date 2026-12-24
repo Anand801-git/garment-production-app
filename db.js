@@ -1781,6 +1781,9 @@
             }
             rows.forEach(row=>{
               const original=stockRows.find(move=>String(move.id)==="consumption-"+String(row.id));
+              const componentHistory=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex));
+              const hasLaterProcess=componentHistory.some(item=>String(item.process||"").trim().toLowerCase()!==String(row.process||"").trim().toLowerCase());
+              if(!original&&!hasLaterProcess)throw new Error("The original material deduction is missing for the initial dispatch of "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+". Repair the stock history before changing its quantity.");
               if(original){
                 if(original.reversedAt)throw new Error("The original material stock movement is reversed; quantity cannot be changed.");
                 const cut=Number(row.cut);if(!Number.isFinite(cut)||cut<=0)throw new Error("The original material CUT is missing for "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+".");
