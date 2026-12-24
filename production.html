@@ -778,8 +778,9 @@ const dispatchDate=editForm.elements.dispatchDate.value;
 const challanNumber=editForm.elements.challanNumber.value.trim();
 const notesValue=editForm.elements.notes.value.trim();
 if(!selectedVendor||!dispatchDate||!challanNumber){message("Choose a registered vendor and enter the dispatch date and challan number.","error");return;}
-const duplicate=state.workOrders.find(other=>other.id!==w.id&&!other.isRework&&!other.cancelled&&(other.challanNumber||"").trim().toLowerCase()===challanNumber.toLowerCase());
-if(duplicate){message("That challan number is already used by "+duplicate.jobCardNumber+". Please enter a unique challan number.","error");return;}
+const editDate=new Date(dispatchDate+"T00:00:00"),editFy=editDate.getMonth()>=3?editDate.getFullYear():editDate.getFullYear()-1;
+const duplicate=state.workOrders.find(other=>other.id!==w.id&&!other.isRework&&!other.cancelled&&(other.challanNumber||"").trim().toLowerCase()===challanNumber.toLowerCase()&&processKey(other.process)===processKey(w.process)&&String(other.vendorId)!==String(selectedVendor.id)&&Number(other.financialYearStart??(()=>{const d=new Date(String(other.dispatchDate||"").slice(0,10)+"T00:00:00");return Number.isFinite(d.getTime())?(d.getMonth()>=3?d.getFullYear():d.getFullYear()-1):-1;})())===editFy);
+if(duplicate){message("That physical challan number is already recorded for a different vendor at this work stage in the same financial year.","error");return;}
 const vendorChanged=(w.vendorId||"")!==selectedVendor.id;
 const changes=[];
 if(vendorChanged)changes.push("vendor");
