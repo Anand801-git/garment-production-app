@@ -1925,6 +1925,18 @@
         if (!previous) { tx.abort(); reject(new Error("Dispatch not found. Refresh and try again.")); return; }
         const linkedReworks = all.filter(item => item.isRework && item.parentWorkOrderId === record.id);
         const nextNumber = String(record.challanNumber || "").trim();
+        if(nextNumber){
+          const date=new Date(String(record.dispatchDate||previous.dispatchDate||"").slice(0,10)+"T00:00:00");
+          const fy=Number.isInteger(Number(record.financialYearStart))?Number(record.financialYearStart):Number.isFinite(date.getTime())?(date.getMonth()>=3?date.getFullYear():date.getFullYear()-1):-1;
+          const duplicate=all.some(item=>{
+            if(String(item.id)===String(record.id)||item.cancelled||item.isRework)return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")===String(record.vendorId||previous.vendorId||""))return false;
+            const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
+            return otherFy===fy;
+          });
+          if(duplicate){tx.abort();reject(new Error("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."));return;}
+        }
         const updatedAt = record.updatedAt || new Date().toISOString();
         const nextRecord = { ...record, challanNumber: nextNumber, receipts: (record.receipts || []).map(receipt =>
           receipt.reworkDispatchId ? { ...receipt, reworkChallanNumber: nextNumber } : receipt
