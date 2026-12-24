@@ -630,6 +630,34 @@ catch(err){message("Could not update the complete challan: "+err.message,"error"
 });
 header.append(form);
 }
+function editSharedChallanQuantities(challanId,group,header){
+if(header.querySelector(".shared-challan-quantity-form"))return;
+if(!group.length||group.some(item=>item.cancelled||item.isRework)){message("This challan cannot be quantity-edited because it contains cancelled or rework rows.","error");return;}
+const form=node("form","shared-challan-quantity-form");form.style.marginTop="12px";form.style.padding="12px";form.style.background="#fff";form.style.border="1px solid #dce5e9";form.style.borderRadius="9px";
+form.append(node("strong","","Edit quantity by design"));
+form.append(node("p","small","All components of each design change together. A quantity cannot be reduced below pieces already received. Increasing an initial dispatch also requires enough available material and unused purchase allocation."));
+const byJob=new Map();group.forEach(row=>{const key=String(row.jobCardId);if(!byJob.has(key))byJob.set(key,[]);byJob.get(key).push(row);});
+const inputs=new Map(),grid=node("div","grid");
+[...byJob.entries()].forEach(([jobId,rows])=>{
+const job=state.jobs.find(item=>String(item.id)===jobId),current=Number(rows[0].sentPieces||0);
+const received=Math.max(...rows.map(row=>(row.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0)));
+const wrap=node("div","field");wrap.append(node("label","",((job?.jobCardNumber||rows[0].jobCardNumber||"Design")+" · "+(job?.designName||rows[0].designName))+" — PCS"));
+const input=node("input");input.type="number";input.min=String(Math.max(1,received));input.max=String(job?.plannedPieces||current);input.step="1";input.required=true;input.value=String(current);wrap.append(input);
+wrap.append(node("div","small","Currently sent: "+current+" · Already received: "+received+" · Job Card plan: "+(job?.plannedPieces||"—")));
+grid.append(wrap);inputs.set(jobId,input);
+});
+form.append(grid);
+const actions=node("div","actions"),save=node("button","","Save design quantities"),cancel=node("button","secondary","Cancel");save.type="submit";cancel.type="button";cancel.addEventListener("click",()=>form.remove());actions.append(save,cancel);form.append(actions);
+form.addEventListener("submit",async event=>{
+event.preventDefault();const quantities={};
+for(const [jobId,input] of inputs){const value=Number(input.value);if(!Number.isSafeInteger(value)||value<Number(input.min)||value>Number(input.max)){message("Enter a whole PCS quantity within the displayed limits for every design.","error");return;}quantities[jobId]=value;}
+if(!confirm("Update all component quantities for the selected designs? The ERP will also adjust initial material stock and purchase allocations where applicable."))return;
+save.disabled=true;
+try{await GarmentDB.updateChallanQuantities(challanId,quantities);await refresh();message("Challan quantities updated. Component rows, stock and purchase allocations were adjusted together.","ok");}
+catch(error){message("Could not update challan quantities: "+error.message,"error");save.disabled=false;}
+});
+header.append(form);
+}
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
@@ -646,6 +674,7 @@ if(w.challanId&&!displayedChallans.has(String(w.challanId))){
  header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
  if(group.length&&group.every(item=>!item.cancelled&&!item.isRework)){
   const editAll=node("button","secondary","Edit shared challan details");editAll.type="button";editAll.style.marginTop="10px";editAll.addEventListener("click",()=>editSharedChallan(w.challanId,group,header));header.append(editAll);
+  const editQty=node("button","secondary","Edit design quantities");editQty.type="button";editQty.style.marginTop="8px";editQty.addEventListener("click",()=>editSharedChallanQuantities(w.challanId,group,header));header.append(editQty);
  }
  const canCancel=group.length>0&&group.every(item=>!item.cancelled&&!item.isRework&&!(item.receipts||[]).length);
  if(canCancel){
