@@ -1743,9 +1743,20 @@
             if(next===previous)return;
             const added=next-previous;
             if(added>0){
-              const row=rows[0],componentIndex=Number(row.componentIndex),componentWorks=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===componentIndex);
-              const stageSent=componentWorks.filter(item=>String(item.process||"").trim().toLowerCase()===String(row.process||"").trim().toLowerCase()).reduce((sum,item)=>sum+Number(item.sentPieces||0),0);
-              if(stageSent-previous+next>Number(job.plannedPieces||0))throw new Error("The increased quantity exceeds the planned PCS after other active dispatches for "+(job.jobCardNumber||"this design")+".");
+              const row=rows[0],componentIndex=Number(row.componentIndex),process=String(row.process||"").trim().toLowerCase();
+              const componentWorks=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===componentIndex);
+              const ordered=[...componentWorks].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const processGroups=[];
+              ordered.forEach(item=>{const key=String(item.process||"").trim().toLowerCase();if(!processGroups.length||processGroups[processGroups.length-1].key!==key)processGroups.push({key,works:[]});processGroups[processGroups.length-1].works.push(item);});
+              const acceptedInProcess=key=>componentWorks.filter(item=>String(item.process||"").trim().toLowerCase()===key).reduce((sum,item)=>sum+(item.receipts||[]).reduce((total,receipt)=>total+(receipt.qualityStatus==="Approved"?Number(receipt.acceptedPieces||0):receipt.qualityStatus==="Needs rework"?Number(receipt.acceptedPieces||0)+Number(receipt.reworkAcceptedPieces||0):0),0),0);
+              let stageBase=Number(job.plannedPieces||0);
+              if(processGroups.length>1){
+                if(processGroups[processGroups.length-1].key===process)stageBase=acceptedInProcess(processGroups[processGroups.length-2].key);
+                else if(processGroups.some(item=>item.key===process))throw new Error("This component has already moved beyond the selected process; quantity cannot be increased at an earlier stage.");
+                else stageBase=acceptedInProcess(processGroups[processGroups.length-1].key);
+              }
+              const otherSent=componentWorks.filter(item=>String(item.challanId||"")!==String(challanId)&&String(item.process||"").trim().toLowerCase()===process).reduce((sum,item)=>sum+Number(item.sentPieces||0),0);
+              if(next>Math.max(0,stageBase-otherSent))throw new Error("The increased quantity exceeds the available PCS for "+(job.jobCardNumber||"this design")+" at this work stage. Available after other dispatches: "+Math.max(0,stageBase-otherSent)+".");
             }
             rows.forEach(row=>{
               const original=stockRows.find(move=>String(move.id)==="consumption-"+String(row.id));
