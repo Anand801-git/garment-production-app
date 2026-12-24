@@ -147,7 +147,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],allocations:[],workOrders:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
+const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],allocations:[],workOrders:[],attachments:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
 let activeJobFilter="not-started";
 
 const APPROVED_WORK_TYPES=["Embroidery","Zircon","Handwork","Dupatta Lace + Cutting","Dupatta Lace","Cutting","Stitching","DMD"];
@@ -658,6 +658,44 @@ catch(error){message("Could not update challan quantities: "+error.message,"erro
 });
 header.append(form);
 }
+async function manageChallanAttachments(challanId,group,header){
+if(header.querySelector(".challan-attachments"))return;
+const panel=node("div","challan-attachments");panel.style.marginTop="12px";panel.style.padding="12px";panel.style.background="#fff";panel.style.border="1px solid #dce5e9";panel.style.borderRadius="9px";
+panel.append(node("strong","","Challan documents"));
+panel.append(node("p","small","Attach challan scans, colour references, return proofs or other supporting documents. Files stay on this device and are included in the normal app backup."));
+const form=node("form","");const grid=node("div","grid");
+const categoryWrap=node("div","field");categoryWrap.append(node("label","","Document category"));const category=node("select");
+["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"].forEach(value=>category.add(new Option(value,value)));categoryWrap.append(category);grid.append(categoryWrap);
+const fileWrap=node("div","field");fileWrap.append(node("label","","Choose document (PDF or image, max 4 MB)"));const fileInput=node("input");fileInput.type="file";fileInput.accept="application/pdf,image/*";fileInput.required=true;fileWrap.append(fileInput);grid.append(fileWrap);
+const noteWrap=node("div","field");noteWrap.append(node("label","","Document note (optional)"));const note=node("input");note.maxLength=250;note.placeholder="e.g. Vendor's original challan";noteWrap.append(note);grid.append(noteWrap);form.append(grid);
+const save=node("button","","Save document");save.type="submit";form.append(save);panel.append(form);
+const list=node("div","list");list.style.marginTop="12px";panel.append(list);
+function render(){
+list.replaceChildren();
+const docs=state.attachments.filter(item=>String(item.challanId||"")===String(challanId)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+if(!docs.length){list.append(node("p","empty","No documents attached to this challan yet."));return;}
+docs.forEach(doc=>{
+const row=node("div","item");row.style.display="flex";row.style.flexWrap="wrap";row.style.alignItems="center";row.style.justifyContent="space-between";row.style.gap="8px";
+const info=node("div");info.append(node("strong","",doc.name||"Attachment"),node("div","meta",(doc.category||"Other Documents")+(doc.note?" · "+doc.note:"")));
+const actions=node("div","actions");
+const link=node("a","secondary","Open / download");link.href=doc.dataUrl;link.download=doc.name||"challan-document";link.target="_blank";link.rel="noopener";link.style.display="inline-block";link.style.padding="8px 10px";link.style.textDecoration="none";actions.append(link);
+const remove=node("button","danger","Delete");remove.type="button";remove.addEventListener("click",async()=>{if(!confirm("Delete this attachment? This will not change stock, challan quantities or receipts."))return;remove.disabled=true;try{await GarmentDB.remove("attachments",doc.id);state.attachments=state.attachments.filter(item=>item.id!==doc.id);render();message("Attachment deleted. Production and stock records were not changed.","ok");}catch(error){message("Could not delete attachment: "+error.message,"error");remove.disabled=false;}});actions.append(remove);row.append(info,actions);list.append(row);
+});
+}
+form.addEventListener("submit",async event=>{
+event.preventDefault();const file=fileInput.files&&fileInput.files[0];if(!file)return;
+if(file.size>4*1024*1024){message("Choose a document smaller than 4 MB.","error");return;}
+if(!(file.type==="application/pdf"||file.type.startsWith("image/"))){message("Only PDF documents and images are supported.","error");return;}
+save.disabled=true;
+try{
+const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Could not read the selected document."));reader.readAsDataURL(file);});
+const linkedDesigns=[...new Set(group.map(item=>String(item.jobCardId)))];
+const record={id:uid("attachment"),attachmentType:"challan",challanId:String(challanId),erpReference:group[0]?.erpReference||"",challanNumber:group[0]?.challanNumber||"",jobCardIds:linkedDesigns,category:category.value,name:file.name,type:file.type,size:file.size,dataUrl,note:note.value.trim(),createdAt:new Date().toISOString()};
+await GarmentDB.add("attachments",record);state.attachments.push(record);fileInput.value="";note.value="";render();message("Document attached to the shared challan and linked designs.","ok");
+}catch(error){message("Could not save attachment: "+error.message,"error");}finally{save.disabled=false;}
+});
+render();header.append(panel);
+}
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
@@ -672,6 +710,7 @@ if(w.challanId&&!displayedChallans.has(String(w.challanId))){
  const designs=[...new Set(group.map(item=>item.designName+" ("+item.jobCardNumber+")"))];
  header.append(node("div","meta",designs.length+" design(s) · "+group.length+" component dispatch row(s) · "+group.reduce((sum,item)=>sum+Number(item.sentPieces||0),0)+" component PCS recorded"));
  header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
+ const docsButton=node("button","secondary","Manage challan documents");docsButton.type="button";docsButton.style.marginTop="8px";docsButton.addEventListener("click",()=>manageChallanAttachments(w.challanId,group,header));header.append(docsButton);
  if(group.length&&group.every(item=>!item.cancelled&&!item.isRework)){
   const editAll=node("button","secondary","Edit shared challan details");editAll.type="button";editAll.style.marginTop="10px";editAll.addEventListener("click",()=>editSharedChallan(w.challanId,group,header));header.append(editAll);
   const editQty=node("button","secondary","Edit design quantities");editQty.type="button";editQty.style.marginTop="8px";editQty.addEventListener("click",()=>editSharedChallanQuantities(w.challanId,group,header));header.append(editQty);
@@ -949,7 +988,7 @@ $("workOrderList").append(card);
 });
 }
 function renderLegacy(){$("legacyList").replaceChildren();if(!state.legacy.length){$("legacyList").append(node("p","empty","No older production entries found."));return;}state.legacy.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).forEach(x=>{const card=node("article","item");card.append(node("strong","",x.garmentName||"Untitled production entry"),node("div","meta",safeDate(x.productionDate)+" · "+(x.batchReference||"No reference")),node("div","meta","Accepted: "+(x.acceptedPieces||0)+" · Rejected: "+(x.rejectedPieces||0)+" · Status: "+(x.status||"draft")));$("legacyList").append(card);});}
-async function refresh(){const [designs,vendors,jobs,legacy,materials,workOrders,purchases,allocations]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;state.workOrders=workOrders;state.purchases=purchases;state.allocations=allocations;if(readComponents().length===0){$("componentRows").replaceChildren();addComponentRow();}renderDesigns();renderVendors();renderJobs();populateDispatchChoices();renderWorkOrders();renderLegacy();}
+async function refresh(){const [designs,vendors,jobs,legacy,materials,workOrders,purchases,allocations,attachments]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("attachments")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;state.workOrders=workOrders;state.purchases=purchases;state.allocations=allocations;state.attachments=attachments;if(readComponents().length===0){$("componentRows").replaceChildren();addComponentRow();}renderDesigns();renderVendors();renderJobs();populateDispatchChoices();renderWorkOrders();renderLegacy();}
 resetDesign();renderVendorWorkOptions();populateApprovedProcessChoices();$("jobRef").value=nextJobCardNumber();refresh().then(()=>suggestJobCardNumbers()).catch(err=>message("Could not load production workspace: "+err.message,"error"));
 })();
 </script>
