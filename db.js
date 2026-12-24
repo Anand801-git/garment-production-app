@@ -1225,6 +1225,11 @@
           });
           if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
           if (!first.challanId || !first.erpReference || !String(first.challanNumber || "").trim() || !String(first.vendorId || "").trim() || !String(first.process || "").trim() || !String(first.dispatchDate || "").trim()) throw new Error("The physical challan is missing its internal reference, physical number, vendor, date or work stage.");
+          const challanDateText=String(first.dispatchDate||"");
+          const challanDate=new Date(challanDateText+"T00:00:00");
+          if(challanDateText.length!==10||challanDateText[4]!=="-"||challanDateText[7]!=="-"||!challanDateText.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9")||Number.isNaN(challanDate.getTime())||challanDate.getFullYear()<1000||challanDate.toISOString().slice(0,10)!==challanDateText)throw new Error("The challan date is invalid.");
+          const expectedFinancialYear=challanDate.getMonth()>=3?challanDate.getFullYear():challanDate.getFullYear()-1;
+          if(!Number.isInteger(Number(first.financialYearStart))||Number(first.financialYearStart)!==expectedFinancialYear)throw new Error("The challan financial year must match its dispatch date (1 April to 31 March).");
           const jobs = values.jobs || [];
           const rowsByJob = new Map();
           records.forEach(record => {
