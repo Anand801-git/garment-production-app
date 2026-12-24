@@ -2317,7 +2317,7 @@
 
     (stores.attachments || []).forEach(attachment => {
       if (attachment.attachmentType === "challan" || attachment.challanId) {
-        const challanRows = (stores.workOrders || []).filter(work => !work.isRework && String(work.challanId || "") === String(attachment.challanId || ""));
+        const challanRows = (stores.workOrders || []).filter(work => String(work.challanId || work.id || "") === String(attachment.challanId || ""));
         if (!attachment.challanId || !challanRows.length) add("Attachments", attachment.id, "linked challan was not found.");
         const linkedJobs = Array.isArray(attachment.jobCardIds) ? attachment.jobCardIds : [];
         linkedJobs.forEach(jobId => {
