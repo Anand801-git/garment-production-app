@@ -666,7 +666,7 @@ panel.append(node("p","small","Attach challan scans, colour references, return p
 const form=node("form","");const grid=node("div","grid");
 const categoryWrap=node("div","field");categoryWrap.append(node("label","","Document category"));const category=node("select");
 ["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"].forEach(value=>category.add(new Option(value,value)));categoryWrap.append(category);grid.append(categoryWrap);
-const fileWrap=node("div","field");fileWrap.append(node("label","","Choose document (PDF or image, max 4 MB)"));const fileInput=node("input");fileInput.type="file";fileInput.accept="application/pdf,image/*";fileInput.required=true;fileWrap.append(fileInput);grid.append(fileWrap);
+const fileWrap=node("div","field");fileWrap.append(node("label","","Choose document (PDF or image, max 4 MB each; 50 MB total app limit)"));const fileInput=node("input");fileInput.type="file";fileInput.accept="application/pdf,image/*";fileInput.required=true;fileWrap.append(fileInput);grid.append(fileWrap);
 const noteWrap=node("div","field");noteWrap.append(node("label","","Document note (optional)"));const note=node("input");note.maxLength=250;note.placeholder="e.g. Vendor's original challan";noteWrap.append(note);grid.append(noteWrap);form.append(grid);
 const save=node("button","","Save document");save.type="submit";form.append(save);panel.append(form);
 const list=node("div","list");list.style.marginTop="12px";panel.append(list);
@@ -685,6 +685,8 @@ const remove=node("button","danger","Delete");remove.type="button";remove.addEve
 form.addEventListener("submit",async event=>{
 event.preventDefault();const file=fileInput.files&&fileInput.files[0];if(!file)return;
 if(file.size>4*1024*1024){message("Choose a document smaller than 4 MB.","error");return;}
+const existingAttachmentBytes=state.attachments.reduce((sum,item)=>sum+(Number(item.size)>0?Number(item.size):Math.ceil(String(item.dataUrl||"").length*0.75)),0);
+if(existingAttachmentBytes+file.size>50*1024*1024){message("The app has a 50 MB total attachment limit to keep backups manageable. Delete an unused document before adding another.","error");return;}
 if(!(file.type==="application/pdf"||file.type.startsWith("image/"))){message("Only PDF documents and images are supported.","error");return;}
 save.disabled=true;
 try{
