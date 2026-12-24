@@ -540,7 +540,7 @@
     const rejectedPieces = Number(correction?.rejectedPieces);
     const receiptDateValue = String(correction?.receiptDate || "");
     const receiptDateParsed = new Date(receiptDateValue + "T00:00:00");
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.toISOString().slice(0,10) !== receiptDateValue) throw new Error("Enter a valid receipt date.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.toISOString().slice(0,10) !== receiptDateValue) throw new Error("Enter a valid receipt date.");
     if (![receivedPieces, acceptedPieces, rejectedPieces].every(Number.isSafeInteger) ||
         receivedPieces < 1 || acceptedPieces < 0 || rejectedPieces < 0 ||
         acceptedPieces + rejectedPieces !== receivedPieces) {
