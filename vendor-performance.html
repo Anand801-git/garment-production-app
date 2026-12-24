@@ -125,7 +125,7 @@ const job=jobs.find(item=>String(item.id)===String(rows[0].jobCardId));
 design.append(node("strong","", (job?.jobCardNumber||rows[0].jobCardNumber||"Job Card")+" · "+(job?.designName||rows[0].designName||"Design")+" · "+fmt(rows[0].sentPieces)+" PCS"));
 rows.forEach(work=>{
 const pending=Math.max(0,num(work.sentPieces)-received(work));
-design.append(node("p","","Component: "+(work.componentName||"—")+" · Sent "+fmt(work.sentPieces)+" · Received "+fmt(received(work))+" · Pending "+fmt(pending)+(work.isRework?" · Rework":"")));
+design.append(node("p","","Component: "+(work.componentName||"—")+" · Sent "+fmt(work.sentPieces)+" · Received "+fmt(received(work))+" · Pending "+fmt(pending)+(pending>0?" · Days pending "+pendingAge(work):"")+(work.isRework?" · Rework":"")));
 (work.receipts||[]).forEach(receipt=>{
 design.append(node("p","","↳ "+(receipt.receiptDate||"—")+": "+fmt(receipt.receivedPieces)+" received · "+fmt(receipt.acceptedPieces)+" accepted · "+fmt(receipt.rejectedPieces)+" rejected · "+(receipt.qualityStatus||"Pending review")+(receipt.billNumber?" · BN "+receipt.billNumber:"")));
 });
