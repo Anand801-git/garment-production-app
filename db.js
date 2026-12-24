@@ -430,6 +430,7 @@
       const rejected = Number(receiptRecord.rejectedPieces);
       const alreadyReceived = (workOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
       if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive new pieces.");
+      if (workOrder.isRework && workOrder.reworkClosed) throw new Error("This rework challan is closed; no further pieces can be received.");
       if (!Number.isSafeInteger(received) || received < 1 || alreadyReceived + received > Number(workOrder.sentPieces || 0)) {
         throw new Error("Received PCS must be a whole number and cannot exceed the pending quantity on this challan.");
       }
@@ -478,6 +479,7 @@
       const reviewed = (workOrder.receipts || []).find(item => item.id === receiptId);
       if (!reviewed) throw new Error("The receipt could not be found. Refresh and try again.");
       if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive a quality review.");
+      if (workOrder.isRework && workOrder.reworkClosed) throw new Error("This rework challan is closed; its quality reviews cannot be changed.");
       if (reviewed.qualityStatus && reviewed.qualityStatus !== "Pending review") throw new Error("This receipt has already been reviewed. Use the correction or linked rework process instead.");
       if (status === "Needs rework" && (!Number.isSafeInteger(Number(reviewed.rejectedPieces)) || Number(reviewed.rejectedPieces) < 1)) throw new Error("A receipt needs at least one rejected piece before it can be marked for rework.");
       const now = new Date().toISOString();
@@ -516,6 +518,7 @@
       if (!rework || rework.parentWorkOrderId !== original.id || rework.parentReceiptId !== receipt.id) {
         throw new Error("The linked rework challan is missing or inconsistent. Nothing was closed.");
       }
+      if ((rework.receipts || []).some(item => !["Approved", "Needs rework"].includes(item.qualityStatus))) throw new Error("Review every returned rework receipt before closing this attempt.");
       const returned = (rework.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
       const returnedRejected = (rework.receipts || []).reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
       const outstanding = Math.max(0, Number(rework.sentPieces || 0) - returned);
