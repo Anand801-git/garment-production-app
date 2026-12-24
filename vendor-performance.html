@@ -14,7 +14,7 @@
 <div id="message" class="message" role="status"></div>
 <section class="metrics">
 <div class="metric"><strong id="vendorTotal">—</strong><span>Registered vendors</span></div>
-<div class="metric"><strong id="dispatchTotal">—</strong><span>Dispatch records</span></div>
+<div class="metric"><strong id="dispatchTotal">—</strong><span>Physical challans</span></div>
 <div class="metric"><strong id="outstandingTotal">—</strong><span>Pieces currently outstanding</span></div>
 <div class="metric"><strong id="acceptanceTotal">—</strong><span>Reviewed-piece acceptance rate</span></div>
 </section>
@@ -94,9 +94,9 @@ const tr=node("tr");const name=node("td");name.append(node("strong","",row.vendo
 const cells=[name,node("td","",row.processes.join(", ")||"—"),node("td","",fmt(row.dispatchCount)),node("td","",fmt(row.sent)),node("td","",fmt(row.got)),node("td","",fmt(row.accepted)),node("td","",fmt(row.rejected)),node("td","",fmt(row.outstanding)),node("td","",fmt(row.overduePieces)),node("td","",fmt(row.overdueChallans)),node("td","",row.rate),node("td","",row.avgDays===null?"—":row.avgDays.toFixed(1)+" days")];
 cells.forEach(cell=>tr.append(cell));$("vendorRows").append(tr);
 });
-const all=works;const totalSent=all.reduce((s,w)=>s+num(w.sentPieces),0),totalOut=all.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0);
+const all=works;const totalSent=all.reduce((s,w)=>s+num(w.sentPieces),0),totalOut=all.reduce((s,w)=>s+Math.max(0,num(w.sentPieces)-received(w)),0),totalChallans=new Set(all.map(w=>String(w.challanId||w.id))).size;
 const allReviewed=all.flatMap(w=>(w.receipts||[]).filter(reviewed));const allAccepted=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces),0),allQty=allReviewed.reduce((s,r)=>s+num(r.acceptedPieces)+num(r.rejectedPieces),0);
-$("vendorTotal").textContent=fmt(vendors.length);$("dispatchTotal").textContent=fmt(all.length);$("outstandingTotal").textContent=fmt(totalOut);$("acceptanceTotal").textContent=percent(allAccepted,allQty);
+$("vendorTotal").textContent=fmt(vendors.length);$("dispatchTotal").textContent=fmt(totalChallans);$("outstandingTotal").textContent=fmt(totalOut);$("acceptanceTotal").textContent=percent(allAccepted,allQty);
 renderOverdueEditor();renderHistory();
 }
 function renderOverdueEditor(){const vendor=vendors.find(v=>String(v.id)===$("vendorFilter").value);const input=$("overdueDays"),button=$("saveOverdueDays");input.disabled=!vendor;button.disabled=!vendor;input.value=vendor?String(Number.isInteger(Number(vendor.overdueDays))&&Number(vendor.overdueDays)>=1&&Number(vendor.overdueDays)<=365?Number(vendor.overdueDays):30):"30";}
