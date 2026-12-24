@@ -73,7 +73,7 @@ const selected=$("dataset").value;
 if(selected==="challanJourney"){
 const [works,attachments]=await Promise.all([GarmentDB.getAll("workOrders"),GarmentDB.getAll("attachments")]);
 const docsByChallan=new Map();attachments.forEach(doc=>{if(!doc.challanId)return;const key=String(doc.challanId);if(!docsByChallan.has(key))docsByChallan.set(key,[]);docsByChallan.get(key).push(doc.name||"Unnamed attachment");});
-allRecords=works.filter(work=>!work.cancelled).map(work=>({...work,attachmentNames:docsByChallan.get(String(work.challanId||""))||[]}));
+allRecords=works.filter(work=>!work.cancelled).map(work=>({...work,attachmentNames:docsByChallan.get(String(work.challanId||work.id||""))||[]}));
 }else if(selected==="purchaseAllocations"){
 const [allocations,purchases,jobs]=await Promise.all([GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("purchases"),GarmentDB.getAll("jobCards")]);
 const purchaseById=new Map(purchases.map(p=>[String(p.id),p]));
