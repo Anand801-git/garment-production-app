@@ -538,7 +538,9 @@
     const receivedPieces = Number(correction?.receivedPieces);
     const acceptedPieces = Number(correction?.acceptedPieces);
     const rejectedPieces = Number(correction?.rejectedPieces);
-    if (!correction?.receiptDate) throw new Error("Enter the receipt date.");
+    const receiptDateValue = String(correction?.receiptDate || "");
+    const receiptDateParsed = new Date(receiptDateValue + "T00:00:00");
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.toISOString().slice(0,10) !== receiptDateValue) throw new Error("Enter a valid receipt date.");
     if (![receivedPieces, acceptedPieces, rejectedPieces].every(Number.isSafeInteger) ||
         receivedPieces < 1 || acceptedPieces < 0 || rejectedPieces < 0 ||
         acceptedPieces + rejectedPieces !== receivedPieces) {
@@ -561,6 +563,8 @@
         const rows = request.result || [];
         const workOrder = rows.find(item => item.id === workOrderId);
         if (!workOrder) { fail(new Error("The challan could not be found. Refresh and try again.")); return; }
+        if (workOrder.cancelled) { fail(new Error("A cancelled challan receipt cannot be corrected.")); return; }
+        if (workOrder.isRework && workOrder.reworkClosed) { fail(new Error("A closed rework challan cannot be corrected.")); return; }
         const previousReceipt = (workOrder.receipts || []).find(item => item.id === receiptId);
         if (!previousReceipt) { fail(new Error("The receipt could not be found. Refresh and try again.")); return; }
         const totalOtherReceived = (workOrder.receipts || [])
