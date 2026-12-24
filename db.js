@@ -1384,9 +1384,9 @@
             });
             const movementId="consumption-"+record.id;
             const original=(values.allMovements||[]).find(item=>String(item.id)===movementId);
-            const componentHistory=(values.allWorks||[]).filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===String(record.jobCardId)&&Number(item.componentIndex)===Number(record.componentIndex));
-            const hasLaterProcess=componentHistory.some(item=>String(item.process||"").trim().toLowerCase()!==String(record.process||"").trim().toLowerCase());
-            if(!original&&!hasLaterProcess)throw new Error("The original material deduction for the initial dispatch of "+(record.jobCardNumber||record.id)+" · "+(record.componentName||"component")+" is missing. Nothing was cancelled.");
+            const componentHistory=(values.allWorks||[]).filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===String(record.jobCardId)&&Number(item.componentIndex)===Number(record.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+            const isInitialProcess=componentHistory.length>0&&String(componentHistory[0].process||"").trim().toLowerCase()===String(record.process||"").trim().toLowerCase();
+            if(!original&&isInitialProcess)throw new Error("The original material deduction for the initial dispatch of "+(record.jobCardNumber||record.id)+" · "+(record.componentName||"component")+" is missing. Nothing was cancelled.");
             if(original&&original.reversedAt)throw new Error("The original material deduction for "+(record.challanNumber||record.id)+" was already reversed. Review stock history before cancelling.");
             if(original)reversals.push({record,original});
           });
@@ -1789,9 +1789,9 @@
             }
             rows.forEach(row=>{
               const original=stockRows.find(move=>String(move.id)==="consumption-"+String(row.id));
-              const componentHistory=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex));
-              const hasLaterProcess=componentHistory.some(item=>String(item.process||"").trim().toLowerCase()!==String(row.process||"").trim().toLowerCase());
-              if(!original&&!hasLaterProcess)throw new Error("The original material deduction is missing for the initial dispatch of "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+". Repair the stock history before changing its quantity.");
+              const componentHistory=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const isInitialProcess=componentHistory.length>0&&String(componentHistory[0].process||"").trim().toLowerCase()===String(row.process||"").trim().toLowerCase();
+              if(!original&&isInitialProcess)throw new Error("The original material deduction is missing for the initial dispatch of "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+". Repair the stock history before changing its quantity.");
               if(original){
                 if(original.reversedAt)throw new Error("The original material stock movement is reversed; quantity cannot be changed.");
                 const cut=Number(row.cut);if(!Number.isFinite(cut)||cut<=0)throw new Error("The original material CUT is missing for "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+".");
