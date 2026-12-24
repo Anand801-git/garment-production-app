@@ -426,9 +426,20 @@
       if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
       if ((workOrder.receipts || []).some(item => item.id === receiptRecord.id)) throw new Error("This receipt already exists.");
       const received = Number(receiptRecord.receivedPieces);
+      const accepted = Number(receiptRecord.acceptedPieces);
+      const rejected = Number(receiptRecord.rejectedPieces);
       const alreadyReceived = (workOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive new pieces.");
       if (!Number.isSafeInteger(received) || received < 1 || alreadyReceived + received > Number(workOrder.sentPieces || 0)) {
         throw new Error("Received PCS must be a whole number and cannot exceed the pending quantity on this challan.");
+      }
+      if (!Number.isSafeInteger(accepted) || !Number.isSafeInteger(rejected) || accepted < 0 || rejected < 0 || accepted + rejected !== received) {
+        throw new Error("Accepted and rejected PCS must be whole numbers and must add up to the received quantity.");
+      }
+      const receiptDate = String(receiptRecord.receiptDate || "");
+      const parsedReceiptDate = new Date(receiptDate + "T00:00:00");
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.toISOString().slice(0,10) !== receiptDate) {
+        throw new Error("Enter a valid receipt date.");
       }
       const now = new Date().toISOString();
       const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), receiptRecord], updatedAt: now };
