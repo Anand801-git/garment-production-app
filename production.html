@@ -558,10 +558,10 @@ const rework=state.workOrders.find(w=>w.id===receipt.reworkDispatchId);
 if(!rework){message("The linked rework record could not be found.","error");return;}
 const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const outstanding=Math.max(0,Number(rework.sentPieces||0)-returned);
-if(!confirm("Close this one-time rework attempt? "+outstanding+" unreturned pieces will be marked as finally rejected. Returned rework pieces will remain accepted."))return;
+if(!confirm("Close this one-time rework attempt? "+outstanding+" unreturned pieces and any rejected pieces returned from rework will be counted as finally rejected."))return;
 try{
 const result=await GarmentDB.closeReworkWithHistory(workOrderId,receiptId);
-await refresh();message("Rework closed. "+result.outstanding+" unreturned pieces are now finally rejected.","ok");
+await refresh();message("Rework closed. "+result.finalRejected+" total pieces are finally rejected, including "+result.outstanding+" unreturned pieces.","ok");
 }catch(err){message("Could not close rework: "+err.message,"error");}
 }
 async function updateReceiptReview(workOrderId,receiptId,status){
@@ -927,7 +927,7 @@ const linked=state.workOrders.find(item=>item.id===r.reworkDispatchId);
 const returned=(linked?.receipts||[]).reduce((sum,item)=>sum+Number(item.receivedPieces||0),0);
 const outstanding=Math.max(0,Number(linked?.sentPieces||0)-returned);
 receiptCard.append(node("div","meta","One rework attempt · Vendor: "+(r.reworkVendorName||linked?.vendorName||"—")+" · Returned: "+returned+" · Accepted: "+(r.reworkAcceptedPieces||0)+" · Still outstanding: "+outstanding));
-if(r.reworkClosed)receiptCard.append(node("div","meta","REWORK CLOSED · Finally rejected unreturned pieces: "+(r.reworkFinalRejectedPieces||0)));
+if(r.reworkClosed)receiptCard.append(node("div","meta","REWORK CLOSED · Final rejected PCS (returned rejects + unreturned): "+(r.reworkFinalRejectedPieces||0)+" · Unreturned: "+(r.reworkUnreturnedPieces||0)));
 else{
 const closeButton=node("button","danger","Close rework and finalise outstanding pieces");closeButton.type="button";closeButton.addEventListener("click",()=>closeRework(w.id,r.id));receiptCard.append(closeButton);
 }
