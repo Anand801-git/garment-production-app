@@ -477,6 +477,9 @@
       if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
       const reviewed = (workOrder.receipts || []).find(item => item.id === receiptId);
       if (!reviewed) throw new Error("The receipt could not be found. Refresh and try again.");
+      if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive a quality review.");
+      if (reviewed.qualityStatus && reviewed.qualityStatus !== "Pending review") throw new Error("This receipt has already been reviewed. Use the correction or linked rework process instead.");
+      if (status === "Needs rework" && (!Number.isSafeInteger(Number(reviewed.rejectedPieces)) || Number(reviewed.rejectedPieces) < 1)) throw new Error("A receipt needs at least one rejected piece before it can be marked for rework.");
       const now = new Date().toISOString();
       const updatedReceipt = { ...reviewed, qualityStatus: status, reviewedAt: now };
       const updatedWorkOrder = { ...workOrder, receipts: workOrder.receipts.map(item => item.id === receiptId ? updatedReceipt : item), updatedAt: now };
