@@ -71,9 +71,14 @@ async function load(){
 currentSpec=specs[$("dataset").value];
 const selected=$("dataset").value;
 if(selected==="challanJourney"){
-const [works,attachments]=await Promise.all([GarmentDB.getAll("workOrders"),GarmentDB.getAll("attachments")]);
-const docsByChallan=new Map();attachments.forEach(doc=>{if(!doc.challanId)return;const key=String(doc.challanId);if(!docsByChallan.has(key))docsByChallan.set(key,[]);docsByChallan.get(key).push(doc.name||"Unnamed attachment");});
-allRecords=works.filter(work=>!work.cancelled).map(work=>({...work,attachmentNames:docsByChallan.get(String(work.challanId||work.id||""))||[]}));
+const [works,attachments,allocations]=await Promise.all([GarmentDB.getAll("workOrders"),GarmentDB.getAll("attachments"),GarmentDB.getAll("purchaseAllocations")]);
+allRecords=works.filter(work=>!work.cancelled).map(work=>{
+const jobId=String(work.jobCardId||""),challanId=String(work.challanId||work.id||"");
+const purchaseIds=new Set(allocations.filter(allocation=>String(allocation.jobCardId)===jobId&&Number(allocation.componentIndex)===Number(work.componentIndex)).map(allocation=>String(allocation.purchaseId)));
+const linked=attachments.filter(doc=>String(doc.challanId||"")===challanId||String(doc.jobCardId||"")===jobId||(Array.isArray(doc.jobCardIds)&&doc.jobCardIds.map(String).includes(jobId))||(doc.purchaseId&&purchaseIds.has(String(doc.purchaseId)))||(Array.isArray(doc.purchaseIds)&&doc.purchaseIds.some(id=>purchaseIds.has(String(id)))));
+const names=[...new Set(linked.map(doc=>(doc.category||"Other Documents")+" · "+(doc.name||"Unnamed attachment")))];
+return {...work,attachmentNames:names};
+});
 }else if(selected==="purchaseAllocations"){
 const [allocations,purchases,jobs]=await Promise.all([GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("purchases"),GarmentDB.getAll("jobCards")]);
 const purchaseById=new Map(purchases.map(p=>[String(p.id),p]));
