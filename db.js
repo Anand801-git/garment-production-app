@@ -1370,6 +1370,11 @@
           const selected=ids.map(id=>(values.allWorks||[]).find(item=>String(item.id)===id));
           if(selected.some(item=>!item))throw new Error("One of the challan component records could not be found.");
           if(selected.some(item=>item.cancelled||item.isRework||(item.receipts||[]).length))throw new Error("A challan with a return, rework record or previous cancellation cannot be cancelled as a whole.");
+          const challanId=String(selected[0].challanId||"");
+          if(!challanId||selected.some(item=>String(item.challanId||"")!==challanId))throw new Error("Select component rows from one consolidated challan only.");
+          const completeGroup=(values.allWorks||[]).filter(item=>!item.isRework&&String(item.challanId||"")===challanId);
+          if(completeGroup.length!==selected.length||completeGroup.some(item=>!ids.includes(String(item.id))))throw new Error("Every component row in the physical challan must be selected. No partial challan cancellation was made.");
+          if(selected.some(item=>String(item.erpReference||"")!==String(selected[0].erpReference||"")||String(item.challanNumber||"")!==String(selected[0].challanNumber||"")||String(item.vendorId||"")!==String(selected[0].vendorId||"")||String(item.process||"")!==String(selected[0].process||"")))throw new Error("The shared challan details are inconsistent. Review the records before cancelling.");
           const allocationTotals=new Map(),reversals=[],now=new Date().toISOString();
           selected.forEach(record=>{
             (record.allocationConsumption||[]).forEach(item=>{
@@ -1379,8 +1384,11 @@
             });
             const movementId="consumption-"+record.id;
             const original=(values.allMovements||[]).find(item=>String(item.id)===movementId);
-            if((record.allocationConsumption||[]).length&&!original)throw new Error("The original material deduction for "+(record.challanNumber||record.id)+" is missing. Nothing was cancelled.");
-            if(original&&!original.reversedAt)reversals.push({record,original});
+            const componentHistory=(values.allWorks||[]).filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===String(record.jobCardId)&&Number(item.componentIndex)===Number(record.componentIndex));
+            const hasLaterProcess=componentHistory.some(item=>String(item.process||"").trim().toLowerCase()!==String(record.process||"").trim().toLowerCase());
+            if(!original&&!hasLaterProcess)throw new Error("The original material deduction for the initial dispatch of "+(record.jobCardNumber||record.id)+" · "+(record.componentName||"component")+" is missing. Nothing was cancelled.");
+            if(original&&original.reversedAt)throw new Error("The original material deduction for "+(record.challanNumber||record.id)+" was already reversed. Review stock history before cancelling.");
+            if(original)reversals.push({record,original});
           });
           for(const [allocationId,total] of allocationTotals){
             const allocation=(values.allAllocations||[]).find(item=>String(item.id)===allocationId);
