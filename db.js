@@ -2354,8 +2354,11 @@
           if (!jobs.has(String(jobId))) add("Attachments", attachment.id, "linked Job Card " + String(jobId) + " was not found.");
           else if (challanRows.length && !challanRows.some(work => String(work.jobCardId) === String(jobId))) add("Attachments", attachment.id, "linked Job Card does not belong to the attached challan.");
         });
-        if (attachment.dataUrl && typeof attachment.dataUrl !== "string") add("Attachments", attachment.id, "document data is invalid.");
-        if (attachment.size !== undefined && (!Number.isSafeInteger(Number(attachment.size)) || Number(attachment.size) < 0 || Number(attachment.size) > 4 * 1024 * 1024)) add("Attachments", attachment.id, "document size is outside the supported limit.");
+        const allowedCategories = ["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"];
+        if (!allowedCategories.includes(String(attachment.category || ""))) add("Attachments", attachment.id, "document category is missing or unsupported.");
+        if (typeof attachment.name !== "string" || !attachment.name.trim()) add("Attachments", attachment.id, "document filename is missing.");
+        if (typeof attachment.dataUrl !== "string" || !/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,/.test(attachment.dataUrl)) add("Attachments", attachment.id, "document content is missing or is not a supported PDF/image.");
+        if (!Number.isSafeInteger(Number(attachment.size)) || Number(attachment.size) < 1 || Number(attachment.size) > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
       }
     });
 
