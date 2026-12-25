@@ -139,7 +139,7 @@ box.append(card);
 function csvCell(value){return '"'+String(value??"").replace(/"/g,'""')+'"';}
 function exportCsv(){
 const headers=["Vendor","Phone","Processes","Physical challans","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Overdue pieces","Overdue challans","Overdue threshold days","Acceptance rate","Average return days"];
-const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.items.length,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.overduePieces,r.overdueChallans,r.overdueThreshold,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
+const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.dispatchCount,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.overduePieces,r.overdueChallans,r.overdueThreshold,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
 const csv="\uFEFF"+[headers,...rows].map(row=>row.map(csvCell).join(",")).join("\r\n");
 const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="vendor-performance-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
