@@ -399,6 +399,8 @@
       if (rows.some(item => item.id === reworkRecord.id)) throw new Error("This rework challan already exists.");
       const original = rows.find(item => item.id === reworkRecord.parentWorkOrderId);
       if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
+      if (original.cancelled) throw new Error("A cancelled challan cannot create a rework dispatch.");
+      if (original.isRework) throw new Error("A rework challan cannot create another rework attempt. Each original receipt is allowed one rework attempt only.");
       const receipt = (original.receipts || []).find(item => item.id === reworkRecord.parentReceiptId);
       if (!receipt) throw new Error("The original receipt could not be found. No rework challan was created.");
       const rejected = Number(receipt.rejectedPieces || 0);
