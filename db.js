@@ -2345,6 +2345,7 @@
       });
     });
 
+    let totalAttachmentBytes = 0;
     (stores.attachments || []).forEach(attachment => {
       if (attachment.attachmentType === "challan" || attachment.challanId) {
         const challanRows = (stores.workOrders || []).filter(work => String(work.challanId || work.id || "") === String(attachment.challanId || ""));
@@ -2357,10 +2358,22 @@
         const allowedCategories = ["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"];
         if (!allowedCategories.includes(String(attachment.category || ""))) add("Attachments", attachment.id, "document category is missing or unsupported.");
         if (typeof attachment.name !== "string" || !attachment.name.trim()) add("Attachments", attachment.id, "document filename is missing.");
-        if (typeof attachment.dataUrl !== "string" || !/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,/.test(attachment.dataUrl)) add("Attachments", attachment.id, "document content is missing or is not a supported PDF/image.");
-        if (!Number.isSafeInteger(Number(attachment.size)) || Number(attachment.size) < 1 || Number(attachment.size) > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
+        const dataUrl = typeof attachment.dataUrl === "string" ? attachment.dataUrl : "";
+        const dataMatch = dataUrl.match(/^data:(application\\/pdf|image\\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
+        if (!dataMatch) add("Attachments", attachment.id, "document content is missing or is not a supported base64 PDF/image.");
+        const size = Number(attachment.size);
+        if (!Number.isSafeInteger(size) || size < 1 || size > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
+        else {
+          totalAttachmentBytes += size;
+          if (dataMatch) {
+            const payload = dataMatch[2];
+            const decodedBytes = Math.floor(payload.length * 3 / 4) - (payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0);
+            if (Math.abs(decodedBytes - size) > 2) add("Attachments", attachment.id, "recorded document size does not match its stored content.");
+          }
+        }
       }
     });
+    if (totalAttachmentBytes > 50 * 1024 * 1024) add("Attachments", "Backup", "combined challan attachments exceed the 50 MB app limit.");
 
     (stores.costing || []).forEach(record => {
       if (record.jobCardId && !jobs.has(String(record.jobCardId))) add("Costing", record.id, "linked Job Card was not found.");
