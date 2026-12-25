@@ -2359,7 +2359,7 @@
         if (!allowedCategories.includes(String(attachment.category || ""))) add("Attachments", attachment.id, "document category is missing or unsupported.");
         if (typeof attachment.name !== "string" || !attachment.name.trim()) add("Attachments", attachment.id, "document filename is missing.");
         const dataUrl = typeof attachment.dataUrl === "string" ? attachment.dataUrl : "";
-        const dataMatch = dataUrl.match(/^data:(application\\/pdf|image\\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
+        const dataMatch = dataUrl.match(/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
         if (!dataMatch) add("Attachments", attachment.id, "document content is missing or is not a supported base64 PDF/image.");
         const size = Number(attachment.size);
         if (!Number.isSafeInteger(size) || size < 1 || size > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
