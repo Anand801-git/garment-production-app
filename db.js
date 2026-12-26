@@ -1597,7 +1597,7 @@
       const jobs = tx.objectStore("jobCards"), works = tx.objectStore("workOrders");
       const purchases = tx.objectStore("purchases"), allocationStore = tx.objectStore("purchaseAllocations");
       const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
-      let pending = 2, purchaseRows = [], allocationRows = [];
+      let pending = 3, purchaseRows = [], allocationRows = [], existingWorkRows = [];
       const fail = message => { try { tx.abort(); } catch (_) {} reject(new Error(message)); };
       const finish = () => {
         pending--; if (pending) return;
@@ -1610,18 +1610,13 @@
         if (!physicalNumber || !stage || !vendorId || dispatchDate.length !== 10 || dispatchDate[4] !== "-" || dispatchDate[7] !== "-" || !Number.isFinite(date.getTime()) || date.getFullYear() !== parts[0] || date.getMonth() + 1 !== parts[1] || date.getDate() !== parts[2]) { fail("The first challan needs a physical number, vendor, work stage and valid dispatch date."); return; }
         const financialYear = date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
         if (workOrder.financialYearStart !== undefined && Number(workOrder.financialYearStart) !== financialYear) { fail("The first challan financial year must match its dispatch date."); return; }
-        const duplicate = (allocationRows.length, false);
-        const existingRequest = works.getAll();
-        existingRequest.onsuccess = () => {
-          const duplicateNumber = (existingRequest.result || []).some(item => {
-            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== physicalNumber || String(item.process || "").trim().toLowerCase() !== stage || String(item.vendorId || "") === vendorId) return false;
-            const otherDate = new Date(String(item.dispatchDate || "").slice(0, 10) + "T00:00:00");
-            const otherFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(otherDate.getTime()) ? (otherDate.getMonth() >= 3 ? otherDate.getFullYear() : otherDate.getFullYear() - 1) : -1;
-            return otherFy === financialYear;
-          });
-          if (duplicateNumber) { fail("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."); return; }
-        };
-        existingRequest.onerror = () => fail("Could not check existing challan numbers.");
+        const duplicateNumber = existingWorkRows.some(item => {
+          if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== physicalNumber || String(item.process || "").trim().toLowerCase() !== stage || String(item.vendorId || "") === vendorId) return false;
+          const otherDate = new Date(String(item.dispatchDate || "").slice(0, 10) + "T00:00:00");
+          const otherFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(otherDate.getTime()) ? (otherDate.getMonth() >= 3 ? otherDate.getFullYear() : otherDate.getFullYear() - 1) : -1;
+          return otherFy === financialYear;
+        });
+        if (duplicateNumber) { fail("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."); return; }
         const totals = new Map();
         for (const a of rows) {
           if (!a.id || !a.purchaseId || !Number.isSafeInteger(Number(a.allocatedQuantity)) || Number(a.allocatedQuantity) < 1) { fail("Each allocation needs a valid purchase and positive whole-piece quantity."); return; }
@@ -1665,9 +1660,9 @@
         logs.add({id:"activity-"+Date.now()+"-firstchallan",action:"created",section:"workOrders",recordId:String(workOrder.id),recordLabel:String(workOrder.challanNumber),timestamp:stamp});
         rows.forEach(a=>logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:stamp,notes:"Allocated "+a.allocatedQuantity+" purchase pieces to "+jobCard.jobCardNumber+"."}));
       };
-      const pReq=purchases.getAll(),aReq=allocationStore.getAll();
-      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{allocationRows=aReq.result||[];finish();};
-      pReq.onerror=()=>fail("Could not read purchase records.");aReq.onerror=()=>fail("Could not read existing allocations.");
+      const pReq=purchases.getAll(),aReq=allocationStore.getAll(),wReq=works.getAll();
+      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{allocationRows=aReq.result||[];finish();};wReq.onsuccess=()=>{existingWorkRows=wReq.result||[];finish();};
+      pReq.onerror=()=>fail("Could not read purchase records.");aReq.onerror=()=>fail("Could not read existing allocations.");wReq.onerror=()=>fail("Could not check existing challan numbers.");
       tx.oncomplete=()=>{resolve({jobCard,workOrder,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
       tx.onerror=()=>reject(tx.error||new Error("The Job Card and first challan could not be saved."));
       tx.onabort=()=>reject(tx.error||new Error("The Job Card and first challan were cancelled."));
