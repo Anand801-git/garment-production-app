@@ -388,21 +388,26 @@
 
   function runAtomicWorkOrderChange(mutator) {
     return openDatabase().then(db => new Promise((resolve, reject) => {
-      const tx = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const tx = db.transaction(["workOrders", "activityLog", "vendors"], "readwrite");
       const works = tx.objectStore("workOrders");
       const logs = tx.objectStore("activityLog");
       const request = works.getAll();
-      let result, failure = null, settled = false;
+      const vendorsRequest = tx.objectStore("vendors").getAll();
+      let result, vendorRows = null, failure = null, settled = false, pending = 2;
       const fail = error => {
         if (failure) return;
         failure = error instanceof Error ? error : new Error(String(error));
         try { tx.abort(); } catch (_) {}
       };
-      request.onsuccess = () => {
-        try { result = mutator(request.result || [], works, logs); }
+      const run = () => {
+        if (pending !== 0 || failure) return;
+        try { result = mutator(request.result || [], works, logs, vendorRows || []); }
         catch (error) { fail(error); }
       };
+      request.onsuccess = () => { pending--; run(); };
+      vendorsRequest.onsuccess = () => { vendorRows = vendorsRequest.result || []; pending--; run(); };
       request.onerror = () => fail(request.error || new Error("Could not load challan history."));
+      vendorsRequest.onerror = () => fail(vendorsRequest.error || new Error("Could not load the Vendor Register."));
       tx.oncomplete = () => {
         if (settled) return;
         settled = true;
@@ -442,13 +447,15 @@
 
   function createReworkDispatchWithLink(reworkRecord) {
     if (!reworkRecord || !reworkRecord.id) return Promise.reject(new Error("A rework challan needs a unique ID."));
-    return runAtomicWorkOrderChange((rows, works, logs) => {
+    return runAtomicWorkOrderChange((rows, works, logs, vendors) => {
       if (rows.some(item => item.id === reworkRecord.id)) throw new Error("This rework challan already exists.");
       const original = rows.find(item => item.id === reworkRecord.parentWorkOrderId);
       if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
       if (original.cancelled) throw new Error("A cancelled challan cannot create a rework dispatch.");
       if (original.isRework) throw new Error("A rework challan cannot create another rework attempt. Each original receipt is allowed one rework attempt only.");
       if (reworkRecord.isRework !== true || String(reworkRecord.jobCardId) !== String(original.jobCardId) || Number(reworkRecord.componentIndex) !== Number(original.componentIndex) || String(reworkRecord.process || "").trim().toLowerCase() !== String(original.process || "").trim().toLowerCase()) throw new Error("The rework challan must remain linked to the same design, component and production stage as its original challan.");
+      const reworkVendor = vendors.find(item => String(item.id) === String(reworkRecord.vendorId));
+      if (!reworkVendor || reworkVendor.active === false) throw new Error("Choose an active registered vendor for the rework challan.");
       const reworkDate = String(reworkRecord.dispatchDate || "");
       const parsedReworkDate = new Date(reworkDate + "T00:00:00");
       const reworkDateParts = reworkDate.split("-").map(Number);
