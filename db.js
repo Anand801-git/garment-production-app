@@ -1791,6 +1791,16 @@
               const received=(row.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0);
               if(next<received)throw new Error("Quantity for "+(job.jobCardNumber||"this design")+" cannot be lower than its "+received+" already received PCS.");
               if(next<previous&&((row.receipts||[]).some(receipt=>receipt.reworkDispatchId)||all.some(other=>other.isRework&&String(other.parentWorkOrderId)===String(row.id))))throw new Error("Quantity cannot be reduced while linked rework exists for "+(job.jobCardNumber||"this design")+".");
+              const componentWorks=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const processGroups=[];
+              componentWorks.forEach(item=>{const key=String(item.process||"").trim().toLowerCase();if(!processGroups.length||processGroups[processGroups.length-1].key!==key)processGroups.push({key,works:[]});processGroups[processGroups.length-1].works.push(item);});
+              const currentGroupIndex=processGroups.findIndex(item=>item.key===String(row.process||"").trim().toLowerCase()&&item.works.some(work=>String(work.challanId||"")===String(challanId)));
+              const nextGroup=currentGroupIndex>=0?processGroups[currentGroupIndex+1]:null;
+              if(nextGroup){
+                const acceptedAtCurrent=processGroups[currentGroupIndex].works.reduce((sum,work)=>sum+(work.receipts||[]).reduce((total,receipt)=>total+(receipt.qualityStatus==="Approved"||receipt.qualityStatus==="Needs rework"?Number(receipt.acceptedPieces||0)+Number(receipt.reworkAcceptedPieces||0):0),0),0);
+                const sentForward=nextGroup.works.reduce((sum,work)=>sum+Number(work.sentPieces||0),0);
+                if(acceptedAtCurrent<sentForward)throw new Error("The quantity cannot be changed because "+sentForward+" PCS have already been dispatched to the next process, but only "+acceptedAtCurrent+" PCS have been accepted at this stage for "+(job.jobCardNumber||"this design")+". Correct the downstream dispatch first.");
+              }
             });
             if(next===previous)return;
             const added=next-previous;
