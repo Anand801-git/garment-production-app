@@ -155,6 +155,20 @@ const receiptTable=document.createElement("table"),receiptHead=document.createEl
 const receiptBody=document.createElement("tbody");(work.receipts||[]).forEach(receipt=>{const tr=document.createElement("tr");[receipt.receiptDate||"—",receipt.receivedPieces||0,receipt.acceptedPieces||0,receipt.rejectedPieces||0,receipt.qualityStatus||"Pending review",receipt.billNumber||"—",receipt.notes||"—"].forEach(value=>tr.append(reportNode("td","",value)));receiptBody.append(tr);});
 receiptTable.append(receiptHead,receiptBody);design.append(receiptTable);
 });
+const linkedReworks=journeyContext.works.filter(item=>item.isRework&&componentRows.some(parent=>(parent.receipts||[]).some(receipt=>String(receipt.reworkDispatchId||"")===String(item.id))));
+if(linkedReworks.length){
+design.append(reportNode("h4","journey-subtitle","Rework history"));
+const reworkTable=document.createElement("table"),reworkHead=document.createElement("tr");
+["Rework reference","Vendor","Date","Sent PCS","Returned PCS","Accepted PCS","Rejected / unreturned PCS","Status"].forEach(label=>reworkHead.append(reportNode("th","",label)));
+const reworkBody=document.createElement("tbody");
+linkedReworks.forEach(rework=>{
+const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0),accepted=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0),rejected=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
+const tr=document.createElement("tr");
+[rework.erpReference||rework.challanNumber||rework.id,rework.vendorName||"—",rework.dispatchDate||"—",rework.sentPieces||0,returned,accepted,Math.max(0,Number(rework.sentPieces||0)-returned)+rejected,rework.reworkClosed?"Closed":Math.max(0,Number(rework.sentPieces||0)-returned)+" pending"].forEach(value=>tr.append(reportNode("td","",value)));
+reworkBody.append(tr);
+});
+reworkTable.append(reworkHead,reworkBody);design.append(reworkTable);
+}
 const relatedAllocations=allocations.filter(a=>String(a.jobCardId)===jobId);
 if(relatedAllocations.length){
 design.append(reportNode("h4","journey-subtitle","Purchase & material allocation"));
