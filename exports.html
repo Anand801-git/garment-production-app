@@ -164,7 +164,9 @@ const reworkBody=document.createElement("tbody");
 linkedReworks.forEach(rework=>{
 const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0),accepted=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0),rejected=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
 const tr=document.createElement("tr");
-[rework.erpReference||rework.challanNumber||rework.id,rework.vendorName||"—",rework.dispatchDate||"—",rework.sentPieces||0,returned,accepted,Math.max(0,Number(rework.sentPieces||0)-returned)+rejected,rework.reworkClosed?"Closed":Math.max(0,Number(rework.sentPieces||0)-returned)+" pending"].forEach(value=>tr.append(reportNode("td","",value)));
+const parent=componentRows.find(item=>String(item.id)===String(rework.parentWorkOrderId));
+const parentReceipt=(parent?.receipts||[]).find(receipt=>String(receipt.reworkDispatchId||"")===String(rework.id));
+[rework.erpReference||rework.challanNumber||rework.id,rework.vendorName||"—",rework.dispatchDate||"—",rework.sentPieces||0,returned,accepted,Math.max(0,Number(rework.sentPieces||0)-returned)+rejected,parentReceipt?.reworkClosed?"Closed":Math.max(0,Number(rework.sentPieces||0)-returned)+" pending"].forEach(value=>tr.append(reportNode("td","",value)));
 reworkBody.append(tr);
 });
 reworkTable.append(reworkHead,reworkBody);design.append(reworkTable);
@@ -178,7 +180,7 @@ const allocationBody=document.createElement("tbody");
 relatedAllocations.forEach(a=>{const purchase=purchaseById.get(String(a.purchaseId));const tr=document.createElement("tr");[a.componentName||"—",a.materialName||purchase?.materialName||"—",purchase?.supplierName||"—",purchase?.purchaseDate||a.purchaseDate||"—",a.allocatedQuantity||0,a.consumedQuantity||0,Math.max(0,Number(a.allocatedQuantity||0)-Number(a.consumedQuantity||0)),purchase?.ratePerMetre??"—"].forEach(value=>tr.append(reportNode("td","",value)));allocationBody.append(tr);});
 allocationTable.append(allocationHead,allocationBody);design.append(allocationTable);
 }
-const cost=journeyContext.costing.find(item=>String(item.jobCardId)===jobId);
+const cost=journeyContext.costing.filter(item=>String(item.jobCardId)===jobId).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1)||String(b.updatedAt||b.approvedAt||"").localeCompare(String(a.updatedAt||a.approvedAt||"")))[0]||null;
 if(cost){
 design.append(reportNode("h4","journey-subtitle","Costing record (as saved in ERP)"));
 const costText=[["Material",cost.materialCost],["Embroidery",cost.embroidery],["Handwork",cost.handwork],["Zircon",cost.zircon],["Other job-work",cost.extras],["Total lot cost",cost.totalCost],["Cost per accepted unit (saved)",cost.costPerAccepted],["Estimated rejection loss (saved)",cost.rejectionLoss]].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
