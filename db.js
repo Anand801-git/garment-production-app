@@ -1665,7 +1665,7 @@
           const vendorId=String(work.vendorId||"");
           const dispatchDate=String(work.dispatchDate||"");
           const parsedDate=new Date(dispatchDate+"T00:00:00");
-          if(!key||!process||!vendorId||dispatchDate.length!==10||!Number.isFinite(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==dispatchDate){fail("Every initial dispatch needs a physical challan number, registered vendor, work stage and valid dispatch date.");return;}
+          const dateParts=dispatchDate.split("-").map(Number);if(!key||!process||!vendorId||dispatchDate.length!==10||dispatchDate[4]!=="-"||dispatchDate[7]!=="-"||!Number.isFinite(parsedDate.getTime())||parsedDate.getFullYear()!==dateParts[0]||parsedDate.getMonth()+1!==dateParts[1]||parsedDate.getDate()!==dateParts[2]){fail("Every initial dispatch needs a physical challan number, registered vendor, work stage and valid dispatch date.");return;}
           const fy=Number.isInteger(Number(work.financialYearStart))?Number(work.financialYearStart):(parsedDate.getMonth()>=3?parsedDate.getFullYear():parsedDate.getFullYear()-1);
           const duplicate=[...existingWorks,...works.filter(item=>item!==work)].some(item=>{
             if(item.cancelled||item.isRework||String(item.challanNumber||"").trim().toLowerCase()!==key||String(item.process||"").trim().toLowerCase()!==process||String(item.vendorId||"")===vendorId)return false;
