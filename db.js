@@ -2007,6 +2007,7 @@
           if(group.some(item=>String(item.erpReference||"")!==String(first.erpReference||"")||String(item.challanNumber||"")!==String(first.challanNumber||"")||String(item.vendorId||"")!==String(first.vendorId||"")||String(item.process||"")!==String(first.process||"")||String(item.dispatchDate||"")!==String(first.dispatchDate||""))) throw new Error("The saved component rows do not agree on their shared challan details. No changes were made; please review the records.");
           const vendor=(values.allVendors||[]).find(item=>String(item.id)===nextVendorId);
           if(!vendor)throw new Error("The selected vendor is no longer in the Vendor Register.");
+          if(vendor.active===false&&nextVendorId!==String(first.vendorId||""))throw new Error("A new vendor assignment must use an active vendor. Reactivate this vendor in the Vendor Register first.");
           const hasReturns=group.some(item=>(item.receipts||[]).length>0);
           if(hasReturns&&nextVendorId!==String(first.vendorId||""))throw new Error("The vendor cannot be changed after any component in this challan has a return.");
           const processKey=String(first.process||"").trim().toLowerCase();
