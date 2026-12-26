@@ -27,7 +27,7 @@ jobs:
           files = [
               "index.html", "production.html", "purchases.html",
               "stock.html", "finished-stock.html", "stock-history.html",
-              "finished-stock-history.html"
+              "finished-stock-history.html", "search.html", "vendor-performance.html", "exports.html", "backup.html"
           ]
           for filename in files:
               html = Path(filename).read_text(encoding="utf-8")
