@@ -411,6 +411,11 @@
       if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
       if (original.cancelled) throw new Error("A cancelled challan cannot create a rework dispatch.");
       if (original.isRework) throw new Error("A rework challan cannot create another rework attempt. Each original receipt is allowed one rework attempt only.");
+      if (reworkRecord.isRework !== true || String(reworkRecord.jobCardId) !== String(original.jobCardId) || Number(reworkRecord.componentIndex) !== Number(original.componentIndex) || String(reworkRecord.process || "").trim().toLowerCase() !== String(original.process || "").trim().toLowerCase()) throw new Error("The rework challan must remain linked to the same design, component and production stage as its original challan.");
+      const reworkDate = String(reworkRecord.dispatchDate || "");
+      const parsedReworkDate = new Date(reworkDate + "T00:00:00");
+      const reworkDateParts = reworkDate.split("-").map(Number);
+      if (!reworkRecord.vendorId || !String(reworkRecord.challanNumber || "").trim() || reworkDate.length !== 10 || reworkDate[4] !== "-" || reworkDate[7] !== "-" || !Number.isFinite(parsedReworkDate.getTime()) || parsedReworkDate.getFullYear() !== reworkDateParts[0] || parsedReworkDate.getMonth() + 1 !== reworkDateParts[1] || parsedReworkDate.getDate() !== reworkDateParts[2]) throw new Error("The rework challan needs a vendor, physical challan number and valid dispatch date.");
       const receipt = (original.receipts || []).find(item => item.id === reworkRecord.parentReceiptId);
       if (!receipt) throw new Error("The original receipt could not be found. No rework challan was created.");
       const rejected = Number(receipt.rejectedPieces || 0);
