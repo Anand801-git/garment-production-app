@@ -208,27 +208,64 @@
     if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error("Accepted finished quantity must be a whole number of PCS, zero or more.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["jobCards", "finishedStockMovements", "activityLog"], "readwrite");
-      const jobs = tx.objectStore("jobCards"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
-      const request = jobs.get(jobCard.id);
-      let result = null, failure = null;
-      request.onsuccess = () => {
-        const current = request.result;
-        if (!current) { failure = new Error("Job Card not found."); tx.abort(); return; }
-        if (current.status === "completed") { failure = new Error("This Job Card is already completed. Reopen it before completing it again."); tx.abort(); return; }
-        if (current.status === "cancelled") { failure = new Error("A cancelled Job Card cannot be completed."); tx.abort(); return; }
-        const now = new Date().toISOString();
-        const savedCompletion = { ...completion, acceptedPieces: quantity, completedAt: completion.completedAt || now };
-        result = { ...current, completion: savedCompletion, status: "completed", updatedAt: now };
-        jobs.put(result);
-        const movementId = "fg-complete-" + current.id + "-" + now;
-        movements.add({ id: movementId, movementType: "addition", quantityPieces: quantity, jobCardId: current.id, jobCardNumber: current.jobCardNumber || "", designName: current.designName || "", movementDate: now.slice(0,10), sourceType: "job_completion", sourceId: current.id, reason: "Accepted PCS passed final inspection.", createdAt: now });
-        logs.add({ id: "activity-" + Date.now() + "-fg-add-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(current.designName || current.jobCardNumber || current.id), timestamp: now, notes: "Added " + quantity + " accepted PCS to finished stock after final inspection." });
+      const tx = db.transaction(["jobCards", "workOrders", "finishedStockMovements", "activityLog"], "readwrite");
+      const jobs = tx.objectStore("jobCards"), works = tx.objectStore("workOrders"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
+      const request = jobs.get(jobCard.id), worksRequest = works.getAll();
+      let current = null, workRows = null, pending = 2, result = null, failure = null, settled = false;
+      const fail = error => { if (settled || failure) return; failure = error instanceof Error ? error : new Error(String(error)); try { tx.abort(); } catch (_) {} };
+      const finish = () => {
+        if (--pending !== 0 || failure) return;
+        try {
+          if (!current) throw new Error("Job Card not found.");
+          if (current.status === "completed") throw new Error("This Job Card is already completed. Reopen it before completing it again.");
+          if (current.status === "cancelled") throw new Error("A cancelled Job Card cannot be completed.");
+          const required = (current.components || []).map((component, index) => ({ component, index })).filter(item => !item.component.optional);
+          if (!required.length) throw new Error("This Job Card has no required components to complete.");
+          const all = workRows || [];
+          let calculated = Number(current.plannedPieces) || 0;
+          const componentSummary = [];
+          required.forEach(({ component, index }) => {
+            const history = all.filter(item => !item.cancelled && !item.isRework && String(item.jobCardId) === String(current.id) && Number(item.componentIndex) === index).sort((a,b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+            if (!history.length) throw new Error("The required component " + (component.name || (index + 1)) + " has no dispatch history; this Job Card cannot be completed.");
+            const finalProcess = String(history[history.length - 1].process || "").trim().toLowerCase();
+            const finalRows = history.filter(item => String(item.process || "").trim().toLowerCase() === finalProcess);
+            const accepted = finalRows.reduce((sum, work) => {
+              const receipts = Array.isArray(work.receipts) ? work.receipts : [];
+              if (receipts.some(receipt => !["Approved", "Needs rework"].includes(receipt.qualityStatus))) throw new Error("Complete the quality review for every receipt at the final " + (work.process || "production") + " stage of " + (component.name || "a component") + " before completing this Job Card.");
+              receipts.forEach(receipt => {
+                if (receipt.qualityStatus === "Needs rework") {
+                  if (!receipt.reworkDispatchId || !receipt.reworkClosed) throw new Error("Resolve and close the linked rework for " + (component.name || "a component") + " before completing this Job Card.");
+                }
+              });
+              return sum + receipts.reduce((total, receipt) => total + (receipt.qualityStatus === "Approved" ? Number(receipt.acceptedPieces || 0) : receipt.qualityStatus === "Needs rework" ? Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0) : 0), 0);
+            }, 0);
+            const dispatched = finalRows.reduce((sum, work) => sum + Number(work.sentPieces || 0), 0);
+            if (accepted > dispatched) throw new Error("Accepted PCS exceed the dispatched quantity for " + (component.name || "a component") + ".");
+            componentSummary.push({ componentIndex: index, componentName: component.name || "", acceptedPieces: accepted, dispatchedPieces: dispatched, process: finalRows[0]?.process || "" });
+            calculated = Math.min(calculated, accepted);
+          });
+          const suppliedProcess = Number(completion.processAcceptedPieces);
+          if (!Number.isSafeInteger(suppliedProcess) || suppliedProcess !== calculated) throw new Error("The accepted production quantity has changed or does not match the latest approved vendor returns. Refresh the Job Card and review it again.");
+          if (quantity > calculated) throw new Error("Finished PCS cannot exceed the quantity accepted from vendors (" + calculated + " PCS).");
+          const manualRejected = Number(completion.manualFinalRejectedPieces || 0);
+          if (!Number.isSafeInteger(manualRejected) || manualRejected < 0 || manualRejected !== calculated - quantity) throw new Error("Final-inspection rejected PCS must exactly match the difference between vendor-accepted PCS and finished accepted PCS.");
+          if (quantity < Number(current.plannedPieces || 0) && (!String(completion.shortageReason || "").trim() || completion.vendorConfirmed !== true)) throw new Error("A shortage requires a reason and confirmation that no further pieces are expected from vendors.");
+          const now = new Date().toISOString();
+          const savedCompletion = { ...completion, acceptedPieces: quantity, processAcceptedPieces: calculated, componentQuantities: componentSummary, completedAt: completion.completedAt || now };
+          result = { ...current, completion: savedCompletion, status: "completed", updatedAt: now };
+          jobs.put(result);
+          const movementId = "fg-complete-" + current.id + "-" + now;
+          movements.add({ id: movementId, movementType: "addition", quantityPieces: quantity, jobCardId: current.id, jobCardNumber: current.jobCardNumber || "", designName: current.designName || "", movementDate: now.slice(0,10), sourceType: "job_completion", sourceId: current.id, reason: "Accepted PCS passed final inspection.", createdAt: now });
+          logs.add({ id: "activity-" + Date.now() + "-fg-add-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(current.designName || current.jobCardNumber || current.id), timestamp: now, notes: "Added " + quantity + " accepted PCS to finished stock after final inspection." });
+        } catch (error) { fail(error); }
       };
-      request.onerror = () => { failure = request.error || new Error("Could not load Job Card."); try { tx.abort(); } catch (_) {} };
-      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
-      tx.onerror = () => reject(failure || tx.error || new Error("Job Card completion could not be saved."));
-      tx.onabort = () => reject(failure || tx.error || new Error("Job Card completion was cancelled. No partial changes were saved."));
+      request.onsuccess = () => { current = request.result || null; finish(); };
+      worksRequest.onsuccess = () => { workRows = worksRequest.result || []; finish(); };
+      request.onerror = () => fail(request.error || new Error("Could not load Job Card."));
+      worksRequest.onerror = () => fail(worksRequest.error || new Error("Could not verify vendor dispatch and receipt history."));
+      tx.oncomplete = () => { if (settled) return; settled = true; resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => { if (!settled) { settled = true; reject(failure || tx.error || new Error("Job Card completion could not be saved.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(failure || tx.error || new Error("Job Card completion was cancelled. No partial changes were saved.")); } };
     });
   }
 
