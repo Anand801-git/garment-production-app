@@ -455,7 +455,9 @@
         throw new Error("Enter a valid receipt date.");
       }
       const now = new Date().toISOString();
-      const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), receiptRecord], updatedAt: now };
+      if (receiptRecord.qualityStatus && receiptRecord.qualityStatus !== "Pending review") throw new Error("A new receipt must remain pending until a separate quality review is completed.");
+      const savedReceipt = { ...receiptRecord, qualityStatus: "Pending review" };
+      const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), savedReceipt], updatedAt: now };
       works.put(updatedWorkOrder);
       reworkActivity(logs, "updated", updatedWorkOrder, "Receipt " + receiptRecord.id + " recorded (" + received + " PCS).", now);
       if (workOrder.isRework) {
@@ -463,6 +465,7 @@
         if (!parent) throw new Error("The original challan linked to this rework could not be found. No receipt was saved.");
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No receipt was saved.");
+        if (parentReceipt.reworkClosed) throw new Error("The original receipt's rework attempt is already closed. No further pieces can be received.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
         const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
         const totalAccepted = reviewedTotals.accepted;
@@ -505,6 +508,7 @@
         if (!parent) throw new Error("The original challan linked to this rework receipt could not be found. No review was saved.");
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No review was saved.");
+        if (parentReceipt.reworkClosed) throw new Error("The original receipt's rework attempt is already closed. No review was saved.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
         const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
         const totalAccepted = reviewedTotals.accepted;
@@ -668,6 +672,7 @@
           if (!parent) { fail(new Error("The original challan linked to this rework receipt could not be found. No correction was saved.")); return; }
           const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
           if (!parentReceipt) { fail(new Error("The original receipt linked to this rework could not be found. No correction was saved.")); return; }
+          if (parentReceipt.reworkClosed) { fail(new Error("The original receipt's rework attempt is already closed. No correction was saved.")); return; }
           const totalReturned = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
           const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
           const totalAccepted = reviewedTotals.accepted;
