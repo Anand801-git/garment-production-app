@@ -222,6 +222,13 @@
           const required = (current.components || []).map((component, index) => ({ component, index })).filter(item => !item.component.optional);
           if (!required.length) throw new Error("This Job Card has no required components to complete.");
           const all = workRows || [];
+          const jobHistory = all.filter(item => !item.cancelled && String(item.jobCardId) === String(current.id));
+          jobHistory.forEach(work => {
+            (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
+              if (!["Approved", "Needs rework"].includes(receipt.qualityStatus)) throw new Error("Complete every outstanding quality review across all production stages before completing this Job Card.");
+              if (receipt.qualityStatus === "Needs rework" && (!receipt.reworkDispatchId || !receipt.reworkClosed)) throw new Error("Resolve and close every linked rework attempt across all production stages before completing this Job Card.");
+            });
+          });
           let calculated = Number(current.plannedPieces) || 0;
           const componentSummary = [];
           required.forEach(({ component, index }) => {
