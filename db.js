@@ -1250,7 +1250,7 @@
     });
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials", "jobCards"];
+      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials", "jobCards", "vendors"];
       const tx = db.transaction(names, "readwrite");
       const works = tx.objectStore("workOrders"), stock = tx.objectStore("stockMovements");
       const logs = tx.objectStore("activityLog"), allocationStore = tx.objectStore("purchaseAllocations");
@@ -1267,7 +1267,8 @@
         stockMovements: stock.getAll(),
         purchases: tx.objectStore("purchases").getAll(),
         materials: tx.objectStore("materials").getAll(),
-        jobs: tx.objectStore("jobCards").getAll()
+        jobs: tx.objectStore("jobCards").getAll(),
+        vendors: tx.objectStore("vendors").getAll()
       };
       const values = {};
       let pending = Object.keys(requests).length;
@@ -1277,6 +1278,8 @@
           const existingIds = new Set((values.existingWorks || []).map(item => String(item.id)));
           if (records.some(record => existingIds.has(String(record.id)))) throw new Error("One of the component dispatch records already exists.");
           const first = records[0];
+          const registeredVendor = (values.vendors || []).find(item => String(item.id) === String(first.vendorId));
+          if (!registeredVendor || registeredVendor.active === false) throw new Error("Choose an active vendor from the Vendor Register before creating this challan.");
           if (records.some(record => String(record.challanId) !== String(first.challanId) || String(record.erpReference) !== String(first.erpReference) || String(record.challanNumber).trim().toLowerCase() !== String(first.challanNumber).trim().toLowerCase() || String(record.vendorId) !== String(first.vendorId) || String(record.dispatchDate) !== String(first.dispatchDate) || String(record.process).trim().toLowerCase() !== String(first.process).trim().toLowerCase() || Number(record.financialYearStart) !== Number(first.financialYearStart))) {
             throw new Error("Every component row in one physical challan must share the same reference, challan number, vendor, date and work stage.");
           }
