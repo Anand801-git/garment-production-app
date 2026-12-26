@@ -71,14 +71,14 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 <p class="small">Create one dispatch record for each component sent to a vendor. Use a separate record for a later dispatch or a different work stage.</p>
 <form id="dispatchForm">
 <div class="grid">
-<div class="field"><label for="dispatchJob">Job Card *</label><select id="dispatchJob" required><option value="">Select Job Card</option></select></div>
-<div class="field"><label for="dispatchComponent">Component *</label><select id="dispatchComponent" required><option value="">Select component</option></select></div>
 <div class="field"><label for="dispatchProcess">Work stage / process *</label><select id="dispatchProcess" required><option value="">Select approved process</option></select></div>
-<div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div><div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
+<div class="field"><label for="dispatchPath">Embroidery / Zircon arrangement *</label><select id="dispatchPath" required><option value="standard">Standard / other work</option><option value="same_vendor">Same embroidery vendor does embroidery + Zircon</option><option value="separate_zircon">Separate Zircon / handwork vendor</option></select></div>
+<div class="field"><label for="dispatchVendor">Vendor / worker *</label><select id="dispatchVendor" required><option value="">Select vendor</option></select></div>
 <div class="field"><label for="dispatchDate">Dispatch date *</label><input id="dispatchDate" type="date" required></div>
-<div class="field"><label for="dispatchChallan">Challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter challan number"></div>
-<div class="field"><label for="dispatchQty">Pieces sent *</label><input id="dispatchQty" type="number" min="1" step="1" required placeholder="e.g. 480"><small class="meta">For later stages, the app checks accepted PCS returned from the previous stage and prevents sending more than is available.</small></div>
+<div class="field"><label for="dispatchChallan">Physical challan number (CN) *</label><input id="dispatchChallan" maxlength="50" required placeholder="Enter the number written on the vendor challan"></div>
+<div class="field"><label>Internal ERP reference</label><input id="dispatchErpReference" readonly value="Generated when saved"></div>
 </div>
+<div class="field"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><label>Designs / Job Cards in this challan</label><button type="button" class="secondary" id="addDispatchDesign">+ Add design</button></div><div id="dispatchDesignRows" class="list"></div><p class="small">Choose each Job Card once. All its components are included together. Every design in this physical challan must have the same PCS quantity.</p></div>
 <div class="item" style="margin:12px 0;background:#f8fafb">
 <strong>Optional job-work costing details</strong>
 <p class="meta">Enter agreed rates for this dispatch. Final charges will use accepted quantities and recorded stone counts.</p>
@@ -147,7 +147,7 @@ button:disabled{opacity:.55;cursor:not-allowed}.actions{display:flex;gap:8px;fle
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],allocations:[],workOrders:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
+const state={designs:[],vendors:[],jobs:[],legacy:[],materials:[],purchases:[],allocations:[],workOrders:[],attachments:[],editingDesign:null,editingVendor:null,designPhotoDraft:null};
 let activeJobFilter="not-started";
 
 const APPROVED_WORK_TYPES=["Embroidery","Zircon","Handwork","Dupatta Lace + Cutting","Dupatta Lace","Cutting","Stitching","DMD"];
@@ -469,51 +469,68 @@ $("vendorCancel").addEventListener("click",resetVendor);
 $("vendorForm").addEventListener("submit",async e=>{e.preventDefault();const old=state.vendors.find(v=>v.id===state.editingVendor);const now=new Date().toISOString();const record={id:state.editingVendor||uid("vendor"),name:$("vendorName").value.trim(),ownerName:$("vendorOwner").value.trim(),phone:old?.phone||"",workTypes:selectedVendorWorkTypes.join(", "),notes:$("vendorNotes").value.trim(),active:old?old.active!==false:true,createdAt:old?.createdAt||now,updatedAt:now};if(!record.name||!selectedVendorWorkTypes.length){message("Enter the vendor name and select at least one work type.","error");return;}if(state.vendors.some(v=>v.name.toLowerCase()===record.name.toLowerCase()&&v.id!==record.id)){message("This vendor is already registered.","error");return;}try{await GarmentDB.save("vendors",record);resetVendor();await refresh();message("Vendor saved successfully.","ok");}catch(err){message("Could not save vendor: "+err.message,"error");}});
 function populateDispatchChoices(){
  populateApprovedProcessChoices();
- const jobSelect=$("dispatchJob"),oldJob=jobSelect.value;
- jobSelect.replaceChildren(new Option("Select Job Card",""));
- [...state.jobs].filter(j=>j.status!=="cancelled").sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>jobSelect.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
- if(state.jobs.some(j=>j.id===oldJob&&j.status!=="cancelled"))jobSelect.value=oldJob;
  const vendorSelect=$("dispatchVendor"),oldVendor=vendorSelect.value;
  vendorSelect.replaceChildren(new Option("Select vendor",""));
  [...state.vendors].filter(v=>v.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).forEach(v=>vendorSelect.add(new Option(v.name,v.id)));
  if(state.vendors.some(v=>v.id===oldVendor))vendorSelect.value=oldVendor;
- populateComponentChoices();
+ if(!$("dispatchDesignRows").children.length)addDispatchDesignRow();
+ populateDispatchDesignChoices();
 }
-function populateComponentChoices(){
- const select=$("dispatchComponent"),old=select.value;
- select.replaceChildren(new Option("Select component",""));
- const job=state.jobs.find(j=>j.id===$("dispatchJob").value);
- (job?.components||[]).forEach((c,i)=>select.add(new Option(c.name+" · "+(c.materialName||"Material not selected"),String(i))));
- if((job?.components||[]).some((c,i)=>String(i)===old))select.value=old;
+function addDispatchDesignRow(){
+ const card=node("div","item dispatch-design-row");card.style.display="grid";card.style.gridTemplateColumns="minmax(220px,2fr) minmax(120px,1fr) auto";card.style.gap="10px";card.style.alignItems="end";
+ const jobWrap=node("div","field"),jobLabel=node("label","","Job Card / design *"),jobSelect=node("select");jobSelect.required=true;jobSelect.add(new Option("Select Job Card",""));jobWrap.append(jobLabel,jobSelect);
+ const qtyWrap=node("div","field"),qtyLabel=node("label","","Pieces for this design *"),qty=node("input");qty.type="number";qty.min="1";qty.step="1";qty.required=true;qty.placeholder="e.g. 120";qtyWrap.append(qtyLabel,qty);
+ const remove=node("button","secondary","Remove");remove.type="button";remove.addEventListener("click",()=>{if($("dispatchDesignRows").children.length<=1){message("A challan must contain at least one design.","error");return;}card.remove();});
+ card.append(jobWrap,qtyWrap,remove);$("dispatchDesignRows").append(card);populateDispatchDesignChoices();
 }
-$("dispatchJob").addEventListener("change",populateComponentChoices);
+function populateDispatchDesignChoices(){
+ [...$("dispatchDesignRows").querySelectorAll(".dispatch-design-row")].forEach(card=>{
+  const select=card.querySelector("select"),old=select.value;select.replaceChildren(new Option("Select Job Card",""));
+  [...state.jobs].filter(j=>j.status!=="cancelled").sort((a,b)=>a.jobCardNumber.localeCompare(b.jobCardNumber)).forEach(j=>select.add(new Option(j.jobCardNumber+" · "+j.designName,j.id)));
+  if(state.jobs.some(j=>j.id===old&&j.status!=="cancelled"))select.value=old;
+ });
+}
+$("addDispatchDesign").addEventListener("click",addDispatchDesignRow);
 $("dispatchForm").addEventListener("submit",async e=>{
  e.preventDefault();
- const job=state.jobs.find(j=>j.id===$("dispatchJob").value);
- const componentIndex=Number($("dispatchComponent").value),component=job?.components?.[componentIndex];
- const qty=Number($("dispatchQty").value),challan=$("dispatchChallan").value.trim();
- if(!job){message("Choose an existing Job Card first. Create a new Job Card in the Job Card section before making its challan.","error");return;}
- if(!component){message("Choose a component for this challan.","error");return;}
- if(!Number.isSafeInteger(qty)||qty<1){message("Pieces sent must be a whole number greater than zero.","error");return;}
- if(!challan){message("Enter the challan number.","error");return;}
- if(state.workOrders.some(w=>(w.challanNumber||"").toLowerCase()===challan.toLowerCase())){message("This challan number is already recorded.","error");return;}
- const now=new Date().toISOString();
- const record={id:uid("dispatch"),jobCardId:job.id,jobCardNumber:job.jobCardNumber,designName:job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process:$("dispatchProcess").value.trim(),workflowPath:$("dispatchPath").value,scanApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:$("dispatchPath").value==="separate_zircon"?"Pending approval":"Not applicable",vendorId:$("dispatchVendor").value,vendorName:state.vendors.find(v=>v.id===$("dispatchVendor").value)?.name||"",dispatchDate:$("dispatchDate").value,challanNumber:challan,sentPieces:qty,embroideryRatePerAcceptedPiece:Number($("dispatchEmbroideryRate").value||0),zirconStoneCount:Number($("dispatchZirconStones").value||0),zirconRatePerStone:Number($("dispatchZirconRate").value||0),handworkRatePerAcceptedPiece:Number($("dispatchHandworkRate").value||0),additionalFixedCharge:Number($("dispatchExtraCharge").value||0),notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
- if(!record.process||!record.vendorId||!record.dispatchDate){message("Complete the work stage, vendor and dispatch date.","error");return;}
- const values=[record.embroideryRatePerAcceptedPiece,record.zirconStoneCount,record.zirconRatePerStone,record.handworkRatePerAcceptedPiece,record.additionalFixedCharge];
- if(values.some(v=>!Number.isFinite(v)||v<0)||!Number.isSafeInteger(record.zirconStoneCount)){message("Enter valid non-negative costing values.","error");return;}
- const currentProcess=String(record.process||"").trim().toLowerCase();
- const componentHistory=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(job.id)&&Number(w.componentIndex)===componentIndex);
- const isLaterStage=componentHistory.some(w=>String(w.process||"").trim().toLowerCase()!==currentProcess);
- let movement=null;
- if(!isLaterStage){
-  const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
-  if(!material||!(Number(component.cut)>0)){message("Register this material and enter a valid CUT before the first dispatch.","error");return;}
-  movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:job.id,jobCardNumber:job.jobCardNumber,componentIndex,componentName:component.name,movementDate:record.dispatchDate,notes:"Material used for first dispatch of "+component.name+" · "+record.process+" · "+challan,createdAt:now,updatedAt:now};
+ const vendor=state.vendors.find(v=>v.id===$("dispatchVendor").value),process=$("dispatchProcess").value.trim(),dispatchDate=$("dispatchDate").value,challan=$("dispatchChallan").value.trim();
+ const designRows=[...$("dispatchDesignRows").querySelectorAll(".dispatch-design-row")].map(card=>({job:state.jobs.find(j=>j.id===card.querySelector("select").value),qty:Number(card.querySelector("input").value)}));
+ if(!vendor||!process||!dispatchDate||!challan){message("Complete the work stage, vendor, dispatch date and physical challan number.","error");return;}
+ if(!designRows.length||designRows.some(row=>!row.job)){message("Choose a Job Card for every design row.","error");return;}
+ if(designRows.some(row=>!Number.isSafeInteger(row.qty)||row.qty<1)){message("Enter a whole PCS quantity greater than zero for every design.","error");return;}
+ if(new Set(designRows.map(row=>String(row.job.id))).size!==designRows.length){message("Choose each Job Card only once in a physical challan.","error");return;}
+ if(new Set(designRows.map(row=>row.qty)).size!==1){message("All designs in one challan must have the same PCS quantity.","error");return;}
+ const fyDate=new Date(dispatchDate+"T00:00:00"),fyStart=fyDate.getMonth()>=3?fyDate.getFullYear():fyDate.getFullYear()-1;
+ const todayDate=new Date(),currentFyStart=todayDate.getMonth()>=3?todayDate.getFullYear():todayDate.getFullYear()-1;
+ if(fyStart<currentFyStart&&!window.confirm("This dispatch date belongs to a previous financial year (FY "+fyStart+"–"+(fyStart+1)+"). Do you want to continue with this older date?"))return;
+ const sameStageNumber=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.challanNumber||"").trim().toLowerCase()===challan.toLowerCase()&&Number(w.financialYearStart??(()=>{const d=new Date(String(w.dispatchDate||"").slice(0,10)+"T00:00:00");return Number.isFinite(d.getTime())?(d.getMonth()>=3?d.getFullYear():d.getFullYear()-1):-1;})())===fyStart&&processKey(w.process)===processKey(process)&&String(w.vendorId)!==String(vendor.id));
+ if(sameStageNumber.length){message("This physical challan number is already recorded for a different vendor at this work stage in the same financial year.","error");return;}
+ for(const row of designRows){
+  const existing=state.workOrders.find(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(row.job.id)&&processKey(w.process)===processKey(process)&&String(w.vendorId)!==String(vendor.id));
+  if(existing){message("The design "+row.job.designName+" is already assigned to another vendor for this work stage. Keep the same vendor for all components at this stage.","error");return;}
+  if(!Array.isArray(row.job.components)||!row.job.components.length){message("The Job Card "+row.job.jobCardNumber+" has no components to dispatch.","error");return;}
+ }
+ const path=$("dispatchPath").value,now=new Date().toISOString(),challanId=uid("challan"),erpReference="ERP-"+fyStart+"-"+challanId.slice(-8).toUpperCase();
+ const rates={embroideryRatePerAcceptedPiece:Number($("dispatchEmbroideryRate").value||0),zirconStoneCount:Number($("dispatchZirconStones").value||0),zirconRatePerStone:Number($("dispatchZirconRate").value||0),handworkRatePerAcceptedPiece:Number($("dispatchHandworkRate").value||0),additionalFixedCharge:Number($("dispatchExtraCharge").value||0)};
+ if(Object.values(rates).some(v=>!Number.isFinite(v)||v<0)||!Number.isSafeInteger(rates.zirconStoneCount)){message("Enter valid non-negative costing values.","error");return;}
+ const records=[],movements=[];
+ for(const row of designRows)for(let componentIndex=0;componentIndex<row.job.components.length;componentIndex++){
+  const component=row.job.components[componentIndex],record={id:uid("dispatch"),challanId,erpReference,financialYearStart:fyStart,jobCardId:row.job.id,jobCardNumber:row.job.jobCardNumber,designName:row.job.designName,componentIndex,componentName:component.name,materialName:component.materialName,cut:component.cut,process,workflowPath:path,scanApproval:path==="separate_zircon"?"Pending approval":"Not applicable",sampleApproval:path==="separate_zircon"?"Pending approval":"Not applicable",vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate,challanNumber:challan,sentPieces:row.qty,...rates,notes:$("dispatchNotes").value.trim(),receipts:[],createdAt:now,updatedAt:now};
+  const history=state.workOrders.filter(w=>!w.cancelled&&!w.isRework&&String(w.jobCardId)===String(row.job.id)&&Number(w.componentIndex)===componentIndex);
+  const isLaterStage=history.some(w=>processKey(w.process)!==processKey(process));let movement=null;
+  if(!isLaterStage){
+   const material=state.materials.find(m=>(m.materialName||"").trim().toLowerCase()===(component.materialName||"").trim().toLowerCase());
+   if(!material||!(Number(component.cut)>0)){message("Register the material and enter a valid CUT for "+row.job.jobCardNumber+" · "+component.name+" before its first dispatch.","error");return;}
+   movement={id:"consumption-"+record.id,movementType:"consumption",materialId:material.id,materialName:material.materialName,quantityMetres:Number((-row.qty*Number(component.cut)).toFixed(3)),sourceId:record.id,sourceType:"workOrder",jobCardId:row.job.id,jobCardNumber:row.job.jobCardNumber,componentIndex,componentName:component.name,movementDate:dispatchDate,notes:"Material used for first dispatch of "+component.name+" · "+process+" · "+challan,createdAt:now,updatedAt:now};
+  }
+  records.push(record);movements.push(movement);
  }
  const btn=$("dispatchSave");btn.disabled=true;
- try{await GarmentDB.addWorkOrderWithStock(record,movement,[]);$("dispatchForm").reset();$("dispatchDate").value=today();populateDispatchChoices();await refresh();message("Dispatch "+challan+" saved successfully."+(isLaterStage?" Material stock was not deducted again because this component had already left the factory.":""),"ok");}
- catch(err){message("Could not save dispatch: "+err.message,"error");}
+ try{
+  await GarmentDB.addWorkOrdersWithStock(records,movements);
+  $("dispatchForm").reset();$("dispatchErpReference").value=erpReference;$("dispatchDate").value=today();$("dispatchDesignRows").replaceChildren();addDispatchDesignRow();populateDispatchChoices();await refresh();
+  message("Physical challan "+challan+" saved as "+erpReference+" with "+records.length+" component dispatch records. Stock and purchase allocations were checked together.","ok");
+ }catch(err){message("Could not save the complete challan: "+err.message,"error");}
  finally{btn.disabled=false;}
 });
 async function createReworkDispatch(workOrderId,receiptId){
@@ -541,10 +558,10 @@ const rework=state.workOrders.find(w=>w.id===receipt.reworkDispatchId);
 if(!rework){message("The linked rework record could not be found.","error");return;}
 const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const outstanding=Math.max(0,Number(rework.sentPieces||0)-returned);
-if(!confirm("Close this one-time rework attempt? "+outstanding+" unreturned pieces will be marked as finally rejected. Returned rework pieces will remain accepted."))return;
+if(!confirm("Close this one-time rework attempt? "+outstanding+" unreturned pieces and any rejected pieces returned from rework will be counted as finally rejected."))return;
 try{
 const result=await GarmentDB.closeReworkWithHistory(workOrderId,receiptId);
-await refresh();message("Rework closed. "+result.outstanding+" unreturned pieces are now finally rejected.","ok");
+await refresh();message("Rework closed. "+result.finalRejected+" total pieces are finally rejected, including "+result.outstanding+" unreturned pieces.","ok");
 }catch(err){message("Could not close rework: "+err.message,"error");}
 }
 async function updateReceiptReview(workOrderId,receiptId,status){
@@ -585,16 +602,142 @@ await refresh();message("Approval updated: "+status+". Earlier decisions remain 
 }
 catch(err){message("Could not update approval: "+err.message,"error");}
 }
+function editSharedChallan(challanId, group, header){
+if(header.querySelector(".shared-challan-edit-form"))return;
+const first=group[0];if(!first||group.some(item=>item.cancelled||item.isRework)){message("This challan cannot be edited because it contains cancelled or rework rows.","error");return;}
+const hasReturns=group.some(item=>(item.receipts||[]).length>0);
+const form=node("form","shared-challan-edit-form");form.style.marginTop="12px";form.style.padding="12px";form.style.background="#fff";form.style.border="1px solid #dce5e9";form.style.borderRadius="9px";
+const grid=node("div","grid");
+function field(label,type,name,value){const wrap=node("div","field");wrap.append(node("label","",label));const input=node("input");input.type=type;input.name=name;input.value=value??"";input.required=true;wrap.append(input);grid.append(wrap);return input;}
+const vendorWrap=node("div","field");vendorWrap.append(node("label","","Vendor / worker *"));const vendorSelect=node("select");vendorSelect.name="vendorId";vendorSelect.required=true;vendorSelect.append(new Option("Select vendor",""));
+[...state.vendors].sort((a,b)=>(a.name||"").localeCompare(b.name||"")).forEach(v=>vendorSelect.add(new Option((v.name||"Unnamed vendor")+(v.active===false?" (inactive — historical)":""),v.id)));
+vendorSelect.value=first.vendorId||"";vendorSelect.disabled=hasReturns;vendorWrap.append(vendorSelect);grid.append(vendorWrap);
+field("Dispatch date *","date","dispatchDate",first.dispatchDate||today());
+const numberInput=field("Physical challan number (CN) *","text","challanNumber",first.challanNumber||"");numberInput.maxLength=50;
+form.append(grid);
+const notesWrap=node("div","field");notesWrap.append(node("label","","Shared challan notes"));const notesInput=node("textarea");notesInput.name="notes";notesInput.maxLength=1000;notesInput.value=first.notes||"";notesWrap.append(notesInput);form.append(notesWrap);
+form.append(node("p","small",hasReturns?"At least one component has a return: vendor and work stage are locked. Date, physical number and notes can still be corrected. Dispatch quantities cannot be reduced here, so accepted and returned quantities remain protected.":"All component rows will be updated together. The internal ERP reference, work stage, quantities, receipts and stock movements will remain unchanged."));
+const actions=node("div","actions");const save=node("button","","Save shared challan changes");save.type="submit";const cancel=node("button","secondary","Cancel");cancel.type="button";cancel.addEventListener("click",()=>form.remove());actions.append(save,cancel);form.append(actions);
+form.addEventListener("submit",async event=>{
+event.preventDefault();
+const selectedVendor=state.vendors.find(v=>String(v.id)===String(vendorSelect.value));const dispatchDate=form.elements.dispatchDate.value;const challanNumber=form.elements.challanNumber.value.trim();const notesValue=notesInput.value.trim();
+if(!selectedVendor||!dispatchDate||!challanNumber){message("Choose a registered vendor and enter the date and physical challan number.","error");return;}
+if(hasReturns&&selectedVendor.id!==first.vendorId){message("Vendor cannot be changed after a return has been recorded.","error");return;}
+if(!confirm("Update the shared details on all "+group.length+" component rows? Quantities, receipts, stock movements and internal ERP reference will remain unchanged."))return;
+save.disabled=true;
+try{await GarmentDB.updateChallanDetails(challanId,{vendorId:selectedVendor.id,dispatchDate,challanNumber,notes:notesValue});await refresh();message("Shared challan updated across all component rows. Its internal ERP reference and production/stock history were preserved.","ok");}
+catch(err){message("Could not update the complete challan: "+err.message,"error");save.disabled=false;}
+});
+header.append(form);
+}
+function editSharedChallanQuantities(challanId,group,header){
+if(header.querySelector(".shared-challan-quantity-form"))return;
+if(!group.length||group.some(item=>item.cancelled||item.isRework)){message("This challan cannot be quantity-edited because it contains cancelled or rework rows.","error");return;}
+const form=node("form","shared-challan-quantity-form");form.style.marginTop="12px";form.style.padding="12px";form.style.background="#fff";form.style.border="1px solid #dce5e9";form.style.borderRadius="9px";
+form.append(node("strong","","Edit quantity by design"));
+form.append(node("p","small","All components of each design change together. A quantity cannot be reduced below pieces already received. Increasing an initial dispatch also requires enough available material and unused purchase allocation."));
+const byJob=new Map();group.forEach(row=>{const key=String(row.jobCardId);if(!byJob.has(key))byJob.set(key,[]);byJob.get(key).push(row);});
+const inputs=new Map(),grid=node("div","grid");
+[...byJob.entries()].forEach(([jobId,rows])=>{
+const job=state.jobs.find(item=>String(item.id)===jobId),current=Number(rows[0].sentPieces||0);
+const received=Math.max(...rows.map(row=>(row.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0)));
+const wrap=node("div","field");wrap.append(node("label","",((job?.jobCardNumber||rows[0].jobCardNumber||"Design")+" · "+(job?.designName||rows[0].designName))+" — PCS"));
+const input=node("input");input.type="number";input.min=String(Math.max(1,received));input.max=String(job?.plannedPieces||current);input.step="1";input.required=true;input.value=String(current);wrap.append(input);
+wrap.append(node("div","small","Currently sent: "+current+" · Already received: "+received+" · Job Card plan: "+(job?.plannedPieces||"—")));
+grid.append(wrap);inputs.set(jobId,input);
+});
+form.append(grid);
+const actions=node("div","actions"),save=node("button","","Save design quantities"),cancel=node("button","secondary","Cancel");save.type="submit";cancel.type="button";cancel.addEventListener("click",()=>form.remove());actions.append(save,cancel);form.append(actions);
+form.addEventListener("submit",async event=>{
+event.preventDefault();const quantities={};
+for(const [jobId,input] of inputs){const value=Number(input.value);if(!Number.isSafeInteger(value)||value<Number(input.min)||value>Number(input.max)){message("Enter a whole PCS quantity within the displayed limits for every design.","error");return;}quantities[jobId]=value;}
+if(!confirm("Update all component quantities for the selected designs? The ERP will also adjust initial material stock and purchase allocations where applicable."))return;
+save.disabled=true;
+try{await GarmentDB.updateChallanQuantities(challanId,quantities);await refresh();message("Challan quantities updated. Component rows, stock and purchase allocations were adjusted together.","ok");}
+catch(error){message("Could not update challan quantities: "+error.message,"error");save.disabled=false;}
+});
+header.append(form);
+}
+async function manageChallanAttachments(challanId,group,header){
+if(header.querySelector(".challan-attachments"))return;
+const panel=node("div","challan-attachments");panel.style.marginTop="12px";panel.style.padding="12px";panel.style.background="#fff";panel.style.border="1px solid #dce5e9";panel.style.borderRadius="9px";
+panel.append(node("strong","","Challan documents"));
+panel.append(node("p","small","Attach challan scans, colour references, return proofs or other supporting documents. Files stay on this device and are included in the normal app backup."));
+const form=node("form","");const grid=node("div","grid");
+const categoryWrap=node("div","field");categoryWrap.append(node("label","","Document category"));const category=node("select");
+["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"].forEach(value=>category.add(new Option(value,value)));categoryWrap.append(category);grid.append(categoryWrap);
+const fileWrap=node("div","field");fileWrap.append(node("label","","Choose document (PDF or image, max 4 MB each; 50 MB total app limit)"));const fileInput=node("input");fileInput.type="file";fileInput.accept="application/pdf,image/*";fileInput.required=true;fileWrap.append(fileInput);grid.append(fileWrap);
+const noteWrap=node("div","field");noteWrap.append(node("label","","Document note (optional)"));const note=node("input");note.maxLength=250;note.placeholder="e.g. Vendor's original challan";noteWrap.append(note);grid.append(noteWrap);form.append(grid);
+const save=node("button","","Save document");save.type="submit";form.append(save);panel.append(form);
+const list=node("div","list");list.style.marginTop="12px";panel.append(list);
+function render(){
+list.replaceChildren();
+const docs=state.attachments.filter(item=>String(item.challanId||"")===String(challanId)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+if(!docs.length){list.append(node("p","empty","No documents attached to this challan yet."));return;}
+docs.forEach(doc=>{
+const row=node("div","item");row.style.display="flex";row.style.flexWrap="wrap";row.style.alignItems="center";row.style.justifyContent="space-between";row.style.gap="8px";
+const info=node("div");info.append(node("strong","",doc.name||"Attachment"),node("div","meta",(doc.category||"Other Documents")+(doc.note?" · "+doc.note:"")));
+const actions=node("div","actions");
+const link=node("a","secondary","Open / download");link.href=doc.dataUrl;link.download=doc.name||"challan-document";link.target="_blank";link.rel="noopener";link.style.display="inline-block";link.style.padding="8px 10px";link.style.textDecoration="none";actions.append(link);
+const remove=node("button","danger","Delete");remove.type="button";remove.addEventListener("click",async()=>{if(!confirm("Delete this attachment? This will not change stock, challan quantities or receipts."))return;remove.disabled=true;try{await GarmentDB.remove("attachments",doc.id);state.attachments=state.attachments.filter(item=>item.id!==doc.id);render();message("Attachment deleted. Production and stock records were not changed.","ok");}catch(error){message("Could not delete attachment: "+error.message,"error");remove.disabled=false;}});actions.append(remove);row.append(info,actions);list.append(row);
+});
+}
+form.addEventListener("submit",async event=>{
+event.preventDefault();const file=fileInput.files&&fileInput.files[0];if(!file)return;
+if(file.size>4*1024*1024){message("Choose a document smaller than 4 MB.","error");return;}
+const existingAttachmentBytes=state.attachments.reduce((sum,item)=>sum+(Number(item.size)>0?Number(item.size):Math.ceil(String(item.dataUrl||"").length*0.75)),0);
+if(existingAttachmentBytes+file.size>50*1024*1024){message("The app has a 50 MB total attachment limit to keep backups manageable. Delete an unused document before adding another.","error");return;}
+if(!(file.type==="application/pdf"||file.type.startsWith("image/"))){message("Only PDF documents and images are supported.","error");return;}
+save.disabled=true;
+try{
+const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Could not read the selected document."));reader.readAsDataURL(file);});
+const linkedDesigns=[...new Set(group.map(item=>String(item.jobCardId)))];
+const record={id:uid("attachment"),attachmentType:"challan",challanId:String(challanId),erpReference:group[0]?.erpReference||"",challanNumber:group[0]?.challanNumber||"",jobCardIds:linkedDesigns,category:category.value,name:file.name,type:file.type,size:file.size,dataUrl,note:note.value.trim(),createdAt:new Date().toISOString()};
+await GarmentDB.add("attachments",record);state.attachments.push(record);fileInput.value="";note.value="";render();message("Document attached to the shared challan and linked designs.","ok");
+}catch(error){message("Could not save attachment: "+error.message,"error");}finally{save.disabled=false;}
+});
+render();header.append(panel);
+}
 function renderWorkOrders(){
 $("workOrderList").replaceChildren();
 const list=[...state.workOrders].sort((a,b)=>(b.dispatchDate||"").localeCompare(a.dispatchDate||""));
 if(!list.length){$("workOrderList").append(node("p","empty","No component dispatches recorded yet."));return;}
+const displayedChallans=new Set();
 list.forEach(w=>{
+if(w.challanId&&!displayedChallans.has(String(w.challanId))){
+ displayedChallans.add(String(w.challanId));
+ const group=state.workOrders.filter(item=>String(item.challanId)===String(w.challanId));
+ const header=node("article","item");header.style.border="1px solid #b8c8d4";header.style.background="#f4f8fb";
+ header.append(node("strong","",w.erpReference||"Consolidated challan"),node("div","meta","Physical CN: "+w.challanNumber+" · "+(canonicalWorkType(w.process)||w.process)+" · "+w.vendorName+" · "+safeDate(w.dispatchDate)));
+ const designs=[...new Set(group.map(item=>item.designName+" ("+item.jobCardNumber+")"))];
+ header.append(node("div","meta",designs.length+" design(s) · "+group.length+" component dispatch row(s) · "+group.reduce((sum,item)=>sum+Number(item.sentPieces||0),0)+" component PCS recorded"));
+ header.append(node("div","small","One physical challan with separate component-level receipt tracking."));
+ const docsButton=node("button","secondary","Manage challan documents");docsButton.type="button";docsButton.style.marginTop="8px";docsButton.addEventListener("click",()=>manageChallanAttachments(w.challanId,group,header));header.append(docsButton);
+ if(group.length&&group.every(item=>!item.cancelled&&!item.isRework)){
+  const editAll=node("button","secondary","Edit shared challan details");editAll.type="button";editAll.style.marginTop="10px";editAll.addEventListener("click",()=>editSharedChallan(w.challanId,group,header));header.append(editAll);
+  const editQty=node("button","secondary","Edit design quantities");editQty.type="button";editQty.style.marginTop="8px";editQty.addEventListener("click",()=>editSharedChallanQuantities(w.challanId,group,header));header.append(editQty);
+ }
+ const canCancel=group.length>0&&group.every(item=>!item.cancelled&&!item.isRework&&!(item.receipts||[]).length);
+ if(canCancel){
+  const cancelAll=node("button","danger","Cancel entire challan and restore stock");cancelAll.type="button";cancelAll.style.marginTop="10px";
+  cancelAll.addEventListener("click",async()=>{
+   const reason=window.prompt("Why are you cancelling this complete physical challan? Its internal ERP reference will remain retired.");
+   if(reason===null)return;if(!reason.trim()){message("Please enter a cancellation reason.","error");return;}
+   if(!confirm("Cancel all "+group.length+" component rows together? Stock and purchase allocations will be restored in one operation."))return;
+   cancelAll.disabled=true;
+   try{await GarmentDB.cancelWorkOrdersWithStock(group.map(item=>item.id),reason.trim());await refresh();message("The complete challan was cancelled and its material stock/allocation deductions were reversed.","ok");}
+   catch(err){message("Could not cancel the complete challan: "+err.message,"error");cancelAll.disabled=false;}
+  });
+  header.append(cancelAll);
+ }
+ $("workOrderList").append(header);
+}
 const received=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0);
 const accepted=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0);
 const rejected=(w.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
 const pending=w.cancelled?0:Math.max(0,Number(w.sentPieces||0)-received);
 const card=node("article","item");
+if(!w.challanId){const docsButton=node("button","secondary","Manage challan documents");docsButton.type="button";docsButton.style.marginTop="8px";docsButton.addEventListener("click",()=>manageChallanAttachments(w.id,[w],card));card.append(docsButton);}
 const top=node("div","item-top");const info=node("div");
 info.append(node("strong","",w.jobCardNumber+" · "+w.componentName),node("div","meta",w.designName+" · "+(canonicalWorkType(w.process)||w.process)+" · "+(canonicalComponentName(w.componentName)||w.componentName)+" · "+w.vendorName));
 top.append(info,node("span","chip","CN: "+w.challanNumber));card.append(top);
@@ -610,7 +753,7 @@ card.append(node("div","meta","Recorded costing rates: "+costBits.join(" · ")))
 }
 
 card.append(node("div","meta","Dispatch date: "+safeDate(w.dispatchDate)+(w.notes?" · "+w.notes:"")));
-if(!w.isRework&&!w.cancelled){
+if(!w.isRework&&!w.cancelled&&!w.challanId){
 const editButton=node("button","secondary","Edit dispatch details");editButton.type="button";editButton.style.marginTop="10px";
 editButton.addEventListener("click",()=>{
 if(card.querySelector(".dispatch-edit-form"))return;
@@ -637,8 +780,9 @@ const dispatchDate=editForm.elements.dispatchDate.value;
 const challanNumber=editForm.elements.challanNumber.value.trim();
 const notesValue=editForm.elements.notes.value.trim();
 if(!selectedVendor||!dispatchDate||!challanNumber){message("Choose a registered vendor and enter the dispatch date and challan number.","error");return;}
-const duplicate=state.workOrders.find(other=>other.id!==w.id&&!other.isRework&&!other.cancelled&&(other.challanNumber||"").trim().toLowerCase()===challanNumber.toLowerCase());
-if(duplicate){message("That challan number is already used by "+duplicate.jobCardNumber+". Please enter a unique challan number.","error");return;}
+const editDate=new Date(dispatchDate+"T00:00:00"),editFy=editDate.getMonth()>=3?editDate.getFullYear():editDate.getFullYear()-1;
+const duplicate=state.workOrders.find(other=>other.id!==w.id&&!other.isRework&&!other.cancelled&&(other.challanNumber||"").trim().toLowerCase()===challanNumber.toLowerCase()&&processKey(other.process)===processKey(w.process)&&String(other.vendorId)!==String(selectedVendor.id)&&Number(other.financialYearStart??(()=>{const d=new Date(String(other.dispatchDate||"").slice(0,10)+"T00:00:00");return Number.isFinite(d.getTime())?(d.getMonth()>=3?d.getFullYear():d.getFullYear()-1):-1;})())===editFy);
+if(duplicate){message("That physical challan number is already recorded for a different vendor at this work stage in the same financial year.","error");return;}
 const vendorChanged=(w.vendorId||"")!==selectedVendor.id;
 const changes=[];
 if(vendorChanged)changes.push("vendor");
@@ -665,7 +809,7 @@ card.append(history);
 }
 }
 
-if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!(w.receipts||[]).length){
+if(w.cancelled){card.append(node("div","meta","CANCELLED · "+(w.cancelReason||"No reason entered")));}else if(!w.isRework&&!w.challanId&&!(w.receipts||[]).length){
 const cancelButton=node("button","danger","Cancel dispatch and reverse stock");cancelButton.type="button";cancelButton.style.marginTop="10px";
 cancelButton.addEventListener("click",async()=>{
 const reason=window.prompt("Why are you cancelling this dispatch? This reason will be saved in Activity History.");
@@ -787,7 +931,7 @@ const linked=state.workOrders.find(item=>item.id===r.reworkDispatchId);
 const returned=(linked?.receipts||[]).reduce((sum,item)=>sum+Number(item.receivedPieces||0),0);
 const outstanding=Math.max(0,Number(linked?.sentPieces||0)-returned);
 receiptCard.append(node("div","meta","One rework attempt · Vendor: "+(r.reworkVendorName||linked?.vendorName||"—")+" · Returned: "+returned+" · Accepted: "+(r.reworkAcceptedPieces||0)+" · Still outstanding: "+outstanding));
-if(r.reworkClosed)receiptCard.append(node("div","meta","REWORK CLOSED · Finally rejected unreturned pieces: "+(r.reworkFinalRejectedPieces||0)));
+if(r.reworkClosed)receiptCard.append(node("div","meta","REWORK CLOSED · Final rejected PCS (returned rejects + unreturned): "+(r.reworkFinalRejectedPieces||0)+" · Unreturned: "+(r.reworkUnreturnedPieces||0)));
 else{
 const closeButton=node("button","danger","Close rework and finalise outstanding pieces");closeButton.type="button";closeButton.addEventListener("click",()=>closeRework(w.id,r.id));receiptCard.append(closeButton);
 }
@@ -848,7 +992,7 @@ $("workOrderList").append(card);
 });
 }
 function renderLegacy(){$("legacyList").replaceChildren();if(!state.legacy.length){$("legacyList").append(node("p","empty","No older production entries found."));return;}state.legacy.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).forEach(x=>{const card=node("article","item");card.append(node("strong","",x.garmentName||"Untitled production entry"),node("div","meta",safeDate(x.productionDate)+" · "+(x.batchReference||"No reference")),node("div","meta","Accepted: "+(x.acceptedPieces||0)+" · Rejected: "+(x.rejectedPieces||0)+" · Status: "+(x.status||"draft")));$("legacyList").append(card);});}
-async function refresh(){const [designs,vendors,jobs,legacy,materials,workOrders,purchases,allocations]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;state.workOrders=workOrders;state.purchases=purchases;state.allocations=allocations;if(readComponents().length===0){$("componentRows").replaceChildren();addComponentRow();}renderDesigns();renderVendors();renderJobs();populateDispatchChoices();renderWorkOrders();renderLegacy();}
+async function refresh(){const [designs,vendors,jobs,legacy,materials,workOrders,purchases,allocations,attachments]=await Promise.all([GarmentDB.getAll("designs"),GarmentDB.getAll("vendors"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("production"),GarmentDB.getAll("materials"),GarmentDB.getAll("workOrders"),GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("attachments")]);state.designs=designs;state.vendors=vendors;state.jobs=jobs;state.legacy=legacy;state.materials=materials;state.workOrders=workOrders;state.purchases=purchases;state.allocations=allocations;state.attachments=attachments;if(readComponents().length===0){$("componentRows").replaceChildren();addComponentRow();}renderDesigns();renderVendors();renderJobs();populateDispatchChoices();renderWorkOrders();renderLegacy();}
 resetDesign();renderVendorWorkOptions();populateApprovedProcessChoices();$("jobRef").value=nextJobCardNumber();refresh().then(()=>suggestJobCardNumbers()).catch(err=>message("Could not load production workspace: "+err.message,"error"));
 })();
 </script>

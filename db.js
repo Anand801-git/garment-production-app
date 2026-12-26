@@ -208,27 +208,71 @@
     if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error("Accepted finished quantity must be a whole number of PCS, zero or more.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["jobCards", "finishedStockMovements", "activityLog"], "readwrite");
-      const jobs = tx.objectStore("jobCards"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
-      const request = jobs.get(jobCard.id);
-      let result = null, failure = null;
-      request.onsuccess = () => {
-        const current = request.result;
-        if (!current) { failure = new Error("Job Card not found."); tx.abort(); return; }
-        if (current.status === "completed") { failure = new Error("This Job Card is already completed. Reopen it before completing it again."); tx.abort(); return; }
-        if (current.status === "cancelled") { failure = new Error("A cancelled Job Card cannot be completed."); tx.abort(); return; }
-        const now = new Date().toISOString();
-        const savedCompletion = { ...completion, acceptedPieces: quantity, completedAt: completion.completedAt || now };
-        result = { ...current, completion: savedCompletion, status: "completed", updatedAt: now };
-        jobs.put(result);
-        const movementId = "fg-complete-" + current.id + "-" + now;
-        movements.add({ id: movementId, movementType: "addition", quantityPieces: quantity, jobCardId: current.id, jobCardNumber: current.jobCardNumber || "", designName: current.designName || "", movementDate: now.slice(0,10), sourceType: "job_completion", sourceId: current.id, reason: "Accepted PCS passed final inspection.", createdAt: now });
-        logs.add({ id: "activity-" + Date.now() + "-fg-add-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(current.designName || current.jobCardNumber || current.id), timestamp: now, notes: "Added " + quantity + " accepted PCS to finished stock after final inspection." });
+      const tx = db.transaction(["jobCards", "workOrders", "finishedStockMovements", "activityLog"], "readwrite");
+      const jobs = tx.objectStore("jobCards"), works = tx.objectStore("workOrders"), movements = tx.objectStore("finishedStockMovements"), logs = tx.objectStore("activityLog");
+      const request = jobs.get(jobCard.id), worksRequest = works.getAll();
+      let current = null, workRows = null, pending = 2, result = null, failure = null, settled = false;
+      const fail = error => { if (settled || failure) return; failure = error instanceof Error ? error : new Error(String(error)); try { tx.abort(); } catch (_) {} };
+      const finish = () => {
+        if (--pending !== 0 || failure) return;
+        try {
+          if (!current) throw new Error("Job Card not found.");
+          if (current.status === "completed") throw new Error("This Job Card is already completed. Reopen it before completing it again.");
+          if (current.status === "cancelled") throw new Error("A cancelled Job Card cannot be completed.");
+          const required = (current.components || []).map((component, index) => ({ component, index })).filter(item => !item.component.optional);
+          if (!required.length) throw new Error("This Job Card has no required components to complete.");
+          const all = workRows || [];
+          const jobHistory = all.filter(item => !item.cancelled && String(item.jobCardId) === String(current.id));
+          jobHistory.forEach(work => {
+            (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
+              if (!["Approved", "Needs rework"].includes(receipt.qualityStatus)) throw new Error("Complete every outstanding quality review across all production stages before completing this Job Card.");
+              if (receipt.qualityStatus === "Needs rework" && (!receipt.reworkDispatchId || !receipt.reworkClosed)) throw new Error("Resolve and close every linked rework attempt across all production stages before completing this Job Card.");
+            });
+          });
+          let calculated = Number(current.plannedPieces) || 0;
+          const componentSummary = [];
+          required.forEach(({ component, index }) => {
+            const history = all.filter(item => !item.cancelled && !item.isRework && String(item.jobCardId) === String(current.id) && Number(item.componentIndex) === index).sort((a,b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+            if (!history.length) throw new Error("The required component " + (component.name || (index + 1)) + " has no dispatch history; this Job Card cannot be completed.");
+            const finalProcess = String(history[history.length - 1].process || "").trim().toLowerCase();
+            const finalRows = history.filter(item => String(item.process || "").trim().toLowerCase() === finalProcess);
+            const accepted = finalRows.reduce((sum, work) => {
+              const receipts = Array.isArray(work.receipts) ? work.receipts : [];
+              if (receipts.some(receipt => !["Approved", "Needs rework"].includes(receipt.qualityStatus))) throw new Error("Complete the quality review for every receipt at the final " + (work.process || "production") + " stage of " + (component.name || "a component") + " before completing this Job Card.");
+              receipts.forEach(receipt => {
+                if (receipt.qualityStatus === "Needs rework") {
+                  if (!receipt.reworkDispatchId || !receipt.reworkClosed) throw new Error("Resolve and close the linked rework for " + (component.name || "a component") + " before completing this Job Card.");
+                }
+              });
+              return sum + receipts.reduce((total, receipt) => total + (receipt.qualityStatus === "Approved" ? Number(receipt.acceptedPieces || 0) : receipt.qualityStatus === "Needs rework" ? Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0) : 0), 0);
+            }, 0);
+            const dispatched = finalRows.reduce((sum, work) => sum + Number(work.sentPieces || 0), 0);
+            if (accepted > dispatched) throw new Error("Accepted PCS exceed the dispatched quantity for " + (component.name || "a component") + ".");
+            componentSummary.push({ componentIndex: index, componentName: component.name || "", acceptedPieces: accepted, dispatchedPieces: dispatched, process: finalRows[0]?.process || "" });
+            calculated = Math.min(calculated, accepted);
+          });
+          const suppliedProcess = Number(completion.processAcceptedPieces);
+          if (!Number.isSafeInteger(suppliedProcess) || suppliedProcess !== calculated) throw new Error("The accepted production quantity has changed or does not match the latest approved vendor returns. Refresh the Job Card and review it again.");
+          if (quantity > calculated) throw new Error("Finished PCS cannot exceed the quantity accepted from vendors (" + calculated + " PCS).");
+          const manualRejected = Number(completion.manualFinalRejectedPieces || 0);
+          if (!Number.isSafeInteger(manualRejected) || manualRejected < 0 || manualRejected !== calculated - quantity) throw new Error("Final-inspection rejected PCS must exactly match the difference between vendor-accepted PCS and finished accepted PCS.");
+          if (quantity < Number(current.plannedPieces || 0) && (!String(completion.shortageReason || "").trim() || completion.vendorConfirmed !== true)) throw new Error("A shortage requires a reason and confirmation that no further pieces are expected from vendors.");
+          const now = new Date().toISOString();
+          const savedCompletion = { ...completion, acceptedPieces: quantity, processAcceptedPieces: calculated, componentQuantities: componentSummary, completedAt: completion.completedAt || now };
+          result = { ...current, completion: savedCompletion, status: "completed", updatedAt: now };
+          jobs.put(result);
+          const movementId = "fg-complete-" + current.id + "-" + now;
+          movements.add({ id: movementId, movementType: "addition", quantityPieces: quantity, jobCardId: current.id, jobCardNumber: current.jobCardNumber || "", designName: current.designName || "", movementDate: now.slice(0,10), sourceType: "job_completion", sourceId: current.id, reason: "Accepted PCS passed final inspection.", createdAt: now });
+          logs.add({ id: "activity-" + Date.now() + "-fg-add-" + Math.random().toString(36).slice(2,9), action: "created", section: "finishedStockMovements", recordId: movementId, recordLabel: String(current.designName || current.jobCardNumber || current.id), timestamp: now, notes: "Added " + quantity + " accepted PCS to finished stock after final inspection." });
+        } catch (error) { fail(error); }
       };
-      request.onerror = () => { failure = request.error || new Error("Could not load Job Card."); try { tx.abort(); } catch (_) {} };
-      tx.oncomplete = () => { resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
-      tx.onerror = () => reject(failure || tx.error || new Error("Job Card completion could not be saved."));
-      tx.onabort = () => reject(failure || tx.error || new Error("Job Card completion was cancelled. No partial changes were saved."));
+      request.onsuccess = () => { current = request.result || null; finish(); };
+      worksRequest.onsuccess = () => { workRows = worksRequest.result || []; finish(); };
+      request.onerror = () => fail(request.error || new Error("Could not load Job Card."));
+      worksRequest.onerror = () => fail(worksRequest.error || new Error("Could not verify vendor dispatch and receipt history."));
+      tx.oncomplete = () => { if (settled) return; settled = true; resolve(result); maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:", error)); };
+      tx.onerror = () => { if (!settled) { settled = true; reject(failure || tx.error || new Error("Job Card completion could not be saved.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(failure || tx.error || new Error("Job Card completion was cancelled. No partial changes were saved.")); } };
     });
   }
 
@@ -351,21 +395,26 @@
 
   function runAtomicWorkOrderChange(mutator) {
     return openDatabase().then(db => new Promise((resolve, reject) => {
-      const tx = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const tx = db.transaction(["workOrders", "activityLog", "vendors"], "readwrite");
       const works = tx.objectStore("workOrders");
       const logs = tx.objectStore("activityLog");
       const request = works.getAll();
-      let result, failure = null, settled = false;
+      const vendorsRequest = tx.objectStore("vendors").getAll();
+      let result, vendorRows = null, failure = null, settled = false, pending = 2;
       const fail = error => {
         if (failure) return;
         failure = error instanceof Error ? error : new Error(String(error));
         try { tx.abort(); } catch (_) {}
       };
-      request.onsuccess = () => {
-        try { result = mutator(request.result || [], works, logs); }
+      const run = () => {
+        if (pending !== 0 || failure) return;
+        try { result = mutator(request.result || [], works, logs, vendorRows || []); }
         catch (error) { fail(error); }
       };
+      request.onsuccess = () => { pending--; run(); };
+      vendorsRequest.onsuccess = () => { vendorRows = vendorsRequest.result || []; pending--; run(); };
       request.onerror = () => fail(request.error || new Error("Could not load challan history."));
+      vendorsRequest.onerror = () => fail(vendorsRequest.error || new Error("Could not load the Vendor Register."));
       tx.oncomplete = () => {
         if (settled) return;
         settled = true;
@@ -385,6 +434,16 @@
     }));
   }
 
+  function reviewedReceiptTotals(receipts) {
+    return (receipts || []).reduce((totals, item) => {
+      if (item.qualityStatus === "Approved" || item.qualityStatus === "Needs rework") {
+        totals.accepted += Number(item.acceptedPieces || 0);
+        totals.rejected += Number(item.rejectedPieces || 0);
+      }
+      return totals;
+    }, { accepted: 0, rejected: 0 });
+  }
+
   function reworkActivity(logs, action, record, notes, now) {
     logs.add({
       id: "activity-" + Date.now() + "-rework-" + Math.random().toString(36).slice(2, 9),
@@ -395,10 +454,19 @@
 
   function createReworkDispatchWithLink(reworkRecord) {
     if (!reworkRecord || !reworkRecord.id) return Promise.reject(new Error("A rework challan needs a unique ID."));
-    return runAtomicWorkOrderChange((rows, works, logs) => {
+    return runAtomicWorkOrderChange((rows, works, logs, vendors) => {
       if (rows.some(item => item.id === reworkRecord.id)) throw new Error("This rework challan already exists.");
       const original = rows.find(item => item.id === reworkRecord.parentWorkOrderId);
       if (!original) throw new Error("The original challan could not be found. Refresh and try again.");
+      if (original.cancelled) throw new Error("A cancelled challan cannot create a rework dispatch.");
+      if (original.isRework) throw new Error("A rework challan cannot create another rework attempt. Each original receipt is allowed one rework attempt only.");
+      if (reworkRecord.isRework !== true || String(reworkRecord.jobCardId) !== String(original.jobCardId) || Number(reworkRecord.componentIndex) !== Number(original.componentIndex) || String(reworkRecord.process || "").trim().toLowerCase() !== String(original.process || "").trim().toLowerCase()) throw new Error("The rework challan must remain linked to the same design, component and production stage as its original challan.");
+      const reworkVendor = vendors.find(item => String(item.id) === String(reworkRecord.vendorId));
+      if (!reworkVendor || reworkVendor.active === false) throw new Error("Choose an active registered vendor for the rework challan.");
+      const reworkDate = String(reworkRecord.dispatchDate || "");
+      const parsedReworkDate = new Date(reworkDate + "T00:00:00");
+      const reworkDateParts = reworkDate.split("-").map(Number);
+      if (!reworkRecord.vendorId || !String(reworkRecord.challanNumber || "").trim() || reworkDate.length !== 10 || reworkDate[4] !== "-" || reworkDate[7] !== "-" || !Number.isFinite(parsedReworkDate.getTime()) || parsedReworkDate.getFullYear() !== reworkDateParts[0] || parsedReworkDate.getMonth() + 1 !== reworkDateParts[1] || parsedReworkDate.getDate() !== reworkDateParts[2]) throw new Error("The rework challan needs a vendor, physical challan number and valid dispatch date.");
       const receipt = (original.receipts || []).find(item => item.id === reworkRecord.parentReceiptId);
       if (!receipt) throw new Error("The original receipt could not be found. No rework challan was created.");
       const rejected = Number(receipt.rejectedPieces || 0);
@@ -426,12 +494,26 @@
       if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
       if ((workOrder.receipts || []).some(item => item.id === receiptRecord.id)) throw new Error("This receipt already exists.");
       const received = Number(receiptRecord.receivedPieces);
+      const accepted = Number(receiptRecord.acceptedPieces);
+      const rejected = Number(receiptRecord.rejectedPieces);
       const alreadyReceived = (workOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive new pieces.");
+      if (workOrder.isRework && workOrder.reworkClosed) throw new Error("This rework challan is closed; no further pieces can be received.");
       if (!Number.isSafeInteger(received) || received < 1 || alreadyReceived + received > Number(workOrder.sentPieces || 0)) {
         throw new Error("Received PCS must be a whole number and cannot exceed the pending quantity on this challan.");
       }
+      if (!Number.isSafeInteger(accepted) || !Number.isSafeInteger(rejected) || accepted < 0 || rejected < 0 || accepted + rejected !== received) {
+        throw new Error("Accepted and rejected PCS must be whole numbers and must add up to the received quantity.");
+      }
+      const receiptDate = String(receiptRecord.receiptDate || "");
+      const parsedReceiptDate = new Date(receiptDate + "T00:00:00");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDate) || Number.isNaN(parsedReceiptDate.getTime()) || parsedReceiptDate.getFullYear()!==Number(receiptDate.slice(0,4)) || parsedReceiptDate.getMonth()+1!==Number(receiptDate.slice(5,7)) || parsedReceiptDate.getDate()!==Number(receiptDate.slice(8,10))) {
+        throw new Error("Enter a valid receipt date.");
+      }
       const now = new Date().toISOString();
-      const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), receiptRecord], updatedAt: now };
+      if (receiptRecord.qualityStatus && receiptRecord.qualityStatus !== "Pending review") throw new Error("A new receipt must remain pending until a separate quality review is completed.");
+      const savedReceipt = { ...receiptRecord, qualityStatus: "Pending review" };
+      const updatedWorkOrder = { ...workOrder, receipts: [...(workOrder.receipts || []), savedReceipt], updatedAt: now };
       works.put(updatedWorkOrder);
       reworkActivity(logs, "updated", updatedWorkOrder, "Receipt " + receiptRecord.id + " recorded (" + received + " PCS).", now);
       if (workOrder.isRework) {
@@ -439,9 +521,11 @@
         if (!parent) throw new Error("The original challan linked to this rework could not be found. No receipt was saved.");
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No receipt was saved.");
+        if (parentReceipt.reworkClosed) throw new Error("The original receipt's rework attempt is already closed. No further pieces can be received.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
-        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
-        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
+        const totalAccepted = reviewedTotals.accepted;
+        const totalRejected = reviewedTotals.rejected;
         const updatedParent = {
           ...parent,
           receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
@@ -466,6 +550,10 @@
       if (!workOrder) throw new Error("The challan could not be found. Refresh and try again.");
       const reviewed = (workOrder.receipts || []).find(item => item.id === receiptId);
       if (!reviewed) throw new Error("The receipt could not be found. Refresh and try again.");
+      if (workOrder.cancelled) throw new Error("A cancelled challan cannot receive a quality review.");
+      if (workOrder.isRework && workOrder.reworkClosed) throw new Error("This rework challan is closed; its quality reviews cannot be changed.");
+      if (reviewed.qualityStatus && reviewed.qualityStatus !== "Pending review") throw new Error("This receipt has already been reviewed. Use the correction or linked rework process instead.");
+      if (status === "Needs rework" && (!Number.isSafeInteger(Number(reviewed.rejectedPieces)) || Number(reviewed.rejectedPieces) < 1)) throw new Error("A receipt needs at least one rejected piece before it can be marked for rework.");
       const now = new Date().toISOString();
       const updatedReceipt = { ...reviewed, qualityStatus: status, reviewedAt: now };
       const updatedWorkOrder = { ...workOrder, receipts: workOrder.receipts.map(item => item.id === receiptId ? updatedReceipt : item), updatedAt: now };
@@ -476,9 +564,11 @@
         if (!parent) throw new Error("The original challan linked to this rework receipt could not be found. No review was saved.");
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No review was saved.");
+        if (parentReceipt.reworkClosed) throw new Error("The original receipt's rework attempt is already closed. No review was saved.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
-        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
-        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
+        const totalAccepted = reviewedTotals.accepted;
+        const totalRejected = reviewedTotals.rejected;
         const updatedParent = { ...parent, receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
           ...item, reworkStatus: status, reworkReturnedPieces: totalReturned,
           reworkAcceptedPieces: totalAccepted, reworkRejectedPieces: totalRejected,
@@ -502,19 +592,23 @@
       if (!rework || rework.parentWorkOrderId !== original.id || rework.parentReceiptId !== receipt.id) {
         throw new Error("The linked rework challan is missing or inconsistent. Nothing was closed.");
       }
+      if ((rework.receipts || []).some(item => !["Approved", "Needs rework"].includes(item.qualityStatus))) throw new Error("Review every returned rework receipt before closing this attempt.");
       const returned = (rework.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
+      const returnedRejected = (rework.receipts || []).reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
       const outstanding = Math.max(0, Number(rework.sentPieces || 0) - returned);
+      const finalRejected = returnedRejected + outstanding;
       const now = new Date().toISOString();
       const updatedOriginal = { ...original, receipts: original.receipts.map(item => item.id === receiptId ? {
         ...item, reworkClosed: true, reworkClosedAt: now,
-        reworkFinalRejectedPieces: outstanding, reworkStatus: "Closed"
+        reworkFinalRejectedPieces: finalRejected, reworkUnreturnedPieces: outstanding,
+        reworkReturnedPieces: returned, reworkRejectedPieces: finalRejected, reworkStatus: "Closed"
       } : item), updatedAt: now };
-      const updatedRework = { ...rework, reworkClosed: true, reworkClosedAt: now, updatedAt: now };
+      const updatedRework = { ...rework, reworkClosed: true, reworkClosedAt: now, reworkFinalRejectedPieces: finalRejected, reworkUnreturnedPieces: outstanding, updatedAt: now };
       works.put(updatedOriginal);
       works.put(updatedRework);
-      reworkActivity(logs, "updated", updatedOriginal, "Rework closed. " + outstanding + " unreturned PCS marked finally rejected.", now);
-      reworkActivity(logs, "updated", updatedRework, "Linked rework challan closed with original receipt.", now);
-      return { outstanding, returned };
+      reworkActivity(logs, "updated", updatedOriginal, "Rework closed. " + returnedRejected + " returned rejected PCS and " + outstanding + " unreturned PCS marked finally rejected (" + finalRejected + " total).", now);
+      reworkActivity(logs, "updated", updatedRework, "Linked rework challan closed with original receipt. Final rejected PCS: " + finalRejected + ".", now);
+      return { outstanding, returned, returnedRejected, finalRejected };
     });
   }
 
@@ -524,7 +618,9 @@
     const receivedPieces = Number(correction?.receivedPieces);
     const acceptedPieces = Number(correction?.acceptedPieces);
     const rejectedPieces = Number(correction?.rejectedPieces);
-    if (!correction?.receiptDate) throw new Error("Enter the receipt date.");
+    const receiptDateValue = String(correction?.receiptDate || "");
+    const receiptDateParsed = new Date(receiptDateValue + "T00:00:00");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(receiptDateValue) || Number.isNaN(receiptDateParsed.getTime()) || receiptDateParsed.getFullYear()!==Number(receiptDateValue.slice(0,4)) || receiptDateParsed.getMonth()+1!==Number(receiptDateValue.slice(5,7)) || receiptDateParsed.getDate()!==Number(receiptDateValue.slice(8,10))) throw new Error("Enter a valid receipt date.");
     if (![receivedPieces, acceptedPieces, rejectedPieces].every(Number.isSafeInteger) ||
         receivedPieces < 1 || acceptedPieces < 0 || rejectedPieces < 0 ||
         acceptedPieces + rejectedPieces !== receivedPieces) {
@@ -547,6 +643,8 @@
         const rows = request.result || [];
         const workOrder = rows.find(item => item.id === workOrderId);
         if (!workOrder) { fail(new Error("The challan could not be found. Refresh and try again.")); return; }
+        if (workOrder.cancelled) { fail(new Error("A cancelled challan receipt cannot be corrected.")); return; }
+        if (workOrder.isRework && workOrder.reworkClosed) { fail(new Error("A closed rework challan cannot be corrected.")); return; }
         const previousReceipt = (workOrder.receipts || []).find(item => item.id === receiptId);
         if (!previousReceipt) { fail(new Error("The receipt could not be found. Refresh and try again.")); return; }
         const totalOtherReceived = (workOrder.receipts || [])
@@ -630,9 +728,11 @@
           if (!parent) { fail(new Error("The original challan linked to this rework receipt could not be found. No correction was saved.")); return; }
           const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
           if (!parentReceipt) { fail(new Error("The original receipt linked to this rework could not be found. No correction was saved.")); return; }
+          if (parentReceipt.reworkClosed) { fail(new Error("The original receipt's rework attempt is already closed. No correction was saved.")); return; }
           const totalReturned = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
-          const totalAccepted = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
-          const totalRejected = (updatedWorkOrder.receipts || []).reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+          const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
+          const totalAccepted = reviewedTotals.accepted;
+          const totalRejected = reviewedTotals.rejected;
           const parentReceipts = (parent.receipts || []).map(item => item.id === workOrder.parentReceiptId ? {
             ...item,
             reworkReturnedPieces: totalReturned,
@@ -1153,6 +1253,256 @@
   }
 
 
+  async function addWorkOrdersWithStock(records, movements) {
+    if (!Array.isArray(records) || !records.length) throw new Error("Add at least one component row to the challan.");
+    if (!Array.isArray(movements) || movements.length !== records.length) throw new Error("Each component row must have a matching stock movement entry (or null).");
+    const ids = new Set();
+    records.forEach(record => {
+      if (!record || !record.id || ids.has(String(record.id))) throw new Error("Every component dispatch must have a unique ID.");
+      ids.add(String(record.id));
+      if (!Number.isSafeInteger(Number(record.sentPieces)) || Number(record.sentPieces) < 1) throw new Error("Every component row must have a valid whole-piece quantity.");
+    });
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const names = ["workOrders", "stockMovements", "activityLog", "purchaseAllocations", "purchases", "materials", "jobCards", "vendors"];
+      const tx = db.transaction(names, "readwrite");
+      const works = tx.objectStore("workOrders"), stock = tx.objectStore("stockMovements");
+      const logs = tx.objectStore("activityLog"), allocationStore = tx.objectStore("purchaseAllocations");
+      let failure = null, settled = false;
+      const fail = error => {
+        if (failure) return;
+        failure = error instanceof Error ? error : new Error(String(error));
+        try { tx.abort(); } catch (_) {}
+      };
+      const requests = {
+        existingWorks: works.getAll(),
+        existingLogs: logs.getAll(),
+        allocations: allocationStore.getAll(),
+        stockMovements: stock.getAll(),
+        purchases: tx.objectStore("purchases").getAll(),
+        materials: tx.objectStore("materials").getAll(),
+        jobs: tx.objectStore("jobCards").getAll(),
+        vendors: tx.objectStore("vendors").getAll()
+      };
+      const values = {};
+      let pending = Object.keys(requests).length;
+      const finish = () => {
+        if (--pending !== 0 || failure) return;
+        try {
+          const existingIds = new Set((values.existingWorks || []).map(item => String(item.id)));
+          if (records.some(record => existingIds.has(String(record.id)))) throw new Error("One of the component dispatch records already exists.");
+          const first = records[0];
+          const registeredVendor = (values.vendors || []).find(item => String(item.id) === String(first.vendorId));
+          if (!registeredVendor || registeredVendor.active === false) throw new Error("Choose an active vendor from the Vendor Register before creating this challan.");
+          if (records.some(record => String(record.challanId) !== String(first.challanId) || String(record.erpReference) !== String(first.erpReference) || String(record.challanNumber).trim().toLowerCase() !== String(first.challanNumber).trim().toLowerCase() || String(record.vendorId) !== String(first.vendorId) || String(record.dispatchDate) !== String(first.dispatchDate) || String(record.process).trim().toLowerCase() !== String(first.process).trim().toLowerCase() || Number(record.financialYearStart) !== Number(first.financialYearStart))) {
+            throw new Error("Every component row in one physical challan must share the same reference, challan number, vendor, date and work stage.");
+          }
+          const previousRef = (values.existingLogs || []).some(item => String(item.section) === "challans" && String(item.recordLabel) === String(first.erpReference));
+          if (previousRef || (values.existingWorks || []).some(item => String(item.erpReference || "") === String(first.erpReference))) throw new Error("This internal ERP reference has already been used. Generate a new challan reference.");
+          const sameNumber = (values.existingWorks || []).some(item => {
+            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase() || String(item.vendorId || "") === String(first.vendorId || "")) return false;
+            const date = new Date(String(item.dispatchDate || "").slice(0,10) + "T00:00:00");
+            const itemFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(date.getTime()) ? (date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1) : -1;
+            return itemFy === Number(first.financialYearStart);
+          });
+          if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
+          if (!first.challanId || !first.erpReference || !String(first.challanNumber || "").trim() || !String(first.vendorId || "").trim() || !String(first.process || "").trim() || !String(first.dispatchDate || "").trim()) throw new Error("The physical challan is missing its internal reference, physical number, vendor, date or work stage.");
+          const challanDateText=String(first.dispatchDate||"");
+          const challanDate=new Date(challanDateText+"T00:00:00");
+          if(challanDateText.length!==10||challanDateText[4]!=="-"||challanDateText[7]!=="-"||!challanDateText.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9")||!challanDateText.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9")||Number.isNaN(challanDate.getTime())||challanDate.getFullYear()<1000||challanDate.getFullYear()!==Number(challanDateText.slice(0,4))||challanDate.getMonth()+1!==Number(challanDateText.slice(5,7))||challanDate.getDate()!==Number(challanDateText.slice(8,10)))throw new Error("The challan date is invalid.");
+          const expectedFinancialYear=challanDate.getMonth()>=3?challanDate.getFullYear():challanDate.getFullYear()-1;
+          if(!Number.isInteger(Number(first.financialYearStart))||Number(first.financialYearStart)!==expectedFinancialYear)throw new Error("The challan financial year must match its dispatch date (1 April to 31 March).");
+          const jobs = values.jobs || [];
+          const rowsByJob = new Map();
+          records.forEach(record => {
+            const job = jobs.find(item => String(item.id) === String(record.jobCardId));
+            if (!job || !Array.isArray(job.components) || !job.components.length) throw new Error("A selected Job Card has no valid component recipe.");
+            if (!rowsByJob.has(String(record.jobCardId))) rowsByJob.set(String(record.jobCardId), []);
+            rowsByJob.get(String(record.jobCardId)).push(record);
+          });
+          rowsByJob.forEach((rows, jobId) => {
+            const job = jobs.find(item => String(item.id) === jobId);
+            const indices = rows.map(item => Number(item.componentIndex));
+            if (rows.length !== job.components.length || new Set(indices).size !== job.components.length || job.components.some((component,index) => !indices.includes(index))) throw new Error("Every component of " + (job.jobCardNumber || "the selected Job Card") + " must be included exactly once in this challan.");
+            if (new Set(rows.map(item => Number(item.sentPieces))).size !== 1) throw new Error("All components of one design must be dispatched in the same PCS quantity.");
+          });
+          const allWorks = [...(values.existingWorks || [])];
+          const allAllocations = [...(values.allocations || [])];
+          const allMovements = [...(values.stockMovements || [])];
+          const materials = values.materials || [], purchases = values.purchases || [];
+          const pendingMaterialUse = new Map();
+          const stamp = new Date().toISOString();
+
+          records.forEach((record, index) => {
+            const job = jobs.find(item => String(item.id) === String(record.jobCardId));
+            if (!job) throw new Error("The linked Job Card for " + (record.jobCardNumber || "a component row") + " could not be found.");
+            if (job.status === "completed" || job.status === "cancelled") throw new Error("A completed or cancelled Job Card cannot receive a new production dispatch.");
+            const requestedPieces = Number(record.sentPieces);
+            const process = String(record.process || "").trim().toLowerCase();
+            const designStageWorks = allWorks.filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && String(item.process || "").trim().toLowerCase() === process);
+            if (designStageWorks.some(item => String(item.vendorId) !== String(record.vendorId))) throw new Error("All components of this design must stay with the same vendor for the selected work stage.");
+            const componentWorks = allWorks.filter(item => item && !item.cancelled && !item.isRework && String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
+            const orderedWorks = [...componentWorks].sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+            const processGroups = [];
+            orderedWorks.forEach(item => {
+              const key = String(item.process || "").trim().toLowerCase();
+              if (!processGroups.length || processGroups[processGroups.length - 1].key !== key) processGroups.push({key,works:[]});
+              processGroups[processGroups.length - 1].works.push(item);
+            });
+            const sentForCurrent = componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === process).reduce((sum,item) => sum + Number(item.sentPieces || 0),0);
+            const acceptedInProcess = key => componentWorks.filter(item => String(item.process || "").trim().toLowerCase() === key).reduce((sum,item) => sum + (item.receipts || []).reduce((total,receipt) => {
+              if (receipt.qualityStatus === "Approved") return total + Number(receipt.acceptedPieces || 0);
+              if (receipt.qualityStatus === "Needs rework") return total + Number(receipt.acceptedPieces || 0) + Number(receipt.reworkAcceptedPieces || 0);
+              return total;
+            },0),0);
+            let stageAvailable;
+            if (!processGroups.length || (processGroups.length === 1 && processGroups[0].key === process)) {
+              stageAvailable = Math.max(0,Number(job.plannedPieces || 0) - sentForCurrent);
+            } else if (processGroups[processGroups.length - 1].key === process) {
+              stageAvailable = Math.max(0,acceptedInProcess(processGroups[processGroups.length - 2].key) - sentForCurrent);
+            } else {
+              if (processGroups.some(group => group.key === process)) throw new Error("This component has already moved beyond the selected process. Use the linked rework action for earlier-stage corrections.");
+              stageAvailable = Math.max(0,acceptedInProcess(processGroups[processGroups.length - 1].key) - sentForCurrent);
+            }
+            if (requestedPieces > stageAvailable) throw new Error("Dispatch for " + (record.jobCardNumber || "a Job Card") + " · " + (record.componentName || "component") + " exceeds the available quantity. Available: " + stageAvailable + " PCS.");
+
+            const movement = movements[index];
+            const consumes = Boolean(movement && movement.movementType === "consumption");
+            if (movement && String(movement.sourceId) !== String(record.id)) throw new Error("A stock movement is linked to the wrong component row.");
+            if (consumes) {
+              const cut = Number(record.cut);
+              if (!Number.isFinite(cut) || cut < 0) throw new Error("The initial material dispatch must have a valid component CUT.");
+              const material = materials.find(item => String(item.id) === String(movement.materialId));
+              if (!material) throw new Error("The selected material could not be found in the stock register.");
+              const materialMoves = (values.stockMovements || []).filter(item => String(item.materialId) === String(movement.materialId));
+              const recordedPurchaseIds = new Set(materialMoves.filter(item => item.sourceType === "purchase").map(item => String(item.sourceId)));
+              const legacyPurchases = purchases.filter(item => String(item.materialId) === String(movement.materialId) && !recordedPurchaseIds.has(String(item.id)));
+              const opening = Number(material.openingQuantity) || 0;
+              const ledgerBalance = materialMoves.reduce((sum,item) => sum + Number(item.quantityMetres || 0),0);
+              const legacyBalance = legacyPurchases.reduce((sum,item) => sum + Number(item.totalMaterialMetres ?? (Number(item.quantity || 0) * Number(item.cutPerPiece || 0))),0);
+              const alreadyRequested = pendingMaterialUse.get(String(movement.materialId)) || 0;
+              const required = Number((requestedPieces * cut).toFixed(3));
+              const available = opening + ledgerBalance + legacyBalance - alreadyRequested;
+              if (available + 0.0001 < required) throw new Error("Insufficient " + (material.materialName || "material") + " stock for this challan. Required: " + required + "; available after other rows: " + Math.max(0,available).toFixed(3) + ".");
+              pendingMaterialUse.set(String(movement.materialId),alreadyRequested + required);
+
+              const componentRows = allAllocations.filter(item => String(item.jobCardId) === String(record.jobCardId) && Number(item.componentIndex) === Number(record.componentIndex));
+              if (componentRows.some(item => String(item.materialId) !== String(movement.materialId))) throw new Error("Every purchase allocated to this component must match the material being consumed.");
+              let remainingPieces = requestedPieces;
+              const allocationConsumption = [];
+              componentRows.sort((a,b) => (a.purchaseDate || "").localeCompare(b.purchaseDate || "") || (a.createdAt || "").localeCompare(b.createdAt || ""));
+              for (const row of componentRows) {
+                if (remainingPieces <= 0) break;
+                const availablePieces = Math.max(0,Number(row.allocatedQuantity || 0) - Number(row.consumedQuantity || 0));
+                const takePieces = Math.min(availablePieces,remainingPieces);
+                if (takePieces > 0) {
+                  const takeMetres = Number((takePieces * cut).toFixed(3));
+                  row.consumedMetres = Number((Number(row.consumedMetres || 0) + takeMetres).toFixed(3));
+                  row.consumedQuantity = Number((Number(row.consumedQuantity || 0) + takePieces).toFixed(3));
+                  row.updatedAt = stamp;
+                  allocationConsumption.push({allocationId:row.id,consumedMetres:takeMetres,consumedQuantity:takePieces});
+                  remainingPieces -= takePieces;
+                }
+              }
+              if (remainingPieces > 0) throw new Error(componentRows.length ? "The challan exceeds the remaining allocated purchase PCS for " + (record.jobCardNumber || "this Job Card") + ". Allocate more purchased pieces first." : "Allocate a recorded purchase to " + (record.jobCardNumber || "this Job Card") + " before dispatching material.");
+              if (allocationConsumption.length) record.allocationConsumption = allocationConsumption;
+            }
+            allWorks.push(record);
+            if (movement) allMovements.push(movement);
+          });
+
+          allAllocations.forEach(item => {
+            if (records.some(record => Array.isArray(record.allocationConsumption) && record.allocationConsumption.some(entry => entry.allocationId === item.id))) allocationStore.put(item);
+          });
+          logs.add({id:"activity-" + Date.now() + "-challan-" + Math.random().toString(36).slice(2,9),action:"created",section:"challans",recordId:String(first.challanId),recordLabel:String(first.erpReference),timestamp:stamp,notes:"Physical challan " + String(first.challanNumber) + " · " + String(first.process) + " · " + String(first.vendorName || "")});
+          records.forEach((record,index) => {
+            works.add(record);
+            const movement = movements[index];
+            if (movement) stock.add(movement);
+            logs.add({id:"activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9),action:"created",section:"workOrders",recordId:String(record.id),recordLabel:String(record.jobCardNumber || record.challanNumber || record.id),timestamp:stamp});
+            if (movement) logs.add({id:"activity-" + Date.now() + "-stock-" + Math.random().toString(36).slice(2,9),action:"created",section:"stockMovements",recordId:String(movement.id),recordLabel:String(movement.materialName || movement.id),timestamp:stamp});
+          });
+        } catch (error) { fail(error); }
+      };
+      Object.entries(requests).forEach(([key,request]) => {
+        request.onsuccess = () => { values[key] = request.result; finish(); };
+        request.onerror = () => fail(request.error || new Error("Could not verify every challan component, stock balance and purchase allocation."));
+      });
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(records);
+        maybeCreateAutomaticBackup().catch(error => console.warn("Automatic backup failed:",error));
+      };
+      tx.onerror = () => { if (settled) return; settled = true; reject(failure || tx.error || new Error("The complete challan could not be saved.")); };
+      tx.onabort = () => { if (settled) return; settled = true; reject(failure || tx.error || new Error("The complete challan was cancelled; no component rows were saved.")); };
+    });
+  }
+
+  async function cancelWorkOrdersWithStock(workOrderIds, reason) {
+    if (!Array.isArray(workOrderIds) || !workOrderIds.length || !String(reason || "").trim()) throw new Error("Select a challan and enter a cancellation reason.");
+    const ids = [...new Set(workOrderIds.map(String))];
+    if (ids.length !== workOrderIds.length) throw new Error("The challan contains duplicate component references.");
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["workOrders","stockMovements","purchaseAllocations","activityLog"],"readwrite");
+      const works=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),allocations=tx.objectStore("purchaseAllocations"),logs=tx.objectStore("activityLog");
+      let failure=null,settled=false;
+      const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
+      const requests={allWorks:works.getAll(),allMovements:movements.getAll(),allAllocations:allocations.getAll()};
+      const values={};let pending=Object.keys(requests).length;
+      const finish=()=>{
+        if(--pending!==0||failure)return;
+        try{
+          const selected=ids.map(id=>(values.allWorks||[]).find(item=>String(item.id)===id));
+          if(selected.some(item=>!item))throw new Error("One of the challan component records could not be found.");
+          if(selected.some(item=>item.cancelled||item.isRework||(item.receipts||[]).length))throw new Error("A challan with a return, rework record or previous cancellation cannot be cancelled as a whole.");
+          const challanId=String(selected[0].challanId||"");
+          if(!challanId||selected.some(item=>String(item.challanId||"")!==challanId))throw new Error("Select component rows from one consolidated challan only.");
+          const completeGroup=(values.allWorks||[]).filter(item=>!item.isRework&&String(item.challanId||"")===challanId);
+          if(completeGroup.length!==selected.length||completeGroup.some(item=>!ids.includes(String(item.id))))throw new Error("Every component row in the physical challan must be selected. No partial challan cancellation was made.");
+          if(selected.some(item=>String(item.erpReference||"")!==String(selected[0].erpReference||"")||String(item.challanNumber||"")!==String(selected[0].challanNumber||"")||String(item.vendorId||"")!==String(selected[0].vendorId||"")||String(item.process||"")!==String(selected[0].process||"")))throw new Error("The shared challan details are inconsistent. Review the records before cancelling.");
+          const allocationTotals=new Map(),reversals=[],now=new Date().toISOString();
+          selected.forEach(record=>{
+            (record.allocationConsumption||[]).forEach(item=>{
+              const current=allocationTotals.get(String(item.allocationId))||{metres:0,quantity:0};
+              current.metres+=Number(item.consumedMetres||0);current.quantity+=Number(item.consumedQuantity||0);
+              allocationTotals.set(String(item.allocationId),current);
+            });
+            const movementId="consumption-"+record.id;
+            const original=(values.allMovements||[]).find(item=>String(item.id)===movementId);
+            const componentHistory=(values.allWorks||[]).filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===String(record.jobCardId)&&Number(item.componentIndex)===Number(record.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+            const isInitialProcess=componentHistory.length>0&&String(componentHistory[0].process||"").trim().toLowerCase()===String(record.process||"").trim().toLowerCase();
+            if(!original&&isInitialProcess)throw new Error("The original material deduction for the initial dispatch of "+(record.jobCardNumber||record.id)+" · "+(record.componentName||"component")+" is missing. Nothing was cancelled.");
+            if(original&&original.reversedAt)throw new Error("The original material deduction for "+(record.challanNumber||record.id)+" was already reversed. Review stock history before cancelling.");
+            if(original)reversals.push({record,original});
+          });
+          for(const [allocationId,total] of allocationTotals){
+            const allocation=(values.allAllocations||[]).find(item=>String(item.id)===allocationId);
+            if(!allocation)throw new Error("A purchase allocation linked to this challan is missing. Nothing was cancelled.");
+            if(Number(allocation.consumedQuantity||0)+0.0001<total.quantity||Number(allocation.consumedMetres||0)+0.0001<total.metres)throw new Error("The purchase allocation no longer matches this challan's recorded consumption. Nothing was cancelled.");
+            allocation.consumedMetres=Math.max(0,Number((Number(allocation.consumedMetres||0)-total.metres).toFixed(3)));
+            allocation.consumedQuantity=Math.max(0,Number((Number(allocation.consumedQuantity||0)-total.quantity).toFixed(3)));
+            allocation.updatedAt=now;allocations.put(allocation);
+          }
+          reversals.forEach(({record,original})=>{
+            movements.add({id:"reversal-consumption-"+record.id,movementType:"adjustment",materialId:original.materialId,materialName:original.materialName,quantityMetres:Math.abs(Number(original.quantityMetres||0)),sourceId:record.id,sourceType:"workOrderCancellation",movementDate:now.slice(0,10),notes:"Reversal of cancelled dispatch "+(record.challanNumber||record.id)+" · "+String(reason).trim(),createdAt:now,updatedAt:now});
+            original.reversedAt=now;movements.put(original);
+          });
+          selected.forEach(record=>{
+            record.cancelled=true;record.cancelReason=String(reason).trim();record.cancelledAt=now;record.updatedAt=now;works.put(record);
+            logs.add({id:"activity-"+Date.now()+"-cancel-"+Math.random().toString(36).slice(2,9),action:"cancelled",section:"workOrders",recordId:String(record.id),recordLabel:String(record.erpReference||record.challanNumber||record.id),timestamp:now,notes:String(reason).trim()});
+          });
+          logs.add({id:"activity-"+Date.now()+"-challan-cancel-"+Math.random().toString(36).slice(2,9),action:"cancelled",section:"challans",recordId:String(selected[0].challanId||selected[0].id),recordLabel:String(selected[0].erpReference||selected[0].challanNumber||selected[0].id),timestamp:now,notes:String(reason).trim()});
+        }catch(error){fail(error);}
+      };
+      Object.entries(requests).forEach(([key,request])=>{request.onsuccess=()=>{values[key]=request.result;finish();};request.onerror=()=>fail(request.error||new Error("Could not verify all challan stock and allocation records."));});
+      tx.oncomplete=()=>{if(settled)return;settled=true;resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("The challan could not be cancelled safely."));};
+      tx.onabort=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Challan cancellation was cancelled; no rows were changed."));};
+    });
+  }
+
   async function addWorkOrderWithStock(record, movement, newAllocations) {
     if (!record || !record.id) throw new Error("A dispatch must have a unique ID.");
     const db = await openDatabase();
@@ -1301,10 +1651,26 @@
       const jobs = tx.objectStore("jobCards"), works = tx.objectStore("workOrders");
       const purchases = tx.objectStore("purchases"), allocationStore = tx.objectStore("purchaseAllocations");
       const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
-      let pending = 2, purchaseRows = [], allocationRows = [];
+      let pending = 3, purchaseRows = [], allocationRows = [], existingWorkRows = [];
       const fail = message => { try { tx.abort(); } catch (_) {} reject(new Error(message)); };
       const finish = () => {
         pending--; if (pending) return;
+        const physicalNumber = String(workOrder.challanNumber || "").trim().toLowerCase();
+        const stage = String(workOrder.process || "").trim().toLowerCase();
+        const vendorId = String(workOrder.vendorId || "");
+        const dispatchDate = String(workOrder.dispatchDate || "");
+        const date = new Date(dispatchDate + "T00:00:00");
+        const parts = dispatchDate.split("-").map(Number);
+        if (!physicalNumber || !stage || !vendorId || dispatchDate.length !== 10 || dispatchDate[4] !== "-" || dispatchDate[7] !== "-" || !Number.isFinite(date.getTime()) || date.getFullYear() !== parts[0] || date.getMonth() + 1 !== parts[1] || date.getDate() !== parts[2]) { fail("The first challan needs a physical number, vendor, work stage and valid dispatch date."); return; }
+        const financialYear = date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
+        if (workOrder.financialYearStart !== undefined && Number(workOrder.financialYearStart) !== financialYear) { fail("The first challan financial year must match its dispatch date."); return; }
+        const duplicateNumber = existingWorkRows.some(item => {
+          if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== physicalNumber || String(item.process || "").trim().toLowerCase() !== stage || String(item.vendorId || "") === vendorId) return false;
+          const otherDate = new Date(String(item.dispatchDate || "").slice(0, 10) + "T00:00:00");
+          const otherFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(otherDate.getTime()) ? (otherDate.getMonth() >= 3 ? otherDate.getFullYear() : otherDate.getFullYear() - 1) : -1;
+          return otherFy === financialYear;
+        });
+        if (duplicateNumber) { fail("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."); return; }
         const totals = new Map();
         for (const a of rows) {
           if (!a.id || !a.purchaseId || !Number.isSafeInteger(Number(a.allocatedQuantity)) || Number(a.allocatedQuantity) < 1) { fail("Each allocation needs a valid purchase and positive whole-piece quantity."); return; }
@@ -1348,9 +1714,9 @@
         logs.add({id:"activity-"+Date.now()+"-firstchallan",action:"created",section:"workOrders",recordId:String(workOrder.id),recordLabel:String(workOrder.challanNumber),timestamp:stamp});
         rows.forEach(a=>logs.add({id:"activity-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),action:"allocated",section:"purchaseAllocations",recordId:String(a.id),recordLabel:String(a.purchaseId),timestamp:stamp,notes:"Allocated "+a.allocatedQuantity+" purchase pieces to "+jobCard.jobCardNumber+"."}));
       };
-      const pReq=purchases.getAll(),aReq=allocationStore.getAll();
-      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{allocationRows=aReq.result||[];finish();};
-      pReq.onerror=()=>fail("Could not read purchase records.");aReq.onerror=()=>fail("Could not read existing allocations.");
+      const pReq=purchases.getAll(),aReq=allocationStore.getAll(),wReq=works.getAll();
+      pReq.onsuccess=()=>{purchaseRows=pReq.result||[];finish();};aReq.onsuccess=()=>{allocationRows=aReq.result||[];finish();};wReq.onsuccess=()=>{existingWorkRows=wReq.result||[];finish();};
+      pReq.onerror=()=>fail("Could not read purchase records.");aReq.onerror=()=>fail("Could not read existing allocations.");wReq.onerror=()=>fail("Could not check existing challan numbers.");
       tx.oncomplete=()=>{resolve({jobCard,workOrder,allocations:rows});maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
       tx.onerror=()=>reject(tx.error||new Error("The Job Card and first challan could not be saved."));
       tx.onabort=()=>reject(tx.error||new Error("The Job Card and first challan were cancelled."));
@@ -1373,8 +1739,25 @@
       const fail=msg=>{if(failed)return;failed=true;try{tx.abort();}catch(_){}reject(new Error(msg));};
       const finish=()=>{if(--pending!==0||failed)return;
         if(existingJobs.some(j=>String(j.jobCardNumber||"").trim().toLowerCase()===String(jobCard.jobCardNumber||"").trim().toLowerCase())){fail("That Job Card number is already in use.");return;}
-        const challans=new Set(existingWorks.map(w=>String(w.challanNumber||"").trim().toLowerCase()));
-        for(const work of works){const key=String(work.challanNumber||"").trim().toLowerCase();if(!key||challans.has(key)){fail("A challan number is missing or already in use.");return;}challans.add(key);if(work.jobCardId!==jobCard.id){fail("An initial dispatch is linked to the wrong Job Card.");return;}}
+        for(const work of works){
+          const key=String(work.challanNumber||"").trim().toLowerCase();
+          const process=String(work.process||"").trim().toLowerCase();
+          const vendorId=String(work.vendorId||"");
+          const dispatchDate=String(work.dispatchDate||"");
+          const parsedDate=new Date(dispatchDate+"T00:00:00");
+          const dateParts=dispatchDate.split("-").map(Number);if(!key||!process||!vendorId||dispatchDate.length!==10||dispatchDate[4]!=="-"||dispatchDate[7]!=="-"||!Number.isFinite(parsedDate.getTime())||parsedDate.getFullYear()!==dateParts[0]||parsedDate.getMonth()+1!==dateParts[1]||parsedDate.getDate()!==dateParts[2]){fail("Every initial dispatch needs a physical challan number, registered vendor, work stage and valid dispatch date.");return;}
+          const expectedFy=parsedDate.getMonth()>=3?parsedDate.getFullYear():parsedDate.getFullYear()-1;
+          if(work.financialYearStart!==undefined&&Number(work.financialYearStart)!==expectedFy){fail("An initial challan financial year must match its dispatch date.");return;}
+          const fy=expectedFy;
+          const duplicate=[...existingWorks,...works.filter(item=>item!==work)].some(item=>{
+            if(item.cancelled||item.isRework||String(item.challanNumber||"").trim().toLowerCase()!==key||String(item.process||"").trim().toLowerCase()!==process||String(item.vendorId||"")===vendorId)return false;
+            const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
+            return otherFy===fy;
+          });
+          if(duplicate){fail("That physical challan number is already recorded for a different vendor at this work stage in the same financial year.");return;}
+          if(work.jobCardId!==jobCard.id){fail("An initial dispatch is linked to the wrong Job Card.");return;}
+        }
         const byPurchase=new Map();
         for(const a of rows){if(!a.id||!a.purchaseId||a.jobCardId!==jobCard.id||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){fail("Every material allocation must have one purchase and a positive whole-piece quantity.");return;}if(byPurchase.has(a.purchaseId)){fail("Only one allocation row per purchase is allowed for this Job Card.");return;}byPurchase.set(a.purchaseId,a);}
         for(const [purchaseId,a] of byPurchase){const purchase=purchaseRows.find(p=>p.id===purchaseId);if(!purchase||String(purchase.materialId)!==String(a.materialId)){fail("A selected purchase does not match the component material.");return;}const used=existingAllocations.filter(x=>x.purchaseId===purchaseId).reduce((s,x)=>s+Number(x.allocatedQuantity||0),0);if(used+Number(a.allocatedQuantity)>Number(purchase.quantity||0)){fail("The allocation exceeds available pieces in "+(purchase.materialName||"the selected purchase")+".");return;}}
@@ -1472,6 +1855,200 @@
       tx.oncomplete=()=>{resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};tx.onerror=()=>reject(tx.error||new Error("Could not update purchase allocations."));tx.onabort=()=>reject(tx.error||new Error("Allocation update was cancelled."));
     });
   }
+  async function updateChallanQuantities(challanId, quantities) {
+    if (!challanId || !quantities || typeof quantities !== "object" || Array.isArray(quantities)) throw new Error("A valid challan and design quantities are required.");
+    const requested=new Map(Object.entries(quantities).map(([id,value])=>[String(id),Number(value)]));
+    if(!requested.size||[...requested.values()].some(value=>!Number.isSafeInteger(value)||value<1))throw new Error("Enter a positive whole-piece quantity for every design.");
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const names=["workOrders","stockMovements","purchaseAllocations","materials","purchases","jobCards","activityLog"];
+      const tx=db.transaction(names,"readwrite"),works=tx.objectStore("workOrders"),movements=tx.objectStore("stockMovements"),allocations=tx.objectStore("purchaseAllocations"),logs=tx.objectStore("activityLog");
+      let failure=null,settled=false;
+      const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
+      const requests={allWorks:works.getAll(),allMovements:movements.getAll(),allAllocations:allocations.getAll(),materials:tx.objectStore("materials").getAll(),purchases:tx.objectStore("purchases").getAll(),jobs:tx.objectStore("jobCards").getAll()};
+      const values={};let pending=Object.keys(requests).length;
+      const finish=()=>{
+        if(--pending!==0||failure)return;
+        try{
+          const all=values.allWorks||[],group=all.filter(item=>!item.isRework&&String(item.challanId||"")===String(challanId));
+          if(!group.length)throw new Error("This challan could not be found.");
+          if(group.some(item=>item.cancelled))throw new Error("A cancelled component row exists in this challan; quantities cannot be edited.");
+          const byJob=new Map();group.forEach(row=>{const id=String(row.jobCardId);if(!byJob.has(id))byJob.set(id,[]);byJob.get(id).push(row);});
+          if(byJob.size!==requested.size||[...byJob.keys()].some(id=>!requested.has(id)))throw new Error("Enter one quantity for every design in this challan; no design can be skipped.");
+          const jobs=values.jobs||[],stockRows=values.allMovements||[],allocationRows=values.allAllocations||[],materials=values.materials||[],purchases=values.purchases||[];
+          const stamp=new Date().toISOString(),changed=[],pendingMaterialUse=new Map();
+          byJob.forEach((rows,jobId)=>{
+            const job=jobs.find(item=>String(item.id)===jobId);if(!job)throw new Error("A linked Job Card could not be found.");
+            const next=requested.get(jobId),oldValues=new Set(rows.map(row=>Number(row.sentPieces||0)));
+            if(oldValues.size!==1)throw new Error("Saved component quantities for "+(job.jobCardNumber||"a design")+" do not match; review the records before editing.");
+            const previous=[...oldValues][0];
+            if(rows.length!==(job.components||[]).length||job.components.some((component,index)=>!rows.some(row=>Number(row.componentIndex)===index)))throw new Error("Every component of "+(job.jobCardNumber||"this design")+" must be present before its shared quantity can be changed.");
+            if(next>Number(job.plannedPieces||0))throw new Error("Quantity cannot exceed the Job Card planned PCS for "+(job.jobCardNumber||"this design")+".");
+            rows.forEach(row=>{
+              const received=(row.receipts||[]).reduce((sum,receipt)=>sum+Number(receipt.receivedPieces||0),0);
+              if(next<received)throw new Error("Quantity for "+(job.jobCardNumber||"this design")+" cannot be lower than its "+received+" already received PCS.");
+              if(next<previous&&((row.receipts||[]).some(receipt=>receipt.reworkDispatchId)||all.some(other=>other.isRework&&String(other.parentWorkOrderId)===String(row.id))))throw new Error("Quantity cannot be reduced while linked rework exists for "+(job.jobCardNumber||"this design")+".");
+              const componentWorks=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const processGroups=[];
+              componentWorks.forEach(item=>{const key=String(item.process||"").trim().toLowerCase();if(!processGroups.length||processGroups[processGroups.length-1].key!==key)processGroups.push({key,works:[]});processGroups[processGroups.length-1].works.push(item);});
+              const currentGroupIndex=processGroups.findIndex(item=>item.key===String(row.process||"").trim().toLowerCase()&&item.works.some(work=>String(work.challanId||"")===String(challanId)));
+              const nextGroup=currentGroupIndex>=0?processGroups[currentGroupIndex+1]:null;
+              if(nextGroup){
+                const acceptedAtCurrent=processGroups[currentGroupIndex].works.reduce((sum,work)=>sum+(work.receipts||[]).reduce((total,receipt)=>total+(receipt.qualityStatus==="Approved"||receipt.qualityStatus==="Needs rework"?Number(receipt.acceptedPieces||0)+Number(receipt.reworkAcceptedPieces||0):0),0),0);
+                const sentForward=nextGroup.works.reduce((sum,work)=>sum+Number(work.sentPieces||0),0);
+                if(acceptedAtCurrent<sentForward)throw new Error("The quantity cannot be changed because "+sentForward+" PCS have already been dispatched to the next process, but only "+acceptedAtCurrent+" PCS have been accepted at this stage for "+(job.jobCardNumber||"this design")+". Correct the downstream dispatch first.");
+              }
+            });
+            if(next===previous)return;
+            const added=next-previous;
+            if(added>0){
+              const row=rows[0],componentIndex=Number(row.componentIndex),process=String(row.process||"").trim().toLowerCase();
+              const componentWorks=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===componentIndex);
+              const ordered=[...componentWorks].sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const processGroups=[];
+              ordered.forEach(item=>{const key=String(item.process||"").trim().toLowerCase();if(!processGroups.length||processGroups[processGroups.length-1].key!==key)processGroups.push({key,works:[]});processGroups[processGroups.length-1].works.push(item);});
+              const acceptedInProcess=key=>componentWorks.filter(item=>String(item.process||"").trim().toLowerCase()===key).reduce((sum,item)=>sum+(item.receipts||[]).reduce((total,receipt)=>total+(receipt.qualityStatus==="Approved"?Number(receipt.acceptedPieces||0):receipt.qualityStatus==="Needs rework"?Number(receipt.acceptedPieces||0)+Number(receipt.reworkAcceptedPieces||0):0),0),0);
+              let stageBase=Number(job.plannedPieces||0);
+              if(processGroups.length>1){
+                if(processGroups[processGroups.length-1].key===process)stageBase=acceptedInProcess(processGroups[processGroups.length-2].key);
+                else if(processGroups.some(item=>item.key===process))throw new Error("This component has already moved beyond the selected process; quantity cannot be increased at an earlier stage.");
+                else stageBase=acceptedInProcess(processGroups[processGroups.length-1].key);
+              }
+              const otherSent=componentWorks.filter(item=>String(item.challanId||"")!==String(challanId)&&String(item.process||"").trim().toLowerCase()===process).reduce((sum,item)=>sum+Number(item.sentPieces||0),0);
+              if(next>Math.max(0,stageBase-otherSent))throw new Error("The increased quantity exceeds the available PCS for "+(job.jobCardNumber||"this design")+" at this work stage. Available after other dispatches: "+Math.max(0,stageBase-otherSent)+".");
+            }
+            rows.forEach(row=>{
+              const original=stockRows.find(move=>String(move.id)==="consumption-"+String(row.id));
+              const componentHistory=all.filter(item=>!item.cancelled&&!item.isRework&&String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex)).sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||""));
+              const isInitialProcess=componentHistory.length>0&&String(componentHistory[0].process||"").trim().toLowerCase()===String(row.process||"").trim().toLowerCase();
+              if(!original&&isInitialProcess)throw new Error("The original material deduction is missing for the initial dispatch of "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+". Repair the stock history before changing its quantity.");
+              if(original){
+                if(original.reversedAt)throw new Error("The original material stock movement is reversed; quantity cannot be changed.");
+                const cut=Number(row.cut);if(!Number.isFinite(cut)||cut<=0)throw new Error("The original material CUT is missing for "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+".");
+                const oldMetres=Math.abs(Number(original.quantityMetres||0)),newMetres=Number((next*cut).toFixed(3)),delta=Number((newMetres-oldMetres).toFixed(3));
+                const componentAllocations=allocationRows.filter(item=>String(item.jobCardId)===jobId&&Number(item.componentIndex)===Number(row.componentIndex));
+                if(componentAllocations.some(item=>String(item.materialId)!==String(original.materialId)))throw new Error("A purchase allocation uses a different material from the original dispatch.");
+                const consumption=[...(row.allocationConsumption||[])];
+                if(delta>0.0001){
+                  const material=materials.find(item=>String(item.id)===String(original.materialId));if(!material)throw new Error("The original material is missing from the stock register.");
+                  const materialMoves=stockRows.filter(item=>String(item.materialId)===String(original.materialId));
+                  const purchaseIds=new Set(materialMoves.filter(item=>item.sourceType==="purchase").map(item=>String(item.sourceId)));
+                  const legacy=purchases.filter(item=>String(item.materialId)===String(original.materialId)&&!purchaseIds.has(String(item.id)));
+                  const used=pendingMaterialUse.get(String(original.materialId))||0;
+                  const balance=(Number(material.openingQuantity)||0)+materialMoves.reduce((sum,item)=>sum+Number(item.quantityMetres||0),0)+legacy.reduce((sum,item)=>sum+Number(item.totalMaterialMetres??(Number(item.quantity||0)*Number(item.cutPerPiece||0))),0)-used;
+                  if(balance+0.0001<delta)throw new Error("Insufficient "+(material.materialName||"material")+" stock. Additional material required: "+delta+" m; available: "+Math.max(0,balance).toFixed(3)+" m.");
+                  pendingMaterialUse.set(String(original.materialId),used+delta);
+                  let piecesLeft=added;
+                  const sorted=[...componentAllocations].sort((a,b)=>(a.purchaseDate||"").localeCompare(b.purchaseDate||"")||(a.createdAt||"").localeCompare(b.createdAt||""));
+                  for(const allocation of sorted){
+                    if(piecesLeft<=0)break;
+                    const available=Math.max(0,Number(allocation.allocatedQuantity||0)-Number(allocation.consumedQuantity||0)),take=Math.min(available,piecesLeft);
+                    if(take>0){
+                      const metres=Number((take*cut).toFixed(3));
+                      allocation.consumedQuantity=Number((Number(allocation.consumedQuantity||0)+take).toFixed(3));
+                      allocation.consumedMetres=Number((Number(allocation.consumedMetres||0)+metres).toFixed(3));allocation.updatedAt=stamp;allocations.put(allocation);
+                      consumption.push({allocationId:allocation.id,consumedQuantity:take,consumedMetres:metres});piecesLeft-=take;
+                    }
+                  }
+                  if(piecesLeft>0)throw new Error("The increased quantity exceeds the remaining purchase allocation for "+(job.jobCardNumber||"this design")+" · "+(row.componentName||"component")+". Allocate more purchased PCS first.");
+                }else if(delta< -0.0001){
+                  let piecesLeft=previous-next;
+                  for(let index=consumption.length-1;index>=0&&piecesLeft>0;index--){
+                    const entry=consumption[index],allocation=componentAllocations.find(item=>String(item.id)===String(entry.allocationId));
+                    if(!allocation)throw new Error("A consumed purchase allocation is missing; no quantity changes were saved.");
+                    const take=Math.min(Number(entry.consumedQuantity||0),piecesLeft);if(take<=0)continue;
+                    const metres=Number((take*cut).toFixed(3));
+                    if(Number(allocation.consumedQuantity||0)+0.0001<take||Number(allocation.consumedMetres||0)+0.0001<metres)throw new Error("Purchase allocation consumption no longer matches this dispatch; no quantity changes were saved.");
+                    allocation.consumedQuantity=Number(Math.max(0,Number(allocation.consumedQuantity||0)-take).toFixed(3));
+                    allocation.consumedMetres=Number(Math.max(0,Number(allocation.consumedMetres||0)-metres).toFixed(3));allocation.updatedAt=stamp;allocations.put(allocation);
+                    entry.consumedQuantity=Number((Number(entry.consumedQuantity||0)-take).toFixed(3));entry.consumedMetres=Number((Number(entry.consumedMetres||0)-metres).toFixed(3));piecesLeft-=take;
+                  }
+                  if(piecesLeft>0)throw new Error("The purchase allocation history is incomplete; no quantity changes were saved.");
+                }
+                row.allocationConsumption=consumption.filter(entry=>Number(entry.consumedQuantity||0)>0);
+                original.quantityMetres=Number((-newMetres).toFixed(3));original.updatedAt=stamp;movements.put(original);
+              }
+              row.sentPieces=next;row.updatedAt=stamp;works.put(row);
+            });
+            changed.push({jobCardNumber:job.jobCardNumber||jobId,from:previous,to:next});
+          });
+          if(!changed.length)throw new Error("No design quantities were changed.");
+          const first=group[0];
+          logs.add({id:"activity-"+Date.now()+"-challan-qty-"+Math.random().toString(36).slice(2,9),action:"updated",section:"challans",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:stamp,notes:"Shared challan quantities updated: "+changed.map(item=>item.jobCardNumber+" "+item.from+" → "+item.to+" PCS").join("; ")+". Material stock and purchase allocations were adjusted where the original dispatch consumed stock."});
+        }catch(error){fail(error);}
+      };
+      Object.entries(requests).forEach(([key,request])=>{request.onsuccess=()=>{values[key]=request.result;finish();};request.onerror=()=>fail(request.error||new Error("Could not verify challan quantities, receipts, stock and allocations."));});
+      tx.oncomplete=()=>{if(settled)return;settled=true;resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup failed:",error));};
+      tx.onerror=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Challan quantities could not be updated safely."));};
+      tx.onabort=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Quantity correction was cancelled; no component rows were changed."));};
+    });
+  }
+
+  async function updateChallanDetails(challanId, changes) {
+    if (!challanId || !changes || typeof changes !== "object") throw new Error("A valid challan and its corrected details are required.");
+    const nextDate=String(changes.dispatchDate||"").trim();
+    const nextNumber=String(changes.challanNumber||"").trim();
+    const nextVendorId=String(changes.vendorId||"").trim();
+    const nextNotes=String(changes.notes||"").trim();
+    if (nextDate.length!==10 || nextDate[4]!=="-" || nextDate[7]!=="-" || !nextDate.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9") || !nextDate.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9") || !nextDate.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9") || !nextNumber || nextNumber.length>50 || !nextVendorId || nextNotes.length>1000) throw new Error("Enter a valid date, physical challan number, registered vendor and notes (maximum 1,000 characters).");
+    const dateObject=new Date(nextDate+"T00:00:00");
+    const dateParts=nextDate.split("-").map(Number);
+    if (!Number.isFinite(dateObject.getTime()) || dateObject.getFullYear()<1000 || dateObject.getFullYear()!==dateParts[0] || dateObject.getMonth()+1!==dateParts[1] || dateObject.getDate()!==dateParts[2]) throw new Error("The challan date is invalid.");
+    const fyStart=dateObject.getMonth()>=3?dateObject.getFullYear():dateObject.getFullYear()-1;
+    const db=await openDatabase();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(["workOrders","vendors","activityLog"],"readwrite");
+      const works=tx.objectStore("workOrders"),vendors=tx.objectStore("vendors"),logs=tx.objectStore("activityLog");
+      let failure=null,settled=false;
+      const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
+      const requests={allWorks:works.getAll(),allVendors:vendors.getAll()};
+      const values={};let pending=Object.keys(requests).length;
+      const finish=()=>{
+        if(--pending!==0||failure)return;
+        try{
+          const all=values.allWorks||[];
+          const group=all.filter(item=>!item.isRework&&String(item.challanId||"")===String(challanId));
+          if(!group.length)throw new Error("This challan could not be found.");
+          if(group.some(item=>item.cancelled))throw new Error("A cancelled component row exists in this challan. No shared edit was applied; review its cancellation history first.");
+          const first=group[0];
+          if(group.some(item=>String(item.erpReference||"")!==String(first.erpReference||"")||String(item.challanNumber||"")!==String(first.challanNumber||"")||String(item.vendorId||"")!==String(first.vendorId||"")||String(item.process||"")!==String(first.process||"")||String(item.dispatchDate||"")!==String(first.dispatchDate||""))) throw new Error("The saved component rows do not agree on their shared challan details. No changes were made; please review the records.");
+          const vendor=(values.allVendors||[]).find(item=>String(item.id)===nextVendorId);
+          if(!vendor)throw new Error("The selected vendor is no longer in the Vendor Register.");
+          if(vendor.active===false&&nextVendorId!==String(first.vendorId||""))throw new Error("A new vendor assignment must use an active vendor. Reactivate this vendor in the Vendor Register first.");
+          const hasReturns=group.some(item=>(item.receipts||[]).length>0);
+          if(hasReturns&&nextVendorId!==String(first.vendorId||""))throw new Error("The vendor cannot be changed after any component in this challan has a return.");
+          const processKey=String(first.process||"").trim().toLowerCase();
+          const duplicate=all.some(item=>{
+            if(item.cancelled||item.isRework||group.some(row=>String(row.id)===String(item.id)))return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey||String(item.vendorId||"")===nextVendorId)return false;
+            const existingDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const existingFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(existingDate.getTime())?(existingDate.getMonth()>=3?existingDate.getFullYear():existingDate.getFullYear()-1):-1;
+            return existingFy===fyStart;
+          });
+          if(duplicate)throw new Error("That physical challan number is already used for this work stage in the same financial year.");
+          if(nextVendorId!==String(first.vendorId||"")){
+            const jobIds=new Set(group.map(item=>String(item.jobCardId)));
+            const conflict=all.find(item=>!item.cancelled&&!item.isRework&&!group.some(row=>String(row.id)===String(item.id))&&jobIds.has(String(item.jobCardId))&&String(item.process||"").trim().toLowerCase()===processKey&&String(item.vendorId||"")!==nextVendorId);
+            if(conflict)throw new Error("One of these designs already has another active dispatch with a different vendor for this work stage.");
+          }
+          const now=new Date().toISOString();
+          group.forEach(previous=>{
+            works.put({...previous,vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate:nextDate,financialYearStart:fyStart,challanNumber:nextNumber,notes:nextNotes,updatedAt:now});
+            all.filter(item=>item.isRework&&String(item.parentWorkOrderId)===String(previous.id)).forEach(rework=>{
+              works.put({...rework,challanNumber:nextNumber,updatedAt:now});
+            });
+          });
+          logs.add({id:"activity-"+Date.now()+"-challan-edit-"+Math.random().toString(36).slice(2,9),action:"updated",section:"challans",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Shared challan details updated for "+group.length+" component rows. Dispatch quantities, component records, process, receipts, stock movements and internal ERP reference were preserved."});
+          logs.add({id:"activity-"+Date.now()+"-challan-work-"+Math.random().toString(36).slice(2,9),action:"updated",section:"workOrders",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Physical challan "+first.challanNumber+" updated to "+nextNumber+"; vendor "+(first.vendorName||"")+"; date "+first.dispatchDate+" → "+nextDate+"."});
+        }catch(error){fail(error);}
+      };
+      Object.entries(requests).forEach(([key,request])=>{request.onsuccess=()=>{values[key]=request.result;finish();};request.onerror=()=>fail(request.error||new Error("Could not load challan details and vendor records."));});
+      tx.oncomplete=()=>{if(settled)return;settled=true;resolve(true);maybeCreateAutomaticBackup().catch(error=>console.warn("Automatic backup could not be created:",error));};
+      tx.onerror=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("The complete challan could not be updated."));};
+      tx.onabort=()=>{if(settled)return;settled=true;reject(failure||tx.error||new Error("Challan editing was cancelled. No component rows were changed."));};
+    });
+  }
+
   async function updateWorkOrderDispatchDetails(record) {
     if (!record || !record.id) throw new Error("A valid dispatch record is required.");
     const db = await openDatabase();
@@ -1487,6 +2064,18 @@
         if (!previous) { tx.abort(); reject(new Error("Dispatch not found. Refresh and try again.")); return; }
         const linkedReworks = all.filter(item => item.isRework && item.parentWorkOrderId === record.id);
         const nextNumber = String(record.challanNumber || "").trim();
+        if(nextNumber){
+          const date=new Date(String(record.dispatchDate||previous.dispatchDate||"").slice(0,10)+"T00:00:00");
+          const fy=Number.isInteger(Number(record.financialYearStart))?Number(record.financialYearStart):Number.isFinite(date.getTime())?(date.getMonth()>=3?date.getFullYear():date.getFullYear()-1):-1;
+          const duplicate=all.some(item=>{
+            if(String(item.id)===String(record.id)||item.cancelled||item.isRework)return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")===String(record.vendorId||previous.vendorId||""))return false;
+            const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
+            return otherFy===fy;
+          });
+          if(duplicate){tx.abort();reject(new Error("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."));return;}
+        }
         const updatedAt = record.updatedAt || new Date().toISOString();
         const nextRecord = { ...record, challanNumber: nextNumber, receipts: (record.receipts || []).map(receipt =>
           receipt.reworkDispatchId ? { ...receipt, reworkChallanNumber: nextNumber } : receipt
@@ -1866,16 +2455,57 @@
           const receipt = (Array.isArray(parent.receipts) ? parent.receipts : []).find(item => String(item.id) === String(work.parentReceiptId));
           if (!work.parentReceiptId || !receipt) add("Rework dispatches", work.id, "linked original receipt was not found.");
           if (String(parent.jobCardId) !== String(work.jobCardId)) add("Rework dispatches", work.id, "original challan belongs to a different Job Card.");
+          if (Number(parent.componentIndex) !== Number(work.componentIndex) || String(parent.process || "").trim().toLowerCase() !== String(work.process || "").trim().toLowerCase()) add("Rework dispatches", work.id, "rework must remain linked to the same component and production stage.");
+          if (parent.isRework || work.isRework !== true) add("Rework dispatches", work.id, "nested or incorrectly labelled rework is not supported.");
+          if (receipt && Number(work.sentPieces) !== Number(receipt.rejectedPieces)) add("Rework dispatches", work.id, "rework quantity does not match the rejected quantity on its original receipt.");
           if (receipt && receipt.reworkDispatchId && String(receipt.reworkDispatchId) !== String(work.id)) add("Rework dispatches", work.id, "original receipt points to a different rework challan.");
         }
       }
-      (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
+      const receipts = Array.isArray(work.receipts) ? work.receipts : [];
+      let totalReceived = 0;
+      receipts.forEach(receipt => {
+        const received = Number(receipt.receivedPieces), accepted = Number(receipt.acceptedPieces), rejected = Number(receipt.rejectedPieces);
+        if (!Number.isSafeInteger(received) || received < 1 || !Number.isSafeInteger(accepted) || accepted < 0 || !Number.isSafeInteger(rejected) || rejected < 0 || accepted + rejected !== received) add("Vendor receipts", receipt.id, "received, accepted and rejected PCS must be valid whole numbers that add up.");
+        totalReceived += Number.isFinite(received) ? received : 0;
+        if (receipt.qualityStatus && !["Pending review","Approved","Needs rework"].includes(receipt.qualityStatus)) add("Vendor receipts", receipt.id, "quality review status is unsupported.");
+        if (receipt.qualityStatus === "Needs rework" && rejected < 1) add("Vendor receipts", receipt.id, "a rework review must include at least one rejected piece.");
         if (!receipt.reworkDispatchId) return;
         const rework = works.get(String(receipt.reworkDispatchId));
         if (!rework) add("Vendor receipts", receipt.id, "linked rework challan was not found.");
-        else if (!rework.isRework || String(rework.parentWorkOrderId) !== String(work.id) || String(rework.parentReceiptId) !== String(receipt.id)) add("Vendor receipts", receipt.id, "rework challan does not link back to this original challan and receipt.");
+        else if (!rework.isRework || String(rework.parentWorkOrderId) !== String(work.id) || String(rework.parentReceiptId) !== String(receipt.id) || Number(rework.sentPieces) !== rejected) add("Vendor receipts", receipt.id, "rework challan does not match this original challan, receipt and rejected quantity.");
       });
+      if (Number.isFinite(Number(work.sentPieces)) && totalReceived > Number(work.sentPieces)) add("Vendor receipts", work.id, "combined receipt quantities exceed the dispatched PCS.");
     });
+
+    let totalAttachmentBytes = 0;
+    (stores.attachments || []).forEach(attachment => {
+      if (attachment.attachmentType === "challan" || attachment.challanId) {
+        const challanRows = (stores.workOrders || []).filter(work => String(work.challanId || work.id || "") === String(attachment.challanId || ""));
+        if (!attachment.challanId || !challanRows.length) add("Attachments", attachment.id, "linked challan was not found.");
+        const linkedJobs = Array.isArray(attachment.jobCardIds) ? attachment.jobCardIds : [];
+        linkedJobs.forEach(jobId => {
+          if (!jobs.has(String(jobId))) add("Attachments", attachment.id, "linked Job Card " + String(jobId) + " was not found.");
+          else if (challanRows.length && !challanRows.some(work => String(work.jobCardId) === String(jobId))) add("Attachments", attachment.id, "linked Job Card does not belong to the attached challan.");
+        });
+        const allowedCategories = ["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"];
+        if (!allowedCategories.includes(String(attachment.category || ""))) add("Attachments", attachment.id, "document category is missing or unsupported.");
+        if (typeof attachment.name !== "string" || !attachment.name.trim()) add("Attachments", attachment.id, "document filename is missing.");
+        const dataUrl = typeof attachment.dataUrl === "string" ? attachment.dataUrl : "";
+        const dataMatch = dataUrl.match(/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
+        if (!dataMatch) add("Attachments", attachment.id, "document content is missing or is not a supported base64 PDF/image.");
+        const size = Number(attachment.size);
+        if (!Number.isSafeInteger(size) || size < 1 || size > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
+        else {
+          totalAttachmentBytes += size;
+          if (dataMatch) {
+            const payload = dataMatch[2];
+            const decodedBytes = Math.floor(payload.length * 3 / 4) - (payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0);
+            if (Math.abs(decodedBytes - size) > 2) add("Attachments", attachment.id, "recorded document size does not match its stored content.");
+          }
+        }
+      }
+    });
+    if (totalAttachmentBytes > 50 * 1024 * 1024) add("Attachments", "Backup", "combined challan attachments exceed the 50 MB app limit.");
 
     (stores.costing || []).forEach(record => {
       if (record.jobCardId && !jobs.has(String(record.jobCardId))) add("Costing", record.id, "linked Job Card was not found.");
@@ -2029,7 +2659,7 @@
 
 
   window.GarmentDB = Object.freeze({
-    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
+    open: openDatabase, add, save, get, getAll, createReworkDispatchWithLink, addWorkOrderReceiptWithRework, updateReceiptReviewWithRework, closeReworkWithHistory, createCostingRevision, completeJobCard, reopenCompletedJobCard, approveCostingVersion, remove, removeUnusedJobCard, cancelJobCardSafely, updateWorkOrderDispatchDetails, updateChallanDetails, updateChallanQuantities, correctWorkOrderReceipt, savePurchaseWithStock, savePurchasesWithStock, removePurchaseWithStock, addWorkOrderWithStock, addWorkOrdersWithStock, createJobCardWithFirstDispatch, createJobCardWithInitialDispatches, createJobCardWithAllocations, replaceJobCardComponentAllocations, cancelWorkOrderWithStock, cancelWorkOrdersWithStock, updateJobCardWithLinkedNumber, exportAll, restoreAll, maybeCreateAutomaticBackup, getAutomaticBackupStatus, getAutomaticBackupSnapshots, getAutomaticBackupSnapshot, removeMaterialWithHistory, addMaterialStockAdjustment, migrateLegacyFinishedStock, addFinishedStockAdjustment,
     requestPersistentStorage, getStorageEstimate, stores: STORE_NAMES.slice()
   });
 
