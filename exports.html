@@ -167,23 +167,23 @@ allocationTable.append(allocationHead,allocationBody);design.append(allocationTa
 const cost=journeyContext.costing.find(item=>String(item.jobCardId)===jobId);
 if(cost){
 design.append(reportNode("h4","journey-subtitle","Costing record (as saved in ERP)"));
-const costText=[["Material",cost.materialCost],["Embroidery",cost.embroidery],["Handwork",cost.handwork],["Stitching",cost.stitching],["Other",cost.extras],["Total lot cost",cost.totalCost],["Cost per accepted piece",cost.costPerAccepted]].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
+const costText=[["Material",cost.materialCost],["Embroidery",cost.embroidery],["Handwork",cost.handwork],["Zircon",cost.zircon],["Other job-work",cost.extras],["Total lot cost",cost.totalCost],["Cost per accepted unit (saved)",cost.costPerAccepted],["Estimated rejection loss (saved)",cost.rejectionLoss]].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
 const costGrid=reportNode("div","journey-cost-grid");costText.forEach(([label,value])=>{const item=reportNode("div","journey-cost-item");item.append(reportNode("strong","",label),reportNode("span","",value));costGrid.append(item);});design.append(costGrid);
 }
-section.append(design);
-});
-const purchaseIds=new Set(allocations.filter(a=>byJob.has(String(a.jobCardId))).map(a=>String(a.purchaseId)));
-const linkedDocs=attachments.filter(doc=>String(doc.challanId||"")===String(first.challanId||first.id)||String(doc.jobCardId||"")&&byJob.has(String(doc.jobCardId))||(Array.isArray(doc.jobCardIds)&&doc.jobCardIds.some(id=>byJob.has(String(id))))||(doc.purchaseId&&purchaseIds.has(String(doc.purchaseId)))||(Array.isArray(doc.purchaseIds)&&doc.purchaseIds.some(id=>purchaseIds.has(String(id)))));
-if(linkedDocs.length){
-section.append(reportNode("h3","journey-doc-heading","Supporting documents"));
-linkedDocs.forEach(doc=>{
-const item=reportNode("div","journey-document");item.append(reportNode("strong","", (doc.category||"Other Documents")+" · "+(doc.name||"Attachment")),reportNode("p","",doc.note||""));
+const designPurchaseIds=new Set(allocations.filter(a=>String(a.jobCardId)===jobId).map(a=>String(a.purchaseId)));
+const designDocs=attachments.filter(doc=>String(doc.challanId||"")===String(first.challanId||first.id)||String(doc.jobCardId||"")===jobId||(Array.isArray(doc.jobCardIds)&&doc.jobCardIds.map(String).includes(jobId))||(doc.purchaseId&&designPurchaseIds.has(String(doc.purchaseId)))||(Array.isArray(doc.purchaseIds)&&doc.purchaseIds.some(id=>designPurchaseIds.has(String(id)))));
+if(designDocs.length){
+design.append(reportNode("h4","journey-subtitle","Supporting documents for this design"));
+designDocs.forEach(doc=>{
+const item=reportNode("div","journey-document");item.append(reportNode("strong","",(doc.category||"Other Documents")+" · "+(doc.name||"Attachment")),reportNode("p","",doc.note||""));
 if(String(doc.type||"").startsWith("image/")){const img=document.createElement("img");img.src=doc.dataUrl;img.alt=doc.name||"Challan attachment";item.append(img);}
 else if(doc.type==="application/pdf"){const object=document.createElement("object");object.data=doc.dataUrl;object.type="application/pdf";object.className="journey-pdf-embed";object.append(reportNode("p","","PDF preview may be available in the browser print dialog."));item.append(object);}
 else item.append(reportNode("p","journey-muted","Document is linked in the ERP record; its content could not be embedded in this printout."));
-section.append(item);
+design.append(item);
 });
 }
+section.append(design);
+});
 report.append(section);
 });
 $("preview").replaceChildren(report);$("previewTitle").textContent="Production Journey · Print-ready PDF";$("previewHint").textContent="Use your browser's Print option and choose Save as PDF. Challans are grouped with component-level returns, purchase allocations, available costing details and linked document previews.";
