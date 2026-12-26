@@ -138,10 +138,30 @@ box.append(card);
 }
 function csvCell(value){return '"'+String(value??"").replace(/"/g,'""')+'"';}
 function exportCsv(){
-const headers=["Vendor","Phone","Processes","Physical challans","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Overdue pieces","Overdue challans","Overdue threshold days","Acceptance rate","Average return days"];
-const rows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.dispatchCount,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.overduePieces,r.overdueChallans,r.overdueThreshold,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
-const csv="\uFEFF"+[headers,...rows].map(row=>row.map(csvCell).join(",")).join("\r\n");
-const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="vendor-performance-report.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
+const summaryHeaders=["Vendor","Phone","Processes","Physical challans","Pieces sent","Pieces received","Accepted reviewed","Rejected reviewed","Outstanding pieces","Overdue pieces","Overdue challans","Overdue threshold days","Acceptance rate","Average return days"];
+const summaryRows=filteredRows.map(r=>[r.vendor.name,r.vendor.phone||"",r.processes.join("; "),r.dispatchCount,r.sent,r.got,r.accepted,r.rejected,r.outstanding,r.overduePieces,r.overdueChallans,r.overdueThreshold,r.rate,r.avgDays===null?"":r.avgDays.toFixed(2)]);
+const vendorId=$("vendorFilter").value,process=$("processFilter").value,fy=$("financialYearFilter").value,status=$("workStatusFilter").value,from=$("fromDate").value,to=$("toDate").value;
+const detailWorks=works.filter(work=>{
+const date=String(work.dispatchDate||"").slice(0,10),year=Number(date.slice(0,4)),month=Number(date.slice(5,7)),financialYear=date.length===10?(month>=4?year:year-1):0;
+const pending=Math.max(0,num(work.sentPieces)-received(work)),vendor=vendors.find(item=>String(item.id)===String(work.vendorId));
+const threshold=Number.isInteger(Number(vendor?.overdueDays))&&Number(vendor.overdueDays)>=1&&Number(vendor.overdueDays)<=365?Number(vendor.overdueDays):30;
+const overdue=pending>0&&pendingAge(work)>=threshold;
+return (!vendorId||String(work.vendorId)===vendorId)&&(!process||processKey(work.process)===processKey(process))&&(!fy||String(financialYear)===fy)&&(!status||(status==="pending"&&pending>0)||(status==="overdue"&&overdue)||(status==="completed"&&pending===0))&&(!from||date>=from)&&(!to||date<=to);
+});
+const detailHeaders=["Internal ERP reference","Physical challan number","Financial year start","Dispatch date","Vendor","Process","Job Card","Design","Component","Material","Sent PCS","Received PCS","Accepted PCS","Rejected PCS","Pending PCS","Days pending","Overdue threshold days","Receipt date / received / accepted / rejected / quality / bill / notes","Rework reference","Rework status"];
+const detailRows=detailWorks.map(work=>{
+const got=received(work),accepted=(work.receipts||[]).reduce((sum,r)=>sum+num(r.acceptedPieces),0),rejected=(work.receipts||[]).reduce((sum,r)=>sum+num(r.rejectedPieces),0),pending=Math.max(0,num(work.sentPieces)-got),vendor=vendors.find(item=>String(item.id)===String(work.vendorId));
+const threshold=Number.isInteger(Number(vendor?.overdueDays))&&Number(vendor.overdueDays)>=1&&Number(vendor.overdueDays)<=365?Number(vendor.overdueDays):30;
+const receipts=(work.receipts||[]).map(r=>[r.receiptDate||"",r.receivedPieces||0,r.acceptedPieces||0,r.rejectedPieces||0,r.qualityStatus||"Pending review",r.billNumber||"",r.notes||""].join(" / ")).join(" | ");
+const reworkIds=(work.receipts||[]).map(r=>r.reworkDispatchId).filter(Boolean);
+const reworks=works.filter(item=>reworkIds.includes(item.id));
+const reworkText=reworks.map(item=>item.erpReference||item.challanNumber||item.id).join(" | ");
+const reworkStatus=(work.receipts||[]).filter(r=>r.reworkDispatchId).map(r=>r.reworkClosed?"Closed":"Open").join(" | ");
+return [work.erpReference||"",work.challanNumber||"",work.financialYearStart||"",work.dispatchDate||"",work.vendorName||vendor?.name||"",canonicalWorkType(work.process)||work.process||"",work.jobCardNumber||"",work.designName||"",work.componentName||"",work.materialName||"",work.sentPieces||0,got,accepted,rejected,pending,pending>0?pendingAge(work):0,threshold,receipts,reworkText,reworkStatus];
+});
+const rows=[["VENDOR SUMMARY"],summaryHeaders,...summaryRows,[],["DETAILED CHALLAN / COMPONENT HISTORY"],detailHeaders,...detailRows];
+const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n");
+const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="vendor-performance-and-work-history.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
 async function load(){
 try{
