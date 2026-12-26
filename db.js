@@ -2382,15 +2382,26 @@
           const receipt = (Array.isArray(parent.receipts) ? parent.receipts : []).find(item => String(item.id) === String(work.parentReceiptId));
           if (!work.parentReceiptId || !receipt) add("Rework dispatches", work.id, "linked original receipt was not found.");
           if (String(parent.jobCardId) !== String(work.jobCardId)) add("Rework dispatches", work.id, "original challan belongs to a different Job Card.");
+          if (Number(parent.componentIndex) !== Number(work.componentIndex) || String(parent.process || "").trim().toLowerCase() !== String(work.process || "").trim().toLowerCase()) add("Rework dispatches", work.id, "rework must remain linked to the same component and production stage.");
+          if (parent.isRework || work.isRework !== true) add("Rework dispatches", work.id, "nested or incorrectly labelled rework is not supported.");
+          if (receipt && Number(work.sentPieces) !== Number(receipt.rejectedPieces)) add("Rework dispatches", work.id, "rework quantity does not match the rejected quantity on its original receipt.");
           if (receipt && receipt.reworkDispatchId && String(receipt.reworkDispatchId) !== String(work.id)) add("Rework dispatches", work.id, "original receipt points to a different rework challan.");
         }
       }
-      (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
+      const receipts = Array.isArray(work.receipts) ? work.receipts : [];
+      let totalReceived = 0;
+      receipts.forEach(receipt => {
+        const received = Number(receipt.receivedPieces), accepted = Number(receipt.acceptedPieces), rejected = Number(receipt.rejectedPieces);
+        if (!Number.isSafeInteger(received) || received < 1 || !Number.isSafeInteger(accepted) || accepted < 0 || !Number.isSafeInteger(rejected) || rejected < 0 || accepted + rejected !== received) add("Vendor receipts", receipt.id, "received, accepted and rejected PCS must be valid whole numbers that add up.");
+        totalReceived += Number.isFinite(received) ? received : 0;
+        if (receipt.qualityStatus && !["Pending review","Approved","Needs rework"].includes(receipt.qualityStatus)) add("Vendor receipts", receipt.id, "quality review status is unsupported.");
+        if (receipt.qualityStatus === "Needs rework" && rejected < 1) add("Vendor receipts", receipt.id, "a rework review must include at least one rejected piece.");
         if (!receipt.reworkDispatchId) return;
         const rework = works.get(String(receipt.reworkDispatchId));
         if (!rework) add("Vendor receipts", receipt.id, "linked rework challan was not found.");
-        else if (!rework.isRework || String(rework.parentWorkOrderId) !== String(work.id) || String(rework.parentReceiptId) !== String(receipt.id)) add("Vendor receipts", receipt.id, "rework challan does not link back to this original challan and receipt.");
+        else if (!rework.isRework || String(rework.parentWorkOrderId) !== String(work.id) || String(rework.parentReceiptId) !== String(receipt.id) || Number(rework.sentPieces) !== rejected) add("Vendor receipts", receipt.id, "rework challan does not match this original challan, receipt and rejected quantity.");
       });
+      if (Number.isFinite(Number(work.sentPieces)) && totalReceived > Number(work.sentPieces)) add("Vendor receipts", work.id, "combined receipt quantities exceed the dispatched PCS.");
     });
 
     let totalAttachmentBytes = 0;
