@@ -1659,8 +1659,23 @@
       const fail=msg=>{if(failed)return;failed=true;try{tx.abort();}catch(_){}reject(new Error(msg));};
       const finish=()=>{if(--pending!==0||failed)return;
         if(existingJobs.some(j=>String(j.jobCardNumber||"").trim().toLowerCase()===String(jobCard.jobCardNumber||"").trim().toLowerCase())){fail("That Job Card number is already in use.");return;}
-        const challans=new Set(existingWorks.map(w=>String(w.challanNumber||"").trim().toLowerCase()));
-        for(const work of works){const key=String(work.challanNumber||"").trim().toLowerCase();if(!key||challans.has(key)){fail("A challan number is missing or already in use.");return;}challans.add(key);if(work.jobCardId!==jobCard.id){fail("An initial dispatch is linked to the wrong Job Card.");return;}}
+        for(const work of works){
+          const key=String(work.challanNumber||"").trim().toLowerCase();
+          const process=String(work.process||"").trim().toLowerCase();
+          const vendorId=String(work.vendorId||"");
+          const dispatchDate=String(work.dispatchDate||"");
+          const parsedDate=new Date(dispatchDate+"T00:00:00");
+          if(!key||!process||!vendorId||dispatchDate.length!==10||!Number.isFinite(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==dispatchDate){fail("Every initial dispatch needs a physical challan number, registered vendor, work stage and valid dispatch date.");return;}
+          const fy=Number.isInteger(Number(work.financialYearStart))?Number(work.financialYearStart):(parsedDate.getMonth()>=3?parsedDate.getFullYear():parsedDate.getFullYear()-1);
+          const duplicate=[...existingWorks,...works.filter(item=>item!==work)].some(item=>{
+            if(item.cancelled||item.isRework||String(item.challanNumber||"").trim().toLowerCase()!==key||String(item.process||"").trim().toLowerCase()!==process||String(item.vendorId||"")===vendorId)return false;
+            const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+            const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
+            return otherFy===fy;
+          });
+          if(duplicate){fail("That physical challan number is already recorded for a different vendor at this work stage in the same financial year.");return;}
+          if(work.jobCardId!==jobCard.id){fail("An initial dispatch is linked to the wrong Job Card.");return;}
+        }
         const byPurchase=new Map();
         for(const a of rows){if(!a.id||!a.purchaseId||a.jobCardId!==jobCard.id||!Number.isSafeInteger(Number(a.allocatedQuantity))||Number(a.allocatedQuantity)<1){fail("Every material allocation must have one purchase and a positive whole-piece quantity.");return;}if(byPurchase.has(a.purchaseId)){fail("Only one allocation row per purchase is allowed for this Job Card.");return;}byPurchase.set(a.purchaseId,a);}
         for(const [purchaseId,a] of byPurchase){const purchase=purchaseRows.find(p=>p.id===purchaseId);if(!purchase||String(purchase.materialId)!==String(a.materialId)){fail("A selected purchase does not match the component material.");return;}const used=existingAllocations.filter(x=>x.purchaseId===purchaseId).reduce((s,x)=>s+Number(x.allocatedQuantity||0),0);if(used+Number(a.allocatedQuantity)>Number(purchase.quantity||0)){fail("The allocation exceeds available pieces in "+(purchase.materialName||"the selected purchase")+".");return;}}
