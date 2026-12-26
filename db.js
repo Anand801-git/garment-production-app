@@ -385,6 +385,16 @@
     }));
   }
 
+  function reviewedReceiptTotals(receipts) {
+    return (receipts || []).reduce((totals, item) => {
+      if (item.qualityStatus === "Approved" || item.qualityStatus === "Needs rework") {
+        totals.accepted += Number(item.acceptedPieces || 0);
+        totals.rejected += Number(item.rejectedPieces || 0);
+      }
+      return totals;
+    }, { accepted: 0, rejected: 0 });
+  }
+
   function reworkActivity(logs, action, record, notes, now) {
     logs.add({
       id: "activity-" + Date.now() + "-rework-" + Math.random().toString(36).slice(2, 9),
@@ -454,8 +464,9 @@
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No receipt was saved.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
-        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
-        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
+        const totalAccepted = reviewedTotals.accepted;
+        const totalRejected = reviewedTotals.rejected;
         const updatedParent = {
           ...parent,
           receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
@@ -495,8 +506,9 @@
         const parentReceipt = (parent.receipts || []).find(item => item.id === workOrder.parentReceiptId);
         if (!parentReceipt || parentReceipt.reworkDispatchId !== workOrder.id) throw new Error("The original receipt link is missing or inconsistent. No review was saved.");
         const totalReturned = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.receivedPieces || 0), 0);
-        const totalAccepted = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.acceptedPieces || 0), 0);
-        const totalRejected = updatedWorkOrder.receipts.reduce((sum, item) => sum + Number(item.rejectedPieces || 0), 0);
+        const reviewedTotals = reviewedReceiptTotals(updatedWorkOrder.receipts);
+        const totalAccepted = reviewedTotals.accepted;
+        const totalRejected = reviewedTotals.rejected;
         const updatedParent = { ...parent, receipts: parent.receipts.map(item => item.id === parentReceipt.id ? {
           ...item, reworkStatus: status, reworkReturnedPieces: totalReturned,
           reworkAcceptedPieces: totalAccepted, reworkRejectedPieces: totalRejected,
