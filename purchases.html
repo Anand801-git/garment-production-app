@@ -84,7 +84,7 @@
 <script src="./db.js"></script>
 <script>
 const $=id=>document.getElementById(id),money=v=>"₹"+(Number(v)||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}),today=()=>new Date().toLocaleDateString("en-CA");
-let materials=[],purchaseJobs=[],purchaseVendors=[],purchaseItems=[],editingPurchaseId=null,editingExpenseId=null;
+let materials=[],purchaseJobs=[],purchaseVendors=[],purchaseItems=[],purchaseAttachments=[],editingPurchaseId=null,editingExpenseId=null;
 function text(t,c,v){const e=document.createElement(t);if(c)e.className=c;e.textContent=v;return e}function message(id,v,type){$(id).textContent=v;$(id).className="message show "+type}
 function switchTab(which){const p=which==="purchase";$("purchaseSection").hidden=!p;$("expenseSection").hidden=p;$("purchaseTab").classList.toggle("active",p);$("expenseTab").classList.toggle("active",!p);$("purchaseTab").setAttribute("aria-selected",String(p));$("expenseTab").setAttribute("aria-selected",String(!p));if(location.hash!==(p?"#purchase":"#expense"))history.replaceState(null,"",p?"#purchase":"#expense")}
 $("purchaseTab").addEventListener("click",()=>switchTab("purchase"));$("expenseTab").addEventListener("click",()=>switchTab("expense"));if(location.hash==="#expense")switchTab("expense");else switchTab("purchase");
@@ -158,8 +158,44 @@ function startEditPurchase(row){
   $("purchaseForm").scrollIntoView({behavior:"smooth",block:"start"});
   message("purchaseMessage","Editing this purchase allocation. Save your changes when ready.","ok");
 }
+async function managePurchaseAttachments(purchase,container){
+if(container.querySelector(".purchase-attachments"))return;
+const panel=document.createElement("section");panel.className="purchase-attachments";panel.style.cssText="margin-top:10px;padding:12px;border:1px solid #dce5e9;border-radius:9px;background:#fff";
+panel.append(text("strong","","Purchase documents"),text("p","small","Attach supplier invoices, purchase challans or other purchase records. Documents are included in the app backup and production journey export."));
+const form=document.createElement("form"),grid=document.createElement("div");grid.className="field-grid";
+const file=document.createElement("input");file.type="file";file.accept="application/pdf,image/*";file.required=true;
+const note=document.createElement("input");note.maxLength=250;note.placeholder="Document note (optional)";
+const fileField=text("div","field","");fileField.append(text("label","","Choose PDF or image (max 4 MB)"),file);
+const noteField=text("div","field","");noteField.append(text("label","","Note"),note);grid.append(fileField,noteField);
+const save=text("button","primary","Save purchase document");save.type="submit";form.append(grid,save);panel.append(form);
+const list=document.createElement("div");list.style.marginTop="10px";panel.append(list);container.append(panel);
+const render=()=>{
+list.replaceChildren();const docs=purchaseAttachments.filter(item=>String(item.purchaseId||"")===String(purchase.id));
+if(!docs.length){list.append(text("p","empty","No documents attached to this purchase."));return;}
+docs.forEach(doc=>{
+const row=document.createElement("div");row.className="purchase-row";const info=document.createElement("div");info.append(text("strong","",doc.name||"Attachment"),text("small","",(doc.category||"Purchase Documents")+(doc.note?" · "+doc.note:"")));
+const actions=document.createElement("div");actions.className="actions";const open=text("a","secondary","Open / download");open.href=doc.dataUrl;open.download=doc.name||"purchase-document";open.target="_blank";open.rel="noopener";open.style.cssText="display:inline-block;padding:8px 10px;text-decoration:none";
+const remove=text("button","delete","Delete");remove.type="button";remove.addEventListener("click",async()=>{if(!confirm("Delete this purchase document? This will not change purchase quantities, stock or costing."))return;remove.disabled=true;try{await GarmentDB.remove("attachments",doc.id);purchaseAttachments=purchaseAttachments.filter(item=>item.id!==doc.id);render();}catch(error){message("purchaseMessage","Could not delete document: "+error.message,"error");remove.disabled=false;}});
+actions.append(open,remove);row.append(info,actions);list.append(row);
+});
+};
+render();
+form.addEventListener("submit",async event=>{
+event.preventDefault();const chosen=file.files?.[0];if(!chosen)return;
+if(chosen.size>4*1024*1024){message("purchaseMessage","Choose a document smaller than 4 MB.","error");return;}
+if(!(chosen.type==="application/pdf"||chosen.type.startsWith("image/"))){message("purchaseMessage","Only PDF documents and images are supported.","error");return;}
+const used=purchaseAttachments.reduce((sum,item)=>sum+(Number(item.size)>0?Number(item.size):Math.ceil(String(item.dataUrl||"").length*.75)),0);
+if(used+chosen.size>50*1024*1024){message("purchaseMessage","The app's 50 MB total attachment limit has been reached. Delete an unused document before adding another.","error");return;}
+save.disabled=true;
+try{
+const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Could not read the selected document."));reader.readAsDataURL(chosen);});
+const record={id:"attachment-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random()),attachmentType:"purchase",purchaseId:String(purchase.id),purchaseNoteNumber:purchase.purchaseNoteNumber||"",category:"Purchase Documents",name:chosen.name,type:chosen.type,size:chosen.size,dataUrl,note:note.value.trim(),createdAt:new Date().toISOString()};
+await GarmentDB.add("attachments",record);purchaseAttachments.push(record);file.value="";note.value="";render();message("purchaseMessage","Purchase document saved and linked to "+(purchase.purchaseNoteNumber||"this purchase")+".","ok");
+}catch(error){message("purchaseMessage","Could not save purchase document: "+error.message,"error");}finally{save.disabled=false;}
+});
+}
 async function loadPurchases(){
-  const [rows,allocations]=await Promise.all([GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations")]);
+  const [rows,allocations,attachments]=await Promise.all([GarmentDB.getAll("purchases"),GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("attachments")]);purchaseAttachments=attachments;
   rows.sort((a,b)=>(b.purchaseDate||"").localeCompare(a.purchaseDate||""));
   $("purchaseCount").textContent=rows.length;
   $("purchaseTotal").textContent=money(rows.reduce((sum,row)=>sum+Number(row.totalAmount||0),0));
@@ -198,7 +234,7 @@ async function loadPurchases(){
         catch(error){message("purchaseMessage","Could not delete purchase: "+error.message,"error");}
         finally{del.disabled=false}
       });
-      actions.append(edit,del);line.append(detail,actions);card.append(line,allocationDetails);
+      const docs=text("button","secondary","Purchase documents ("+purchaseAttachments.filter(item=>String(item.purchaseId||"")===String(row.id)).length+")");docs.type="button";docs.addEventListener("click",()=>managePurchaseAttachments(row,card));actions.append(edit,del,docs);line.append(detail,actions);card.append(line,allocationDetails);
     });
     box.append(card);
   });
