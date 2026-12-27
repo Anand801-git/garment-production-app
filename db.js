@@ -475,8 +475,18 @@
       }
       if (receipt.reworkDispatchId || receipt.reworkClosed) throw new Error("This receipt has already used or closed its one rework attempt.");
       if (Number(reworkRecord.sentPieces) !== rejected) throw new Error("The rework quantity no longer matches the rejected PCS. Refresh and try again.");
-      const now = new Date().toISOString();
       const reworkFyStart=parsedReworkDate.getMonth()>=3?parsedReworkDate.getFullYear():parsedReworkDate.getFullYear()-1;
+      const duplicatePhysicalNumber=rows.some(item=>{
+        if(item.cancelled||String(item.id)===String(original.id))return false;
+        if(String(item.challanNumber||"").trim().toLowerCase()!==String(reworkRecord.challanNumber||"").trim().toLowerCase())return false;
+        if(String(item.process||"").trim().toLowerCase()!==String(original.process||"").trim().toLowerCase())return false;
+        if(String(item.vendorId||"")===String(reworkVendor.id))return false;
+        const itemDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
+        const itemFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(itemDate.getTime())?(itemDate.getMonth()>=3?itemDate.getFullYear():itemDate.getFullYear()-1):-1;
+        return itemFy===reworkFyStart;
+      });
+      if(duplicatePhysicalNumber)throw new Error("That physical challan number is already used by a different vendor for this work stage in the same financial year.");
+      const now = new Date().toISOString();
       const rework = { ...reworkRecord, vendorId: reworkVendor.id, vendorName: reworkVendor.name || "", financialYearStart: reworkFyStart, createdAt: reworkRecord.createdAt || now, updatedAt: now };
       const updatedReceipt = { ...receipt, reworkDispatchId: rework.id, reworkChallanNumber: rework.challanNumber, reworkVendorName: rework.vendorName, reworkClosed: false };
       const updatedOriginal = { ...original, receipts: (original.receipts || []).map(item => item.id === receipt.id ? updatedReceipt : item), updatedAt: now };
@@ -2480,29 +2490,32 @@
 
     let totalAttachmentBytes = 0;
     (stores.attachments || []).forEach(attachment => {
-      if (attachment.attachmentType === "challan" || attachment.challanId) {
-        const challanRows = (stores.workOrders || []).filter(work => String(work.challanId || work.id || "") === String(attachment.challanId || ""));
-        if (!attachment.challanId || !challanRows.length) add("Attachments", attachment.id, "linked challan was not found.");
-        const linkedJobs = Array.isArray(attachment.jobCardIds) ? attachment.jobCardIds : [];
-        linkedJobs.forEach(jobId => {
-          if (!jobs.has(String(jobId))) add("Attachments", attachment.id, "linked Job Card " + String(jobId) + " was not found.");
-          else if (challanRows.length && !challanRows.some(work => String(work.jobCardId) === String(jobId))) add("Attachments", attachment.id, "linked Job Card does not belong to the attached challan.");
+      const isChallan=attachment.attachmentType==="challan"||Boolean(attachment.challanId);
+      const isPurchase=attachment.attachmentType==="purchase"||Boolean(attachment.purchaseId);
+      if(!isChallan&&!isPurchase){add("Attachments",attachment.id,"attachment type or linked record is missing.");return;}
+      if(isChallan){
+        const challanRows=(stores.workOrders||[]).filter(work=>String(work.challanId||work.id||"")===String(attachment.challanId||""));
+        if(!attachment.challanId||!challanRows.length)add("Attachments",attachment.id,"linked challan was not found.");
+        const linkedJobs=Array.isArray(attachment.jobCardIds)?attachment.jobCardIds:[];
+        linkedJobs.forEach(jobId=>{
+          if(!jobs.has(String(jobId)))add("Attachments",attachment.id,"linked Job Card "+String(jobId)+" was not found.");
+          else if(challanRows.length&&!challanRows.some(work=>String(work.jobCardId)===String(jobId)))add("Attachments",attachment.id,"linked Job Card does not belong to the attached challan.");
         });
-        const allowedCategories = ["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"];
-        if (!allowedCategories.includes(String(attachment.category || ""))) add("Attachments", attachment.id, "document category is missing or unsupported.");
-        if (typeof attachment.name !== "string" || !attachment.name.trim()) add("Attachments", attachment.id, "document filename is missing.");
-        const dataUrl = typeof attachment.dataUrl === "string" ? attachment.dataUrl : "";
-        const dataMatch = dataUrl.match(/^data:(application\/pdf|image\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
-        if (!dataMatch) add("Attachments", attachment.id, "document content is missing or is not a supported base64 PDF/image.");
-        const size = Number(attachment.size);
-        if (!Number.isSafeInteger(size) || size < 1 || size > 4 * 1024 * 1024) add("Attachments", attachment.id, "document size is missing or outside the 4 MB limit.");
-        else {
-          totalAttachmentBytes += size;
-          if (dataMatch) {
-            const payload = dataMatch[2];
-            const decodedBytes = Math.floor(payload.length * 3 / 4) - (payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0);
-            if (Math.abs(decodedBytes - size) > 2) add("Attachments", attachment.id, "recorded document size does not match its stored content.");
-          }
+      }
+      if(isPurchase&&!purchases.has(String(attachment.purchaseId||"")))add("Attachments",attachment.id,"linked purchase was not found.");
+      const allowedCategories=["EMB Challan","Handwork Challan","Stitching Challan","Return Proof","Colour Reference","Purchase Documents","Other Documents"];
+      if(!allowedCategories.includes(String(attachment.category||"")))add("Attachments",attachment.id,"document category is missing or unsupported.");
+      if(typeof attachment.name!=="string"||!attachment.name.trim())add("Attachments",attachment.id,"document filename is missing.");
+      const dataUrl=typeof attachment.dataUrl==="string"?attachment.dataUrl:"";
+      const dataMatch=dataUrl.match(/^data:(application\\/pdf|image\\/[a-z0-9.+-]+);base64,([a-z0-9+/]+=*)$/i);
+      if(!dataMatch)add("Attachments",attachment.id,"document content is missing or is not a supported base64 PDF/image.");
+      const size=Number(attachment.size);
+      if(!Number.isSafeInteger(size)||size<1||size>4*1024*1024)add("Attachments",attachment.id,"document size is missing or outside the 4 MB limit.");
+      else{
+        totalAttachmentBytes+=size;
+        if(dataMatch){
+          const payload=dataMatch[2],decodedBytes=Math.floor(payload.length*3/4)-(payload.endsWith("==")?2:payload.endsWith("=")?1:0);
+          if(Math.abs(decodedBytes-size)>2)add("Attachments",attachment.id,"recorded document size does not match its stored content.");
         }
       }
     });
