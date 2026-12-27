@@ -466,7 +466,7 @@
       const reworkDate = String(reworkRecord.dispatchDate || "");
       const parsedReworkDate = new Date(reworkDate + "T00:00:00");
       const reworkDateParts = reworkDate.split("-").map(Number);
-      if (!reworkRecord.vendorId || !String(reworkRecord.challanNumber || "").trim() || reworkDate.length !== 10 || reworkDate[4] !== "-" || reworkDate[7] !== "-" || !Number.isFinite(parsedReworkDate.getTime()) || parsedReworkDate.getFullYear() !== reworkDateParts[0] || parsedReworkDate.getMonth() + 1 !== reworkDateParts[1] || parsedReworkDate.getDate() !== reworkDateParts[2]) throw new Error("The rework challan needs a vendor, physical challan number and valid dispatch date.");
+      if (!reworkRecord.vendorId || !String(reworkRecord.challanNumber || "").trim() || reworkDate.length !== 10 || reworkDate[4] !== "-" || reworkDate[7] !== "-" || !reworkDate.slice(0,4).split("").every(ch=>ch>="0"&&ch<="9") || !reworkDate.slice(5,7).split("").every(ch=>ch>="0"&&ch<="9") || !reworkDate.slice(8,10).split("").every(ch=>ch>="0"&&ch<="9") || !Number.isFinite(parsedReworkDate.getTime()) || parsedReworkDate.getFullYear()<1000 || parsedReworkDate.getFullYear() !== reworkDateParts[0] || parsedReworkDate.getMonth() + 1 !== reworkDateParts[1] || parsedReworkDate.getDate() !== reworkDateParts[2]) throw new Error("The rework challan needs a vendor, physical challan number and valid dispatch date.");
       const receipt = (original.receipts || []).find(item => item.id === reworkRecord.parentReceiptId);
       if (!receipt) throw new Error("The original receipt could not be found. No rework challan was created.");
       const rejected = Number(receipt.rejectedPieces || 0);
@@ -476,8 +476,9 @@
       if (receipt.reworkDispatchId || receipt.reworkClosed) throw new Error("This receipt has already used or closed its one rework attempt.");
       if (Number(reworkRecord.sentPieces) !== rejected) throw new Error("The rework quantity no longer matches the rejected PCS. Refresh and try again.");
       const now = new Date().toISOString();
-      const rework = { ...reworkRecord, createdAt: reworkRecord.createdAt || now, updatedAt: now };
-      const updatedReceipt = { ...receipt, reworkDispatchId: rework.id, reworkChallanNumber: original.challanNumber, reworkVendorName: rework.vendorName, reworkClosed: false };
+      const reworkFyStart=parsedReworkDate.getMonth()>=3?parsedReworkDate.getFullYear():parsedReworkDate.getFullYear()-1;
+      const rework = { ...reworkRecord, vendorId: reworkVendor.id, vendorName: reworkVendor.name || "", financialYearStart: reworkFyStart, createdAt: reworkRecord.createdAt || now, updatedAt: now };
+      const updatedReceipt = { ...receipt, reworkDispatchId: rework.id, reworkChallanNumber: rework.challanNumber, reworkVendorName: rework.vendorName, reworkClosed: false };
       const updatedOriginal = { ...original, receipts: (original.receipts || []).map(item => item.id === receipt.id ? updatedReceipt : item), updatedAt: now };
       works.add(rework);
       works.put(updatedOriginal);
