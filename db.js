@@ -226,7 +226,7 @@
           jobHistory.forEach(work => {
             (Array.isArray(work.receipts) ? work.receipts : []).forEach(receipt => {
               if (!["Approved", "Needs rework"].includes(receipt.qualityStatus)) throw new Error("Complete every outstanding quality review across all production stages before completing this Job Card.");
-              if (receipt.qualityStatus === "Needs rework" && (!receipt.reworkDispatchId || !receipt.reworkClosed)) throw new Error("Resolve and close every linked rework attempt across all production stages before completing this Job Card.");
+              if (receipt.qualityStatus === "Needs rework" && !(work.isRework && work.reworkClosed) && (!receipt.reworkDispatchId || !receipt.reworkClosed)) throw new Error("Resolve and close every linked rework attempt across all production stages before completing this Job Card.");
             });
           });
           let calculated = Number(current.plannedPieces) || 0;
@@ -240,7 +240,7 @@
               const receipts = Array.isArray(work.receipts) ? work.receipts : [];
               if (receipts.some(receipt => !["Approved", "Needs rework"].includes(receipt.qualityStatus))) throw new Error("Complete the quality review for every receipt at the final " + (work.process || "production") + " stage of " + (component.name || "a component") + " before completing this Job Card.");
               receipts.forEach(receipt => {
-                if (receipt.qualityStatus === "Needs rework") {
+                if (receipt.qualityStatus === "Needs rework" && !(work.isRework && work.reworkClosed)) {
                   if (!receipt.reworkDispatchId || !receipt.reworkClosed) throw new Error("Resolve and close the linked rework for " + (component.name || "a component") + " before completing this Job Card.");
                 }
               });
