@@ -135,10 +135,11 @@ if(file.size>100*1024*1024){$("fileInfo").textContent="This file is larger than 
 try{const parsed=JSON.parse(await file.text());if(parsed.format!=="garment-production-backup"||!parsed.stores)throw new Error("This does not look like a backup file from this app.");
 const names=Object.keys(parsed.stores).sort();
 const expected=Object.keys(GarmentDB.stores).sort();
-const withoutLatest=expected.filter(name=>name!=="purchaseAllocations").sort();
-const withoutStockAndAllocations=expected.filter(name=>name!=="stockMovements"&&name!=="purchaseAllocations").sort();
-const withoutStockAndActivity=expected.filter(name=>name!=="stockMovements"&&name!=="activityLog").sort();
-const supported=[expected,withoutLatest,withoutStockAndAllocations,withoutStockAndActivity];
+const withoutFinishedStock=expected.filter(name=>name!=="finishedStockMovements").sort();
+const withoutAllocationsAndFinishedStock=expected.filter(name=>name!=="purchaseAllocations"&&name!=="finishedStockMovements").sort();
+const withoutStockAllocationsAndFinishedStock=expected.filter(name=>name!=="stockMovements"&&name!=="purchaseAllocations"&&name!=="finishedStockMovements").sort();
+const withoutStockActivityAndFinishedStock=expected.filter(name=>name!=="stockMovements"&&name!=="activityLog"&&name!=="finishedStockMovements").sort();
+const supported=[expected,withoutFinishedStock,withoutAllocationsAndFinishedStock,withoutStockAllocationsAndFinishedStock,withoutStockActivityAndFinishedStock];
 if(!supported.some(list=>list.length===names.length&&list.every((name,index)=>name===names[index]))||names.some(name=>!Array.isArray(parsed.stores[name])))throw new Error("This backup does not contain a supported set of data sections for this app version.");
 selectedBackup=parsed;$("fileInfo").textContent="Selected: "+file.name+" · "+countRecords(parsed)+" records · Created "+(parsed.createdAt?new Date(parsed.createdAt).toLocaleString():"date unknown")+".";
 $("restoreButton").disabled=false;showMessage("Backup structure is supported. All linked records will be checked before anything is replaced.","ok");}

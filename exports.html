@@ -10,7 +10,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:va
 .notice{background:#edf4f5;border:1px solid #dce9ea;padding:12px;border-radius:9px;color:#315d63;font-size:12px;line-height:1.6;margin:12px 0}.message{display:none;padding:12px;border-radius:8px;margin:13px 0;font-size:13px}.message.show{display:block}.message.ok{background:#e7f2ed;color:#28664b}.message.error{background:#fff0ed;color:#9b3528}
 .preview{overflow:auto;max-height:390px;border:1px solid var(--line);border-radius:8px;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:11px;background:white}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f4f7f8;position:sticky;top:0}.empty{padding:18px;color:var(--muted);font-size:13px}
 @media(max-width:650px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
-@media print{body{background:white;color:#111;font-size:10px}header{background:white;color:#111;padding:0 0 12px;border-bottom:1px solid #999}header p,.eyebrow,.back,.intro,.controls,.notice,.message,.stats,.panel:not(#previewPanel){display:none!important}.wrap{width:100%;margin:0}main{padding:8px 0}.panel{border:0;box-shadow:none;padding:0;margin:0}.preview{max-height:none;overflow:visible;border:0}table{font-size:8px}th,td{white-space:normal;padding:4px;border:1px solid #bbb}th{position:static}h1{font-size:18px}}
+.journey-report{display:block;color:#172b38;font-size:11px;line-height:1.45}.journey-cover{padding:28px 0 22px;border-bottom:2px solid #23485d;margin-bottom:22px}.journey-kicker{font-size:9px;letter-spacing:2px;color:#47727f;font-weight:bold}.journey-cover h1{font-size:25px;margin:10px 0}.journey-muted{color:#657681;font-size:10px}.journey-challan{page-break-before:always;margin:0 0 24px}.journey-challan:first-of-type{page-break-before:auto}.journey-challan h2{font-size:18px;border-bottom:1px solid #cad5dc;padding-bottom:8px}.journey-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.journey-meta-item,.journey-cost-item{padding:7px;background:#f4f7f8;border:1px solid #e0e7eb;border-radius:5px}.journey-meta-item strong,.journey-meta-item span,.journey-cost-item strong,.journey-cost-item span{display:block}.journey-meta-item strong,.journey-cost-item strong{font-size:9px;color:#61737e}.journey-meta-item span,.journey-cost-item span{font-size:11px;margin-top:3px}.journey-design{margin:16px 0;page-break-inside:avoid}.journey-design h3{font-size:14px;margin:8px 0}.journey-subtitle,.journey-doc-heading{font-size:11px;margin:12px 0 5px}.journey-report table{width:100%;border-collapse:collapse;font-size:9px;margin:7px 0 12px}.journey-report th,.journey-report td{white-space:normal;padding:5px;border:1px solid #d7e0e5;text-align:left}.journey-report th{background:#edf2f4;position:static}.journey-cost-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.journey-document{border-top:1px solid #d9e1e5;padding:8px 0;page-break-inside:avoid}.journey-document img{display:block;max-width:100%;max-height:520px;object-fit:contain;margin:8px 0}.journey-pdf-embed{width:100%;height:650px;border:1px solid #d8e0e5}.journey-document p{margin:4px 0;color:#647580}@media print{.journey-report{font-size:9px}.journey-challan{page-break-before:always}.journey-cover{page-break-after:always}.journey-design,.journey-document{page-break-inside:avoid}.journey-report table{font-size:8px}.journey-pdf-embed{height:680px}}@media print{body{background:white;color:#111;font-size:10px}header{background:white;color:#111;padding:0 0 12px;border-bottom:1px solid #999}header p,.eyebrow,.back,.intro,.controls,.notice,.message,.stats,.panel:not(#previewPanel){display:none!important}.wrap{width:100%;margin:0}main{padding:8px 0}.panel{border:0;box-shadow:none;padding:0;margin:0}.preview{max-height:none;overflow:visible;border:0}table{font-size:8px}th,td{white-space:normal;padding:4px;border:1px solid #bbb}th{position:static}h1{font-size:18px}}
 </style></head><body>
 <header><div class="wrap"><div class="eyebrow">GARMENT MANAGEMENT SYSTEM</div><h1>Export Center</h1><p>Download Excel-friendly reports or prepare a clean PDF printout.</p></div></header>
 <main class="wrap"><a class="back" href="./">← Back to dashboard</a>
@@ -20,7 +20,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:va
 <h3>Choose an export</h3>
 <div class="grid">
 <div class="field"><label for="dataset">Data to export</label><select id="dataset">
-<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option><option value="purchaseAllocations">Purchase Allocation History</option><option value="stockMovements">Stock Movement History</option>
+<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="challanJourney">Production Journey & Challan Documents</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option><option value="purchaseAllocations">Purchase Allocation History</option><option value="stockMovements">Stock Movement History</option>
 </select></div>
 <div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
 <div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
@@ -38,6 +38,7 @@ const specs={
 jobCards:{store:"jobCards",date:"jobDate",columns:[["Job Card","jobCardNumber"],["Date","jobDate"],["Design","designName"],["Category","designCategory"],["Planned pieces","plannedPieces"],["Status","status"],["Accepted suits","completion.acceptedPieces"],["Shortage reason","completion.shortageReason"],["Notes","notes"]]},
 purchases:{store:"purchases",date:"purchaseDate",columns:[["Date","purchaseDate"],["Supplier","supplierName"],["Garment category","purchaseCategory"],["Job Card","jobCardNumber"],["Component","componentName"],["Material","materialName"],["Purchase unit","purchaseUnit"],["Quantity","quantity"],["CUT per garment","cutPerPiece"],["Rate per metre","ratePerMetre"],["Total material metres","totalMaterialMetres"],["Total amount","totalAmount"],["Notes","notes"]]},
 materials:{store:"materials",date:"createdAt",columns:[["Material","materialName"],["Category","category"],["Unit","unit"],["Opening quantity","openingQuantity"],["Minimum quantity","minimumQuantity"],["Notes","notes"]]},
+challanJourney:{store:"workOrders",date:"dispatchDate",columns:[["Internal ERP reference","erpReference"],["Physical challan number","challanNumber"],["Financial year start","financialYearStart"],["Dispatch date","dispatchDate"],["Vendor","vendorName"],["Process","process"],["Job Card","jobCardNumber"],["Design","designName"],["Component","componentName"],["Material","materialName"],["Sent PCS","sentPieces"],["Received PCS","receivedPieces"],["Accepted PCS","acceptedPieces"],["Rejected PCS","rejectedPieces"],["Pending PCS","outstandingPieces"],["Receipt timeline","receiptHistory"],["Linked documents","attachmentNames"],["Notes","notes"]]},
 workOrders:{store:"workOrders",date:"dispatchDate",columns:[["Job Card","jobCardNumber"],["Design","designName"],["Component","componentName"],["Material","materialName"],["Process","process"],["Vendor","vendorName"],["Dispatch date","dispatchDate"],["CN challan","challanNumber"],["Pieces sent","sentPieces"],["Pieces received","receivedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Outstanding pieces","outstandingPieces"],["Workflow","workflowPath"],["Embroidery rate","embroideryRatePerAcceptedPiece"],["Zircon stones","zirconStoneCount"],["Zircon rate / stone","zirconRatePerStone"],["Handwork rate","handworkRatePerAcceptedPiece"],["Extra fixed charge","additionalFixedCharge"],["Scan approval","scanApproval"],["Sample approval","sampleApproval"],["Notes","notes"]]},
 costing:{store:"costing",date:"updatedAt",columns:[["Job Card","jobCardNumber"],["Design","designName"],["Status","status"],["Planned pieces","plannedPieces"],["Accepted pieces","acceptedPieces"],["Rejected pieces","rejectedPieces"],["Material cost","materialCost"],["Embroidery","embroidery"],["Zircon","zircon"],["Handwork","handwork"],["Other dispatch charges","extras"],["Dup Job","extraHeads.dupJob"],["Dup Lace","extraHeads.dupLace"],["Dup DMD","extraHeads.dupDmd"],["Other additional cost","extraHeads.other"],["Total lot cost","totalCost"],["Cost per accepted suit","costPerAccepted"],["Estimated rejection loss","rejectionLoss"],["Review notes","reviewNotes"],["Approved at","approvedAt"]]},
 vendors:{store:"vendors",date:"createdAt",columns:[["Vendor","name"],["Phone","phone"],["Work types","workTypes"],["Notes","notes"]]},
@@ -48,11 +49,11 @@ designs:{store:"designs",date:"createdAt",columns:[["Design","name"],["Category"
 purchaseAllocations:{store:"purchaseAllocations",date:"createdAt",columns:[["Purchase date","purchaseDate"],["Supplier","supplierName"],["Purchase reference","purchaseReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Material","materialName"],["Allocated PCS","allocatedQuantity"],["Allocated metres","allocatedMetres"],["Consumed PCS","consumedQuantity"],["Consumed metres","consumedMetres"],["Remaining allocated PCS","remainingAllocatedQuantity"],["Allocation date","createdAt"]]},
 stockMovements:{store:"stockMovements",date:"movementDate",columns:[["Date","movementDate"],["Material","materialName"],["Movement type","movementType"],["Quantity (metres)","quantityMetres"],["Source type","sourceType"],["Source reference","sourceReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Reason / notes","notes"]]}
 };
-let allRecords=[],currentRows=[],currentSpec;
+let allRecords=[],currentRows=[],currentSpec,journeyContext={works:[],attachments:[],allocations:[],purchases:[],jobs:[],costing:[]};
 function getValue(obj,path){return path.split(".").reduce((v,k)=>v==null?undefined:v[k],obj);}
 function csvCell(value){let text=Array.isArray(value)?value.join("; "):value==null?"":typeof value==="object"?JSON.stringify(value):String(value);if(/^[=+@\-]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';}
 function dateOf(record,spec){const value=getValue(record,spec.date);if(!value)return "";return String(value).slice(0,10);}
-function rowValues(record,spec){return spec.columns.map(([label,path])=>{if(path==="receivedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.receivedPieces||0),0);if(path==="acceptedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.acceptedPieces||0),0);if(path==="rejectedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.rejectedPieces||0),0);if(path==="outstandingPieces"&&Array.isArray(record.receipts))return Math.max(0,Number(record.sentPieces||0)-record.receipts.reduce((n,r)=>n+Number(r.receivedPieces||0),0));if(path==="componentsText")return (record.components||[]).map(c=>c.name+" / "+c.materialName+" / CUT "+c.cut).join(" | ");if(path==="workTypes")return Array.isArray(record.workTypes)?record.workTypes.join(", "):record.workTypes||"";return getValue(record,path)??"";});}
+function rowValues(record,spec){return spec.columns.map(([label,path])=>{if(path==="receivedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.receivedPieces||0),0);if(path==="outstandingPieces")return Math.max(0,Number(record.sentPieces||0)-(record.receipts||[]).reduce((n,r)=>n+Number(r.receivedPieces||0),0));if(path==="acceptedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.acceptedPieces||0),0);if(path==="rejectedPieces"&&Array.isArray(record.receipts))return record.receipts.reduce((n,r)=>n+Number(r.rejectedPieces||0),0);if(path==="outstandingPieces"&&Array.isArray(record.receipts))return Math.max(0,Number(record.sentPieces||0)-record.receipts.reduce((n,r)=>n+Number(r.receivedPieces||0),0));if(path==="componentsText")return (record.components||[]).map(c=>c.name+" / "+c.materialName+" / CUT "+c.cut).join(" | ");if(path==="workTypes")return Array.isArray(record.workTypes)?record.workTypes.join(", "):record.workTypes||"";if(path==="receiptHistory")return (record.receipts||[]).map(r=>(r.receiptDate||"")+" · received "+Number(r.receivedPieces||0)+" · accepted "+Number(r.acceptedPieces||0)+" · rejected "+Number(r.rejectedPieces||0)+" · "+(r.qualityStatus||"Pending review")+(r.reworkStatus?" · rework "+r.reworkStatus:"")).join(" | ");if(path==="attachmentNames")return Array.isArray(record.attachmentNames)?record.attachmentNames.join(" | "):"";return getValue(record,path)??"";});}
 function refreshPreview(){
 const spec=specs[$("dataset").value];currentSpec=spec;
 const from=$("fromDate").value,to=$("toDate").value;
@@ -69,7 +70,17 @@ function showMessage(text,type){$("message").textContent=text;$("message").class
 async function load(){
 currentSpec=specs[$("dataset").value];
 const selected=$("dataset").value;
-if(selected==="purchaseAllocations"){
+if(selected==="challanJourney"){
+const [works,attachments,allocations,purchases,jobs,costing]=await Promise.all([GarmentDB.getAll("workOrders"),GarmentDB.getAll("attachments"),GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("purchases"),GarmentDB.getAll("jobCards"),GarmentDB.getAll("costing")]);
+journeyContext={works,attachments,allocations,purchases,jobs,costing};
+allRecords=works.filter(work=>!work.cancelled).map(work=>{
+const jobId=String(work.jobCardId||""),challanId=String(work.challanId||work.id||"");
+const purchaseIds=new Set(allocations.filter(allocation=>String(allocation.jobCardId)===jobId&&Number(allocation.componentIndex)===Number(work.componentIndex)).map(allocation=>String(allocation.purchaseId)));
+const linked=attachments.filter(doc=>String(doc.challanId||"")===challanId||String(doc.jobCardId||"")===jobId||(Array.isArray(doc.jobCardIds)&&doc.jobCardIds.map(String).includes(jobId))||(doc.purchaseId&&purchaseIds.has(String(doc.purchaseId)))||(Array.isArray(doc.purchaseIds)&&doc.purchaseIds.some(id=>purchaseIds.has(String(id)))));
+const names=[...new Set(linked.map(doc=>(doc.category||"Other Documents")+" · "+(doc.name||"Unnamed attachment")))];
+return {...work,attachmentNames:names};
+});
+}else if(selected==="purchaseAllocations"){
 const [allocations,purchases,jobs]=await Promise.all([GarmentDB.getAll("purchaseAllocations"),GarmentDB.getAll("purchases"),GarmentDB.getAll("jobCards")]);
 const purchaseById=new Map(purchases.map(p=>[String(p.id),p]));
 const jobById=new Map(jobs.map(j=>[String(j.id),j]));
@@ -104,6 +115,97 @@ const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n");
 const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");
 link.href=url;link.download="garment-"+spec.store+"-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);showMessage("CSV downloaded. Open it in Excel, Numbers or Google Sheets.","ok");
 });
-$("printPdf").addEventListener("click",()=>{if(!currentRows.length){showMessage("There are no records to print for this selection.","error");return;}window.print();});
+function reportNode(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=String(text);return el;}
+function printChallanJourney(){
+const selectedIds=new Set(currentRows.map(row=>String(row.challanId||row.id)));
+const groups=new Map();
+currentRows.forEach(row=>{const key=String(row.challanId||row.id);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);});
+const report=document.createElement("div");report.className="journey-report";
+const cover=reportNode("section","journey-cover");cover.append(reportNode("div","journey-kicker","GARMENT PRODUCTION ERP · OFFLINE RECORD"));
+cover.append(reportNode("h1","","Production Journey & Challan File"));
+cover.append(reportNode("p","", "Generated "+new Date().toLocaleString()+" · "+groups.size+" physical challan(s) · "+currentRows.length+" component work record(s)"));
+cover.append(reportNode("p","journey-muted","This report records dispatches, returns, quality, purchase allocation, costing information available in the app, and linked supporting documents. Quantities are individual PCS."));
+report.append(cover);
+const jobById=new Map(journeyContext.jobs.map(job=>[String(job.id),job]));
+const purchaseById=new Map(journeyContext.purchases.map(purchase=>[String(purchase.id),purchase]));
+const allocations=journeyContext.allocations||[],attachments=journeyContext.attachments||[];
+groups.forEach((rows,index)=>{
+const first=rows[0],section=reportNode("section","journey-challan");
+section.append(reportNode("h2","", "Challan "+(index+1)+" · "+(first.erpReference||"ERP reference unavailable")));
+const meta=reportNode("div","journey-meta");
+[[ "Physical challan",first.challanNumber||"—"],["Vendor",first.vendorName||"—"],["Stage",first.process||"—"],["Dispatch date",first.dispatchDate||"—"],["Financial year","FY "+(first.financialYearStart||"—")+"–"+(Number(first.financialYearStart||0)+1)],["Workflow",first.workflowPath||"—"]].forEach(([label,value])=>{const item=reportNode("div","journey-meta-item");item.append(reportNode("strong","",label),reportNode("span","",value));meta.append(item);});
+section.append(meta);
+const byJob=new Map();rows.forEach(row=>{const key=String(row.jobCardId||"");if(!byJob.has(key))byJob.set(key,[]);byJob.get(key).push(row);});
+byJob.forEach((componentRows,jobId)=>{
+const job=jobById.get(jobId),design=reportNode("div","journey-design");
+design.append(reportNode("h3","",(job?.jobCardNumber||componentRows[0].jobCardNumber||"Job Card")+" · "+(job?.designName||componentRows[0].designName||"Design")));
+const table=document.createElement("table"),thead=document.createElement("thead"),head=document.createElement("tr");
+["Component","Material","CUT","Sent PCS","Received PCS","Accepted PCS","Rejected PCS","Pending PCS"].forEach(label=>head.append(reportNode("th","",label)));thead.append(head);table.append(thead);
+const body=document.createElement("tbody");
+componentRows.forEach(work=>{
+const received=(work.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0),accepted=(work.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0)+Number(r.reworkAcceptedPieces||0),0),rejected=(work.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
+const tr=document.createElement("tr");[work.componentName||"—",work.materialName||"—",work.cut??"—",work.sentPieces||0,received,accepted,rejected,Math.max(0,Number(work.sentPieces||0)-received)].forEach(value=>tr.append(reportNode("td","",value)));body.append(tr);
+});
+table.append(body);design.append(table);
+componentRows.forEach(work=>{
+if(!(work.receipts||[]).length)return;
+const receiptTitle=reportNode("h4","journey-subtitle",(work.componentName||"Component")+" · Return & inspection history");design.append(receiptTitle);
+const receiptTable=document.createElement("table"),receiptHead=document.createElement("tr");
+["Return date","Received","Accepted","Rejected","Quality review","Bill / reference","Notes"].forEach(label=>receiptHead.append(reportNode("th","",label)));
+const receiptBody=document.createElement("tbody");(work.receipts||[]).forEach(receipt=>{const tr=document.createElement("tr");[receipt.receiptDate||"—",receipt.receivedPieces||0,receipt.acceptedPieces||0,receipt.rejectedPieces||0,receipt.qualityStatus||"Pending review",receipt.billNumber||"—",receipt.notes||"—"].forEach(value=>tr.append(reportNode("td","",value)));receiptBody.append(tr);});
+receiptTable.append(receiptHead,receiptBody);design.append(receiptTable);
+});
+const linkedReworks=journeyContext.works.filter(item=>item.isRework&&componentRows.some(parent=>(parent.receipts||[]).some(receipt=>String(receipt.reworkDispatchId||"")===String(item.id))));
+if(linkedReworks.length){
+design.append(reportNode("h4","journey-subtitle","Rework history"));
+const reworkTable=document.createElement("table"),reworkHead=document.createElement("tr");
+["Rework reference","Vendor","Date","Sent PCS","Returned PCS","Accepted PCS","Rejected / unreturned PCS","Status"].forEach(label=>reworkHead.append(reportNode("th","",label)));
+const reworkBody=document.createElement("tbody");
+linkedReworks.forEach(rework=>{
+const returned=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.receivedPieces||0),0),accepted=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.acceptedPieces||0),0),rejected=(rework.receipts||[]).reduce((sum,r)=>sum+Number(r.rejectedPieces||0),0);
+const tr=document.createElement("tr");
+const parent=componentRows.find(item=>String(item.id)===String(rework.parentWorkOrderId));
+const parentReceipt=(parent?.receipts||[]).find(receipt=>String(receipt.reworkDispatchId||"")===String(rework.id));
+[rework.erpReference||rework.challanNumber||rework.id,rework.vendorName||"—",rework.dispatchDate||"—",rework.sentPieces||0,returned,accepted,Math.max(0,Number(rework.sentPieces||0)-returned)+rejected,parentReceipt?.reworkClosed?"Closed":Math.max(0,Number(rework.sentPieces||0)-returned)+" pending"].forEach(value=>tr.append(reportNode("td","",value)));
+reworkBody.append(tr);
+});
+reworkTable.append(reworkHead,reworkBody);design.append(reworkTable);
+}
+const relatedAllocations=allocations.filter(a=>String(a.jobCardId)===jobId);
+if(relatedAllocations.length){
+design.append(reportNode("h4","journey-subtitle","Purchase & material allocation"));
+const allocationTable=document.createElement("table"),allocationHead=document.createElement("tr");
+["Component","Material","Supplier","Purchase date","Allocated PCS","Consumed PCS","Remaining PCS","Rate / metre"].forEach(label=>allocationHead.append(reportNode("th","",label)));
+const allocationBody=document.createElement("tbody");
+relatedAllocations.forEach(a=>{const purchase=purchaseById.get(String(a.purchaseId));const tr=document.createElement("tr");[a.componentName||"—",a.materialName||purchase?.materialName||"—",purchase?.supplierName||"—",purchase?.purchaseDate||a.purchaseDate||"—",a.allocatedQuantity||0,a.consumedQuantity||0,Math.max(0,Number(a.allocatedQuantity||0)-Number(a.consumedQuantity||0)),purchase?.ratePerMetre??"—"].forEach(value=>tr.append(reportNode("td","",value)));allocationBody.append(tr);});
+allocationTable.append(allocationHead,allocationBody);design.append(allocationTable);
+}
+const cost=journeyContext.costing.filter(item=>String(item.jobCardId)===jobId).sort((a,b)=>(Number(b.version)||1)-(Number(a.version)||1)||String(b.updatedAt||b.approvedAt||"").localeCompare(String(a.updatedAt||a.approvedAt||"")))[0]||null;
+if(cost){
+design.append(reportNode("h4","journey-subtitle","Costing record (as saved in ERP)"));
+const costText=[["Material",cost.materialCost],["Embroidery",cost.embroidery],["Handwork",cost.handwork],["Zircon",cost.zircon],["Other job-work",cost.extras],["Total lot cost",cost.totalCost],["Cost per accepted unit (saved)",cost.costPerAccepted],["Estimated rejection loss (saved)",cost.rejectionLoss]].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
+const costGrid=reportNode("div","journey-cost-grid");costText.forEach(([label,value])=>{const item=reportNode("div","journey-cost-item");item.append(reportNode("strong","",label),reportNode("span","",value));costGrid.append(item);});design.append(costGrid);
+}
+const designPurchaseIds=new Set(allocations.filter(a=>String(a.jobCardId)===jobId).map(a=>String(a.purchaseId)));
+const designDocs=attachments.filter(doc=>String(doc.challanId||"")===String(first.challanId||first.id)||String(doc.jobCardId||"")===jobId||(Array.isArray(doc.jobCardIds)&&doc.jobCardIds.map(String).includes(jobId))||(doc.purchaseId&&designPurchaseIds.has(String(doc.purchaseId)))||(Array.isArray(doc.purchaseIds)&&doc.purchaseIds.some(id=>designPurchaseIds.has(String(id)))));
+if(designDocs.length){
+design.append(reportNode("h4","journey-subtitle","Supporting documents for this design"));
+designDocs.forEach(doc=>{
+const item=reportNode("div","journey-document");item.append(reportNode("strong","",(doc.category||"Other Documents")+" · "+(doc.name||"Attachment")),reportNode("p","",doc.note||""));
+if(String(doc.type||"").startsWith("image/")){const img=document.createElement("img");img.src=doc.dataUrl;img.alt=doc.name||"Challan attachment";item.append(img);}
+else if(doc.type==="application/pdf"){const object=document.createElement("object");object.data=doc.dataUrl;object.type="application/pdf";object.className="journey-pdf-embed";object.append(reportNode("p","","PDF preview may be available in the browser print dialog."));item.append(object);}
+else item.append(reportNode("p","journey-muted","Document is linked in the ERP record; its content could not be embedded in this printout."));
+design.append(item);
+});
+}
+section.append(design);
+});
+report.append(section);
+});
+$("preview").replaceChildren(report);$("previewTitle").textContent="Production Journey · Print-ready PDF";$("previewHint").textContent="Use your browser's Print option and choose Save as PDF. Challans are grouped with component-level returns, purchase allocations, available costing details and linked document previews.";
+$("rowCount").textContent=String(groups.size);$("columnCount").textContent="Journey report";$("fileType").textContent="PDF";
+window.print();
+}
+$("printPdf").addEventListener("click",()=>{if(!currentRows.length){showMessage("There are no records to print for this selection.","error");return;}if($("dataset").value==="challanJourney"){printChallanJourney();return;}window.print();});
 load().catch(error=>showMessage("Could not load export data: "+error.message,"error"));
 </script><script src="./labels.js"></script>\n</body></html>

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [stock-finished-goods-workflow]
+    branches: [stock-finished-goods-workflow, master-workflow-completion]
 
 jobs:
   syntax:
@@ -27,7 +27,7 @@ jobs:
           files = [
               "index.html", "production.html", "purchases.html",
               "stock.html", "finished-stock.html", "stock-history.html",
-              "finished-stock-history.html"
+              "finished-stock-history.html", "search.html", "vendor-performance.html", "exports.html", "backup.html"
           ]
           for filename in files:
               html = Path(filename).read_text(encoding="utf-8")
