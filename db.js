@@ -949,9 +949,9 @@
   async function removePurchaseWithStock(purchaseId) {
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "activityLog"], "readwrite");
+      const tx = db.transaction(["purchases", "purchaseAllocations", "stockMovements", "attachments", "activityLog"], "readwrite");
       const purchases = tx.objectStore("purchases"), allocations = tx.objectStore("purchaseAllocations");
-      const movements = tx.objectStore("stockMovements"), logs = tx.objectStore("activityLog");
+      const movements = tx.objectStore("stockMovements"), attachments = tx.objectStore("attachments"), logs = tx.objectStore("activityLog");
       let result = null, failure = null;
       const fail = error => { failure = error instanceof Error ? error : new Error(String(error)); try { tx.abort(); } catch (_) {} };
       const request = purchases.get(purchaseId);
@@ -967,11 +967,17 @@
           const rate = Number(previous.ratePerMetre ?? previous.unitRate ?? 0);
           const stamp = new Date().toISOString();
           if (usedPieces <= 0.0001 && usedMetres <= 0.0001) {
-            linked.forEach(item => allocations.delete(item.id));
-            purchases.delete(purchaseId);
-            movements.delete("purchase-" + purchaseId);
-            logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "deleted", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Purchase removed because none of its allocated material had been consumed. Unused quantity was removed from stock." });
-            result = { deleted: true, retained: false, purchaseId };
+            const attachmentRequest = attachments.getAll();
+            attachmentRequest.onsuccess = () => {
+              const linkedAttachments = (attachmentRequest.result || []).filter(item => String(item.purchaseId || "") === String(purchaseId));
+              linkedAttachments.forEach(item => attachments.delete(item.id));
+              linked.forEach(item => allocations.delete(item.id));
+              purchases.delete(purchaseId);
+              movements.delete("purchase-" + purchaseId);
+              logs.add({ id: "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2,9), action: "deleted", section: "purchases", recordId: String(purchaseId), recordLabel: String(previous.materialName || purchaseId), timestamp: stamp, notes: "Purchase and " + linkedAttachments.length + " attached document(s) deleted together because none of its allocated material had been consumed. Unused quantity was removed from stock." });
+              result = { deleted: true, retained: false, purchaseId, deletedAttachments: linkedAttachments.length };
+            };
+            attachmentRequest.onerror = () => fail(attachmentRequest.error || new Error("Could not remove the purchase's attached documents. The purchase was left unchanged."));
             return;
           }
           const retainedPieces = Math.ceil(usedPieces - 0.000001);
