@@ -2014,11 +2014,11 @@
     const fyStart=dateObject.getMonth()>=3?dateObject.getFullYear():dateObject.getFullYear()-1;
     const db=await openDatabase();
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(["workOrders","vendors","activityLog"],"readwrite");
-      const works=tx.objectStore("workOrders"),vendors=tx.objectStore("vendors"),logs=tx.objectStore("activityLog");
+      const tx=db.transaction(["workOrders","vendors","stockMovements","activityLog"],"readwrite");
+      const works=tx.objectStore("workOrders"),vendors=tx.objectStore("vendors"),stock=tx.objectStore("stockMovements"),logs=tx.objectStore("activityLog");
       let failure=null,settled=false;
       const fail=error=>{if(failure)return;failure=error instanceof Error?error:new Error(String(error));try{tx.abort();}catch(_){}};
-      const requests={allWorks:works.getAll(),allVendors:vendors.getAll()};
+      const requests={allWorks:works.getAll(),allVendors:vendors.getAll(),allMovements:stock.getAll()};
       const values={};let pending=Object.keys(requests).length;
       const finish=()=>{
         if(--pending!==0||failure)return;
@@ -2051,11 +2051,18 @@
           const now=new Date().toISOString();
           group.forEach(previous=>{
             works.put({...previous,vendorId:vendor.id,vendorName:vendor.name||"",dispatchDate:nextDate,financialYearStart:fyStart,challanNumber:nextNumber,notes:nextNotes,updatedAt:now});
+            const stockMovement=(values.allMovements||[]).find(item=>String(item.id)==="consumption-"+String(previous.id));
+            if(stockMovement){
+              stockMovement.movementDate=nextDate;
+              stockMovement.notes="Material used for first dispatch of "+(previous.componentName||"component")+" · "+(previous.process||"")+" · "+nextNumber;
+              stockMovement.updatedAt=now;
+              stock.put(stockMovement);
+            }
             all.filter(item=>item.isRework&&String(item.parentWorkOrderId)===String(previous.id)).forEach(rework=>{
               works.put({...rework,challanNumber:nextNumber,updatedAt:now});
             });
           });
-          logs.add({id:"activity-"+Date.now()+"-challan-edit-"+Math.random().toString(36).slice(2,9),action:"updated",section:"challans",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Shared challan details updated for "+group.length+" component rows. Dispatch quantities, component records, process, receipts, stock movements and internal ERP reference were preserved."});
+          logs.add({id:"activity-"+Date.now()+"-challan-edit-"+Math.random().toString(36).slice(2,9),action:"updated",section:"challans",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Shared challan details updated for "+group.length+" component rows. Linked original material stock movement dates and challan references were updated; quantities and material balances were preserved."});
           logs.add({id:"activity-"+Date.now()+"-challan-work-"+Math.random().toString(36).slice(2,9),action:"updated",section:"workOrders",recordId:String(challanId),recordLabel:String(first.erpReference||first.challanNumber||challanId),timestamp:now,notes:"Physical challan "+first.challanNumber+" updated to "+nextNumber+"; vendor "+(first.vendorName||"")+"; date "+first.dispatchDate+" → "+nextDate+"."});
         }catch(error){fail(error);}
       };
