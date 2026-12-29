@@ -298,6 +298,14 @@
         if (--pending !== 0 || settled) return;
         if (!job) { fail(new Error("The Job Card could not be found. Refresh and try again.")); return; }
         if (job.status !== "completed") { fail(new Error("Only a completed Job Card can be reopened. Refresh and try again.")); return; }
+        const hasJobLedger = (finishedRows || []).some(item => String(item.jobCardId) === String(job.id));
+        const reversalQuantity = Math.max(0, Number(job.completion && job.completion.acceptedPieces) || 0);
+        const currentDesignBalance = (finishedRows || []).filter(item => String(item.designName || "Unnamed design") === String(job.designName || "Unnamed design")).reduce((sum, item) => sum + Number(item.quantityPieces || 0), 0);
+        const availableBeforeReversal = currentDesignBalance + (hasJobLedger ? 0 : reversalQuantity);
+        if (availableBeforeReversal - reversalQuantity < 0) {
+          fail(new Error("This Job Card cannot be reopened because finished stock for " + (job.designName || "this design") + " has only " + Math.max(0, availableBeforeReversal) + " PCS available, but reopening would reverse " + reversalQuantity + " PCS. Correct the finished stock balance first. No changes were saved."));
+          return;
+        }
         const linkedCostings = (costingRows || []).filter(item => item.jobCardId === jobCardId);
         const currentApproved = linkedCostings
           .filter(item => item.status === "approved" && item.isCurrent !== false)
@@ -341,9 +349,8 @@
         const history = [...(job.completionHistory || [])];
         if (job.completion) {
           history.push(job.completion);
-          const hasJobLedger = (finishedRows || []).some(item => String(item.jobCardId) === String(job.id));
           if (!hasJobLedger) {
-            finishedMovements.add({ id: "legacy-fg-" + job.id, movementType: "addition", quantityPieces: Math.max(0, Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: job.completion.completedAt || job.jobDate || now.slice(0,10), sourceType: "legacy_completion", sourceId: job.id, reason: "Existing completed Job Card carried forward before reopening.", createdAt: now });
+            finishedMovements.add({ id: "legacy-fg-" + job.id, movementType: "addition", quantityPieces: reversalQuantity, jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: job.completion.completedAt || job.jobDate || now.slice(0,10), sourceType: "legacy_completion", sourceId: job.id, reason: "Existing completed Job Card carried forward before reopening.", createdAt: now });
           }
           const reversalId = "fg-reopen-" + job.id + "-" + (job.completion.completedAt || now);
           finishedMovements.add({ id: reversalId, movementType: "deduction", quantityPieces: -Math.abs(Number(job.completion.acceptedPieces) || 0), jobCardId: job.id, jobCardNumber: job.jobCardNumber || "", designName: job.designName || "", movementDate: now.slice(0,10), sourceType: "job_reopen", sourceId: job.id, reason: "Finished stock reversed because the Job Card was reopened.", createdAt: now });
@@ -1078,6 +1085,16 @@
         if (!job) { fail(new Error("This Job Card could not be found. Refresh and try again.")); return; }
         const wasCompleted = job.status === "completed";
         if (job.status === "cancelled") { fail(new Error("This Job Card is already cancelled.")); return; }
+        if (wasCompleted && job.completion) {
+          const hasJobLedger = (finishedRows || []).some(item => String(item.jobCardId) === String(job.id));
+          const reversalQuantity = Math.max(0, Number(job.completion.acceptedPieces) || 0);
+          const currentDesignBalance = (finishedRows || []).filter(item => String(item.designName || "Unnamed design") === String(job.designName || "Unnamed design")).reduce((sum, item) => sum + Number(item.quantityPieces || 0), 0);
+          const availableBeforeReversal = currentDesignBalance + (hasJobLedger ? 0 : reversalQuantity);
+          if (availableBeforeReversal - reversalQuantity < 0) {
+            fail(new Error("This Job Card cannot be cancelled because finished stock for " + (job.designName || "this design") + " has only " + Math.max(0, availableBeforeReversal) + " PCS available, but cancellation would reverse " + reversalQuantity + " PCS. Correct the finished stock balance first. No changes were saved."));
+            return;
+          }
+        }
         const linked = workRows.filter(work => work && String(work.jobCardId) === String(jobCardId));
         const withReceipts = wasCompleted ? [] : linked.filter(work => Array.isArray(work.receipts) && work.receipts.length > 0);
         if (withReceipts.length) {
