@@ -2411,7 +2411,9 @@
     const status = await getAutomaticBackupStatus();
     const now = Date.now();
     const last = status.latest && new Date(status.latest.createdAt).getTime();
-    if (!force && Number.isFinite(last) && now - last < days * 24 * 60 * 60 * 1000) return status.latest;
+    let previousIssue = false;
+    try { previousIssue = !!localStorage.getItem("garmentProductionAutomaticBackupIssue"); } catch (_) {}
+    if (!force && !previousIssue && Number.isFinite(last) && now - last < days * 24 * 60 * 60 * 1000) return status.latest;
 
     try {
       const backup = await exportAll();
