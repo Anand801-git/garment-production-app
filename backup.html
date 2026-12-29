@@ -56,7 +56,7 @@ input[type=file]{display:block;width:100%;margin:14px 0;font-size:13px}
 </section>
 <section class="panel">
 <h3>Automatic local snapshots</h3>
-<div class="backup-reminder"><h3 id="automaticBackupTitle">Checking automatic backup status…</h3><p id="automaticBackupText">Checking saved snapshots on this device.</p></div>
+<div class="backup-reminder"><h3 id="automaticBackupTitle">Checking automatic backup status…</h3><p id="automaticBackupText">Checking saved snapshots on this device.</p><p id="automaticBackupWarning" class="due" hidden></p></div>
 <p class="hint">The app keeps up to 10 recent automatic snapshots in this browser. You can download an individual snapshot or restore it. Restoring first saves the current records as a safety snapshot.</p>
 <div id="automaticBackupList" class="snapshot-list" aria-live="polite">Loading saved snapshots…</div>
 </section>
@@ -182,7 +182,14 @@ buttons.forEach(button=>button.disabled=false);
 }
 async function renderAutomaticBackupStatus(){
 const list=$("automaticBackupList");
+const warning=$("automaticBackupWarning");
 try{
+const issue=localStorage.getItem("garmentProductionAutomaticBackupIssue");
+if(issue){
+try{const parsed=JSON.parse(issue);warning.textContent="Backup warning ("+new Date(parsed.at).toLocaleString()+"): "+parsed.message;}
+catch(_){warning.textContent="Automatic backup warning: "+issue;}
+warning.hidden=false;
+}else{warning.hidden=true;warning.textContent="";}
 const snapshots=await GarmentDB.getAutomaticBackupSnapshots();
 const prefs=await GarmentDB.get("settings","app-preferences");
 const days=prefs&&[1,7,14,30].includes(Number(prefs.automaticBackupDays))?Number(prefs.automaticBackupDays):1;
