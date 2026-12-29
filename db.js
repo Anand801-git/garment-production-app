@@ -2398,6 +2398,13 @@
     return { latest: snapshots[0] || null, count: snapshots.length };
   }
 
+  function setAutomaticBackupIssue(message) {
+    try {
+      if (message) localStorage.setItem("garmentProductionAutomaticBackupIssue", JSON.stringify({ message: String(message), at: new Date().toISOString() }));
+      else localStorage.removeItem("garmentProductionAutomaticBackupIssue");
+    } catch (_) {}
+  }
+
   async function maybeCreateAutomaticBackup(force) {
     const prefs = await get("settings", "app-preferences");
     const days = [1, 7, 14, 30].includes(Number(prefs && prefs.automaticBackupDays)) ? Number(prefs.automaticBackupDays) : 1;
@@ -2405,28 +2412,51 @@
     const now = Date.now();
     const last = status.latest && new Date(status.latest.createdAt).getTime();
     if (!force && Number.isFinite(last) && now - last < days * 24 * 60 * 60 * 1000) return status.latest;
-    const backup = await exportAll();
-    const snapshot = {
-      id: "auto-backup-" + new Date().toISOString().replace(/[^0-9]/g, ""),
-      createdAt: new Date().toISOString(),
-      recordCount: Object.values(backup.stores).reduce((sum, rows) => sum + rows.length, 0),
-      backup
-    };
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction("backupSnapshots", "readwrite");
-      const store = transaction.objectStore("backupSnapshots");
-      store.put(snapshot);
-      const allRequest = store.getAll();
-      allRequest.onsuccess = () => {
-        const rows = (allRequest.result || []).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-        rows.slice(10).forEach(row => store.delete(row.id));
+
+    try {
+      const backup = await exportAll();
+      const snapshot = {
+        id: "auto-backup-" + new Date().toISOString().replace(/[^0-9]/g, ""),
+        createdAt: new Date().toISOString(),
+        recordCount: Object.values(backup.stores).reduce((sum, rows) => sum + rows.length, 0),
+        backup
       };
-      allRequest.onerror = () => reject(allRequest.error || new Error("Could not maintain automatic backup history."));
-      transaction.oncomplete = () => resolve(snapshot);
-      transaction.onerror = () => reject(transaction.error || new Error("Automatic backup could not be saved."));
-      transaction.onabort = () => reject(transaction.error || new Error("Automatic backup was cancelled."));
-    });
+      const snapshotBytes = new Blob([JSON.stringify(snapshot)]).size;
+      let storageEstimate = null;
+      try {
+        if (navigator.storage && typeof navigator.storage.estimate === "function") storageEstimate = await navigator.storage.estimate();
+      } catch (_) {}
+      if (storageEstimate && Number.isFinite(storageEstimate.quota) && Number.isFinite(storageEstimate.usage)) {
+        const availableBytes = Math.max(0, storageEstimate.quota - storageEstimate.usage);
+        const safetyReserve = Math.max(10 * 1024 * 1024, Math.ceil(snapshotBytes * 0.2));
+        if (availableBytes < snapshotBytes + safetyReserve) {
+          throw new Error("Automatic snapshot skipped because this device is running low on browser storage. About " + (availableBytes / (1024 * 1024)).toFixed(1) + " MB is available, while this snapshot needs about " + (snapshotBytes / (1024 * 1024)).toFixed(1) + " MB plus a safety reserve. Your purchase documents and business records were not deleted. Free some device/browser storage and try again.");
+        }
+      }
+      const db = await openDatabase();
+      const savedSnapshot = await new Promise((resolve, reject) => {
+        const transaction = db.transaction("backupSnapshots", "readwrite");
+        const store = transaction.objectStore("backupSnapshots");
+        store.put(snapshot);
+        const allRequest = store.getAll();
+        allRequest.onsuccess = () => {
+          const rows = (allRequest.result || []).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+          rows.slice(10).forEach(row => store.delete(row.id));
+        };
+        allRequest.onerror = () => reject(allRequest.error || new Error("Could not maintain automatic backup history."));
+        transaction.oncomplete = () => resolve(snapshot);
+        transaction.onerror = () => reject(transaction.error || new Error("Automatic backup could not be saved."));
+        transaction.onabort = () => reject(transaction.error || new Error("Automatic backup was cancelled."));
+      });
+      setAutomaticBackupIssue("");
+      return savedSnapshot;
+    } catch (error) {
+      const message = error && error.name === "QuotaExceededError"
+        ? "Automatic snapshot could not be saved because browser storage is full. Your original purchase documents and business records were not deleted. Free some device/browser storage and try again."
+        : (error && error.message) || "Automatic snapshot could not be saved.";
+      setAutomaticBackupIssue(message);
+      throw error;
+    }
   }
 
   async function exportAll() {
