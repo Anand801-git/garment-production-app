@@ -2094,57 +2094,69 @@
     if (!record || !record.id) throw new Error("A valid dispatch record is required.");
     const db = await openDatabase();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["workOrders", "activityLog"], "readwrite");
+      const tx = db.transaction(["workOrders", "stockMovements", "activityLog"], "readwrite");
       const works = tx.objectStore("workOrders");
+      const movements = tx.objectStore("stockMovements");
       const logs = tx.objectStore("activityLog");
       const allRequest = works.getAll();
       let result = null;
       allRequest.onsuccess = () => {
         const all = allRequest.result || [];
-        const previous = all.find(item => item.id === record.id);
-        if (!previous) { tx.abort(); reject(new Error("Dispatch not found. Refresh and try again.")); return; }
-        const linkedReworks = all.filter(item => item.isRework && item.parentWorkOrderId === record.id);
+        const previous = all.find(item => String(item.id) === String(record.id));
+        if (!previous) { try { tx.abort(); } catch (_) {} reject(new Error("Dispatch not found. Refresh and try again.")); return; }
+        const linkedReworks = all.filter(item => item.isRework && String(item.parentWorkOrderId) === String(record.id));
         const nextNumber = String(record.challanNumber || "").trim();
         if(nextNumber){
           const date=new Date(String(record.dispatchDate||previous.dispatchDate||"").slice(0,10)+"T00:00:00");
           const fy=Number.isInteger(Number(record.financialYearStart))?Number(record.financialYearStart):Number.isFinite(date.getTime())?(date.getMonth()>=3?date.getFullYear():date.getFullYear()-1):-1;
           const duplicate=all.some(item=>{
             if(String(item.id)===String(record.id)||item.cancelled||item.isRework)return false;
-            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")===String(record.vendorId||previous.vendorId||""))return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||previous.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")===String(record.vendorId||previous.vendorId||""))return false;
             const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
             const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
             return otherFy===fy;
           });
-          if(duplicate){tx.abort();reject(new Error("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."));return;}
+          if(duplicate){try{tx.abort();}catch(_){}reject(new Error("That physical challan number is already recorded for a different vendor at this work stage in the same financial year."));return;}
         }
         const updatedAt = record.updatedAt || new Date().toISOString();
         const nextRecord = { ...record, challanNumber: nextNumber, receipts: (record.receipts || []).map(receipt =>
           receipt.reworkDispatchId ? { ...receipt, reworkChallanNumber: nextNumber } : receipt
         ) };
-        works.put(nextRecord);
-        linkedReworks.forEach(linked => {
-          works.put({ ...linked, challanNumber: nextNumber, updatedAt });
-        });
-        const stamp = new Date().toISOString();
-        logs.add({
-          id: "activity-" + Date.now() + "-dispatch-edit-" + Math.random().toString(36).slice(2, 9),
-          action: "updated",
-          section: "workOrders",
-          recordId: String(nextRecord.id),
-          recordLabel: String(nextRecord.jobCardNumber || nextRecord.challanNumber || nextRecord.id),
-          timestamp: stamp,
-          notes: auditChangeNotes(previous,nextRecord,"Dispatch details and linked rework references were updated together. Quantities, process, receipts and stock movements were not changed.")
-        });
-        linkedReworks.forEach(linked => logs.add({
-          id: "activity-" + Date.now() + "-rework-edit-" + Math.random().toString(36).slice(2, 9),
-          action: "updated",
-          section: "workOrders",
-          recordId: String(linked.id),
-          recordLabel: String(linked.jobCardNumber || linked.challanNumber || linked.id),
-          timestamp: stamp,
-          notes: "Challan number: " + String(linked.challanNumber || "(blank)") + " → " + nextNumber + ". Original challan reference updated together with its parent dispatch."
-        }));
-        result = nextRecord;
+        const movementRequest = movements.get("consumption-" + String(previous.id));
+        movementRequest.onsuccess = () => {
+          const originalMovement = movementRequest.result || null;
+          if (originalMovement && !originalMovement.reversedAt) {
+            originalMovement.movementDate = String(nextRecord.dispatchDate || previous.dispatchDate || "").slice(0,10);
+            originalMovement.notes = "Material used for first dispatch of " + (nextRecord.componentName || "component") + " · " + (nextRecord.process || "") + " · " + nextNumber;
+            originalMovement.updatedAt = updatedAt;
+            movements.put(originalMovement);
+          }
+          works.put(nextRecord);
+          linkedReworks.forEach(linked => {
+            works.put({ ...linked, challanNumber: nextNumber, updatedAt });
+          });
+          const stamp = new Date().toISOString();
+          logs.add({
+            id: "activity-" + Date.now() + "-dispatch-edit-" + Math.random().toString(36).slice(2, 9),
+            action: "updated",
+            section: "workOrders",
+            recordId: String(nextRecord.id),
+            recordLabel: String(nextRecord.jobCardNumber || nextRecord.challanNumber || nextRecord.id),
+            timestamp: stamp,
+            notes: auditChangeNotes(previous,nextRecord,"Dispatch details, linked rework references and the original material stock movement date/challan reference were updated together. Material quantities and balances were preserved.")
+          });
+          linkedReworks.forEach(linked => logs.add({
+            id: "activity-" + Date.now() + "-rework-edit-" + Math.random().toString(36).slice(2, 9),
+            action: "updated",
+            section: "workOrders",
+            recordId: String(linked.id),
+            recordLabel: String(linked.jobCardNumber || linked.challanNumber || linked.id),
+            timestamp: stamp,
+            notes: "Challan number: " + String(linked.challanNumber || "(blank)") + " → " + nextNumber + ". Original challan reference updated together with its parent dispatch."
+          }));
+          result = nextRecord;
+        };
+        movementRequest.onerror = () => { try { tx.abort(); } catch (_) {} reject(movementRequest.error || new Error("Could not load the original material stock movement. No dispatch changes were saved.")); };
       };
       allRequest.onerror = () => { try { tx.abort(); } catch (_) {} reject(allRequest.error || new Error("Could not load linked dispatch history.")); };
       tx.oncomplete = () => {
