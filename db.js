@@ -1334,12 +1334,12 @@
           const previousRef = (values.existingLogs || []).some(item => String(item.section) === "challans" && String(item.recordLabel) === String(first.erpReference));
           if (previousRef || (values.existingWorks || []).some(item => String(item.erpReference || "") === String(first.erpReference))) throw new Error("This internal ERP reference has already been used. Generate a new challan reference.");
           const sameNumber = (values.existingWorks || []).some(item => {
-            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase() || String(item.vendorId || "") === String(first.vendorId || "")) return false;
+            if (item.cancelled || item.isRework || String(item.challanNumber || "").trim().toLowerCase() !== String(first.challanNumber || "").trim().toLowerCase() || String(item.process || "").trim().toLowerCase() !== String(first.process || "").trim().toLowerCase() || String(item.vendorId || "") !== String(first.vendorId || "")) return false;
             const date = new Date(String(item.dispatchDate || "").slice(0,10) + "T00:00:00");
             const itemFy = Number.isInteger(Number(item.financialYearStart)) ? Number(item.financialYearStart) : Number.isFinite(date.getTime()) ? (date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1) : -1;
             return itemFy === Number(first.financialYearStart);
           });
-          if (sameNumber) throw new Error("This physical challan number is already recorded for this work stage in the same financial year.");
+          if (sameNumber) throw new Error("This vendor has already used this physical challan number for this work stage in the same financial year.");
           if (!first.challanId || !first.erpReference || !String(first.challanNumber || "").trim() || !String(first.vendorId || "").trim() || !String(first.process || "").trim() || !String(first.dispatchDate || "").trim()) throw new Error("The physical challan is missing its internal reference, physical number, vendor, date or work stage.");
           const challanDateText=String(first.dispatchDate||"");
           const challanDate=new Date(challanDateText+"T00:00:00");
@@ -2054,12 +2054,12 @@
           const processKey=String(first.process||"").trim().toLowerCase();
           const duplicate=all.some(item=>{
             if(item.cancelled||item.isRework||group.some(row=>String(row.id)===String(item.id)))return false;
-            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey||String(item.vendorId||"")===nextVendorId)return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||"").trim().toLowerCase()!==processKey||String(item.vendorId||"")!==nextVendorId)return false;
             const existingDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
             const existingFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(existingDate.getTime())?(existingDate.getMonth()>=3?existingDate.getFullYear():existingDate.getFullYear()-1):-1;
             return existingFy===fyStart;
           });
-          if(duplicate)throw new Error("That physical challan number is already used for this work stage in the same financial year.");
+          if(duplicate)throw new Error("That vendor has already used this physical challan number for this work stage in the same financial year.");
           if(nextVendorId!==String(first.vendorId||"")){
             const jobIds=new Set(group.map(item=>String(item.jobCardId)));
             const conflict=all.find(item=>!item.cancelled&&!item.isRework&&!group.some(row=>String(row.id)===String(item.id))&&jobIds.has(String(item.jobCardId))&&String(item.process||"").trim().toLowerCase()===processKey&&String(item.vendorId||"")!==nextVendorId);
@@ -2111,7 +2111,7 @@
           const fy=Number.isInteger(Number(record.financialYearStart))?Number(record.financialYearStart):Number.isFinite(date.getTime())?(date.getMonth()>=3?date.getFullYear():date.getFullYear()-1):-1;
           const duplicate=all.some(item=>{
             if(String(item.id)===String(record.id)||item.cancelled||item.isRework)return false;
-            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||previous.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")===String(record.vendorId||previous.vendorId||""))return false;
+            if(String(item.challanNumber||"").trim().toLowerCase()!==nextNumber.toLowerCase()||String(item.process||previous.process||"").trim().toLowerCase()!==String(record.process||previous.process||"").trim().toLowerCase()||String(item.vendorId||"")!==String(record.vendorId||previous.vendorId||""))return false;
             const otherDate=new Date(String(item.dispatchDate||"").slice(0,10)+"T00:00:00");
             const otherFy=Number.isInteger(Number(item.financialYearStart))?Number(item.financialYearStart):Number.isFinite(otherDate.getTime())?(otherDate.getMonth()>=3?otherDate.getFullYear():otherDate.getFullYear()-1):-1;
             return otherFy===fy;
