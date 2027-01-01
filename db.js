@@ -2609,6 +2609,32 @@
       if (movement.sourceType === "workOrder" && movement.sourceId && !works.has(String(movement.sourceId))) add("Stock movements", movement.id, "source challan was not found.");
     });
 
+    const finishedBalances = new Map();
+    (stores.finishedStockMovements || []).forEach(movement => {
+      const label = movement.designName || movement.jobCardNumber || movement.id || "Finished Stock movement";
+      const quantity = Number(movement.quantityPieces);
+      if (!Number.isSafeInteger(quantity) || quantity === 0) add("Finished Stock movements", movement.id, "PCS quantity must be a non-zero whole number.");
+      if (typeof movement.designName !== "string" || !movement.designName.trim()) add("Finished Stock movements", movement.id, "design name is missing.");
+      const dateText = String(movement.movementDate || "");
+      const dateMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateText);
+      const validDate = !!dateMatch && (() => {
+        const year = Number(dateMatch[1]), month = Number(dateMatch[2]), day = Number(dateMatch[3]);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+      })();
+      if (!validDate) add("Finished Stock movements", movement.id, "movement date is missing or is not a valid calendar date in YYYY-MM-DD format.");
+      if (["job_completion", "job_reopen", "legacy_completion"].includes(String(movement.sourceType || ""))) {
+        if (!movement.jobCardId || !jobs.has(String(movement.jobCardId))) add("Finished Stock movements", movement.id, "linked Job Card was not found.");
+      }
+      if (Number.isSafeInteger(quantity) && typeof movement.designName === "string" && movement.designName.trim()) {
+        const designKey = movement.designName.trim();
+        finishedBalances.set(designKey, (finishedBalances.get(designKey) || 0) + quantity);
+      }
+    });
+    finishedBalances.forEach((balance, designName) => {
+      if (balance < 0) add("Finished Stock", designName, "finished stock movement history produces a negative balance (" + balance + " PCS).");
+    });
+
     if (issues.length) {
       const shown = issues.slice(0, 10).map(item => "• " + item).join("\\n");
       const extra = issues.length > 10 ? "\\n…and " + (issues.length - 10) + " more issue(s)." : "";
