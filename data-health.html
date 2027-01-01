@@ -112,7 +112,7 @@ finishedIds.add(id);
 const quantity=Number(m.quantityPieces);
 if(!Number.isSafeInteger(quantity)||quantity===0)add("error","Finished Stock movements",record,"Invalid PCS quantity","Finished Stock movement quantity must be a non-zero whole number.");
 if(!String(m.designName||"").trim())add("error","Finished Stock movements",record,"Design name missing","This movement has no design name, so its finished stock balance cannot be grouped reliably.");
-if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(m.movementDate||"")))add("warning","Finished Stock movements",record,"Movement date missing or invalid","This movement does not have a valid YYYY-MM-DD movement date.");
+const movementDate=String(m.movementDate||"");const dateMatch=/^(\d{4})-(\d{2})-(\d{2})$/.exec(movementDate);const validMovementDate=!!dateMatch&&(()=>{const year=Number(dateMatch[1]),month=Number(dateMatch[2]),day=Number(dateMatch[3]);const parsed=new Date(Date.UTC(year,month-1,day));return parsed.getUTCFullYear()===year&&parsed.getUTCMonth()===month-1&&parsed.getUTCDate()===day;})();if(!validMovementDate)add("warning","Finished Stock movements",record,"Movement date missing or invalid","This movement does not have a valid calendar date in YYYY-MM-DD format.");
 const design=String(m.designName||"Unnamed design");
 if(Number.isSafeInteger(quantity))finishedBalance.set(design,(finishedBalance.get(design)||0)+quantity);
 if(["job_completion","job_reopen","legacy_completion"].includes(String(m.sourceType||""))){
