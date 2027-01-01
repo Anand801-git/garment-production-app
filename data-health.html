@@ -27,7 +27,7 @@ const norm=v=>String(v??"").trim().toLocaleLowerCase();
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 function add(level,section,record,title,detail){issues.push({level,section,record:String(record||"Record"),title,detail});}
 function duplicateCheck(list,getKey,section,label){const seen=new Map();list.forEach(r=>{const key=norm(getKey(r));if(!key)return;if(seen.has(key))add("error",section,getKey(r),"Duplicate "+label,"This value also appears in another record. Keep one unique value per record.");else seen.set(key,r.id);});}
-function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity,stockMovements,allocations){
+function inspect(jobs,designs,vendors,materials,purchases,works,costings,production,expenses,activity,stockMovements,allocations,finishedMovements){
 duplicateCheck(jobs,j=>j.jobCardNumber,"Job Cards","Job Card number");
 duplicateCheck(designs,d=>d.name,"Design Library","design name");
 duplicateCheck(works.filter(w=>!w.isRework),w=>w.challanNumber,"Vendor dispatches","challan number");
@@ -99,14 +99,42 @@ purchases.forEach(p=>{if(!purchaseMovementIds.has(String(p.id))&&p.materialId&&s
 stockByMaterial.forEach((balance,materialId)=>{if(balance< -0.001){const material=materials.find(m=>m.id===materialId);add("warning","Material stock",material?.materialName||materialId,"Negative material stock balance","The stock register calculation shows "+balance.toFixed(3)+" metres available for this material. Negative stock is allowed by the app, but review purchases, consumption and corrections.");}});
 stockMovements.forEach(m=>{if(m.materialId&&!materials.some(x=>x.id===m.materialId))add("warning","Stock movements",m.materialName||m.id,"Material link not found","This stock movement refers to a material record that is no longer available. The saved movement remains in the ledger.");if(!Number.isFinite(Number(m.quantityMetres)))add("error","Stock movements",m.materialName||m.id,"Invalid stock quantity","Stock movement quantity is not a valid number.");if(m.sourceType==="workOrder"&&m.sourceId&&!works.some(w=>w.id===m.sourceId))add("warning","Stock movements",m.materialName||m.id,"Dispatch link not found","This consumption movement points to a missing dispatch record.");
 if(m.sourceType==="purchase"&&m.sourceId&&!purchases.some(p=>p.id===m.sourceId))add("warning","Stock movements",m.materialName||m.id,"Purchase link not found","This purchase movement points to a missing purchase record.");});
+
+const finishedIds=new Set();
+const finishedBalance=new Map();
+const finishedJobMovementKeys=new Set();
+finishedMovements.forEach(m=>{
+const id=String(m.id||"");
+const record=String(m.designName||m.jobCardNumber||m.id||"Unknown movement");
+if(!id)add("error","Finished Stock movements",record,"Movement ID missing","This Finished Stock movement has no record ID.");
+else if(finishedIds.has(id))add("error","Finished Stock movements",record,"Duplicate movement ID","More than one Finished Stock movement uses the same ID: "+id+".");
+finishedIds.add(id);
+const quantity=Number(m.quantityPieces);
+if(!Number.isSafeInteger(quantity)||quantity===0)add("error","Finished Stock movements",record,"Invalid PCS quantity","Finished Stock movement quantity must be a non-zero whole number.");
+if(!String(m.designName||"").trim())add("error","Finished Stock movements",record,"Design name missing","This movement has no design name, so its finished stock balance cannot be grouped reliably.");
+if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(m.movementDate||"")))add("warning","Finished Stock movements",record,"Movement date missing or invalid","This movement does not have a valid YYYY-MM-DD movement date.");
+const design=String(m.designName||"Unnamed design");
+if(Number.isSafeInteger(quantity))finishedBalance.set(design,(finishedBalance.get(design)||0)+quantity);
+if(["job_completion","job_reopen","legacy_completion"].includes(String(m.sourceType||""))){
+if(!m.jobCardId||!jobs.some(j=>String(j.id)===String(m.jobCardId)))add("error","Finished Stock movements",record,"Job Card link not found","This production-related finished stock movement points to a Job Card that cannot be found.");
+}
+if(m.sourceType==="job_completion"&&m.jobCardId){
+const key=String(m.jobCardId)+"|"+String(m.createdAt||m.movementDate||"");
+if(finishedJobMovementKeys.has(key))add("warning","Finished Stock movements",record,"Possible duplicate completion movement","More than one completion movement for this Job Card has the same recorded creation time. Review the history; no records were changed.");
+finishedJobMovementKeys.add(key);
+}
+});
+finishedBalance.forEach((balance,design)=>{
+if(balance<0)add("error","Finished Stock",design,"Negative finished stock balance","Finished Stock movement history calculates a balance of "+balance+" PCS for this design. Review its additions, deductions and manual corrections.");
+});
 }
 async function run(){
 $("runAgain").disabled=true;$("runAgain").textContent="Checking…";
 try{
-const stores=["jobCards","designs","vendors","materials","purchases","purchaseAllocations","workOrders","costing","production","expenses","activityLog","stockMovements"];
+const stores=["jobCards","designs","vendors","materials","purchases","purchaseAllocations","workOrders","costing","production","expenses","activityLog","stockMovements","finishedStockMovements"];
 const data=await Promise.all(stores.map(name=>GarmentDB.getAll(name)));const by=Object.fromEntries(stores.map((name,i)=>[name,data[i]]));
 recordCount=data.reduce((n,list)=>n+list.length,0);coverage=stores.map((name,i)=>name+": "+data[i].length).join(" · ");issues=[];
-inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog,by.stockMovements,by.purchaseAllocations);
+inspect(by.jobCards,by.designs,by.vendors,by.materials,by.purchases,by.workOrders,by.costing,by.production,by.expenses,by.activityLog,by.stockMovements,by.purchaseAllocations,by.finishedStockMovements);
 render();
 }catch(error){$("coverage").textContent="Could not complete the check: "+error.message;}finally{$("runAgain").disabled=false;$("runAgain").textContent="Run check again";}
 }
