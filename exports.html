@@ -20,7 +20,7 @@ button{cursor:pointer;border:0;border-radius:8px;padding:12px 15px;background:va
 <h3>Choose an export</h3>
 <div class="grid">
 <div class="field"><label for="dataset">Data to export</label><select id="dataset">
-<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="challanJourney">Production Journey & Challan Documents</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option><option value="purchaseAllocations">Purchase Allocation History</option><option value="stockMovements">Stock Movement History</option>
+<option value="jobCards">Job Cards</option><option value="purchases">Material Purchases</option><option value="materials">Material Register</option><option value="workOrders">Vendor Dispatches & Receipts</option><option value="challanJourney">Production Journey & Challan Documents</option><option value="costing">Costing Records</option><option value="vendors">Vendor Register</option><option value="expenses">Packaging Expenses</option><option value="production">Older Production Entries</option><option value="activityLog">Activity History</option><option value="designs">Design Library</option><option value="purchaseAllocations">Purchase Allocation History</option><option value="stockMovements">Stock Movement History</option><option value="finishedStockMovements">Finished Stock Movement History</option>
 </select></div>
 <div class="field"><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
 <div class="field"><label for="toDate">To date</label><input id="toDate" type="date"></div>
@@ -47,7 +47,8 @@ production:{store:"production",date:"productionDate",columns:[["Date","productio
 activityLog:{store:"activityLog",date:"timestamp",columns:[["Date & time","timestamp"],["Action","action"],["Section","section"],["Record","recordLabel"],["Record ID","recordId"]]},
 designs:{store:"designs",date:"createdAt",columns:[["Design","name"],["Category","category"],["Components","componentsText"],["Notes","notes"]]},
 purchaseAllocations:{store:"purchaseAllocations",date:"createdAt",columns:[["Purchase date","purchaseDate"],["Supplier","supplierName"],["Purchase reference","purchaseReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Material","materialName"],["Allocated PCS","allocatedQuantity"],["Allocated metres","allocatedMetres"],["Consumed PCS","consumedQuantity"],["Consumed metres","consumedMetres"],["Remaining allocated PCS","remainingAllocatedQuantity"],["Allocation date","createdAt"]]},
-stockMovements:{store:"stockMovements",date:"movementDate",columns:[["Date","movementDate"],["Material","materialName"],["Movement type","movementType"],["Quantity (metres)","quantityMetres"],["Source type","sourceType"],["Source reference","sourceReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Reason / notes","notes"]]}
+stockMovements:{store:"stockMovements",date:"movementDate",columns:[["Date","movementDate"],["Material","materialName"],["Movement type","movementType"],["Quantity (metres)","quantityMetres"],["Source type","sourceType"],["Source reference","sourceReference"],["Job Card","jobCardNumber"],["Component","componentName"],["Reason / notes","notes"]]},
+finishedStockMovements:{store:"finishedStockMovements",date:"movementDate",columns:[["Date","movementDate"],["Design","designName"],["Movement type","movementTypeLabel"],["PCS added / deducted","quantityPieces"],["Job Card","jobCardNumber"],["Source","sourceType"],["Source reference","sourceReference"],["Reason","reason"]]}
 };
 let allRecords=[],currentRows=[],currentSpec,journeyContext={works:[],attachments:[],allocations:[],purchases:[],jobs:[],costing:[]};
 function getValue(obj,path){return path.split(".").reduce((v,k)=>v==null?undefined:v[k],obj);}
@@ -99,6 +100,15 @@ allRecords=movements.map(m=>{
 const material=materialById.get(String(m.materialId)),purchase=m.sourceType==="purchase"?purchaseById.get(String(m.sourceId)):null,work=workById.get(String(m.sourceId));
 const sourceReference=purchase?(purchase.supplierName||"Purchase")+" · "+(purchase.purchaseDate||"")+" · "+(purchase.materialName||""):work?(work.challanNumber||work.id):m.sourceId||"";
 return {...m,materialName:m.materialName||material?.materialName||"",sourceReference,jobCardNumber:m.jobCardNumber||work?.jobCardNumber||"",componentName:m.componentName||work?.componentName||""};
+});
+}else if(selected==="finishedStockMovements"){
+const [movements,jobs]=await Promise.all([GarmentDB.getAll("finishedStockMovements"),GarmentDB.getAll("jobCards")]);
+const jobById=new Map(jobs.map(job=>[String(job.id),job]));
+allRecords=movements.map(movement=>{
+const job=jobById.get(String(movement.jobCardId||movement.sourceId||""));
+const quantity=Number(movement.quantityPieces)||0;
+const movementTypeLabel=movement.movementType==="addition"?"Addition":movement.movementType==="deduction"?"Deduction":movement.movementType==="adjustment"?"Manual adjustment":String(movement.movementType||"Other");
+return {...movement,jobCardNumber:movement.jobCardNumber||job?.jobCardNumber||"",movementTypeLabel,sourceReference:movement.sourceId||movement.jobCardId||""};
 });
 }else{
 allRecords=await GarmentDB.getAll(currentSpec.store);
