@@ -176,6 +176,7 @@
         <article class="metric"><div class="metric-label">Pending reviews & approvals</div><div class="metric-value" id="metricApprovals">—</div><div class="metric-note">Quality receipts, Zircon approvals and costing reviews</div><a class="metric-link" href="./pending.html">Review pending items →</a></article>
         
         <article class="metric"><div class="metric-label">Average approved cost per suit</div><div class="metric-value" id="metricAverageCost">—</div><div class="metric-note">Average across approved costing snapshots with positive accepted quantity</div><a class="metric-link" href="./costing.html">View garment costing →</a></article>
+        <article class="metric"><div class="metric-label">Available Finished Stock (PCS)</div><div class="metric-value" id="metricFinishedStock">—</div><div class="metric-note" id="metricFinishedDesigns">Across — designs with available stock</div><a class="metric-link" href="./finished-stock.html">View Finished Stock →</a></article>
       </div>
       <div class="overview-status" id="overviewStatus" role="status">Loading your latest business summary…</div>
       <div class="overview-status" id="dashboardBackupStatus">Backup status: checking… · <a href="./backup.html" style="color:#24617e;font-weight:bold;text-decoration:none">Open Backup & Restore →</a></div>
@@ -233,7 +234,7 @@
         const button=document.getElementById("refreshOverview"),status=document.getElementById("overviewStatus");
         if(button){button.disabled=true;button.textContent="Refreshing…";}
         try{
-          const names=["jobCards","workOrders","costing","materials","purchases"];
+          const names=["jobCards","workOrders","costing","materials","purchases","finishedStockMovements"];
           const values=await Promise.all(names.map(name=>GarmentDB.getAll(name)));
           const data=Object.fromEntries(names.map((name,index)=>[name,values[index]]));
           const openJobs=data.jobCards.filter(job=>job.status!=="completed"&&job.status!=="cancelled");
@@ -251,6 +252,15 @@
           set("metricAccepted",accepted.toLocaleString("en-IN"));
           set("metricApprovals",qualityCount+zirconCount+costingCount);
           set("metricAverageCost",average===null?"—":money(average));
+          const finishedByDesign=new Map();
+          data.finishedStockMovements.forEach(movement=>{
+            const design=String(movement.designName||"Unnamed design");
+            finishedByDesign.set(design,(finishedByDesign.get(design)||0)+Number(movement.quantityPieces||0));
+          });
+          const finishedBalances=[...finishedByDesign.values()].filter(quantity=>quantity!==0);
+          const finishedTotal=finishedBalances.reduce((sum,quantity)=>sum+quantity,0);
+          set("metricFinishedStock",finishedTotal.toLocaleString("en-IN"));
+          set("metricFinishedDesigns","Across "+finishedBalances.length.toLocaleString("en-IN")+" designs with available stock");
           if(status){status.className="overview-status";status.textContent="Updated "+new Date().toLocaleString("en-IN")+". Counts are calculated from locally saved records.";}
         }catch(error){if(status){status.className="overview-status error";status.textContent="Could not load the business summary: "+error.message;}}
         finally{if(button){button.disabled=false;button.textContent="↻ Refresh";}}
